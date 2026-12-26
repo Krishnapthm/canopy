@@ -267,6 +267,28 @@ fn a_fitted_pane_is_centered_between_the_sides() {
     assert_eq!(smart_fit(&phone, [1440., 900.], [0.; 4], 64.)[2], super::open::FIT_PHONE);
 }
 
+/// Law 13: the row never overlaps, whatever it holds and however narrow the room.
+#[test]
+fn a_fitted_row_never_overlaps() {
+    use super::open::{fit_row, smart_fit};
+    use super::traits::traits;
+    let note = traits(&serde_json::from_value::<crate::canvas::Pane>(serde_json::json!({"id":"a","kind":"file","props":{"path":"/a.md"},"rect":[0,0,1,1],"z":0})).unwrap().kind);
+    let phone = traits(&crate::canvas::Kind::Sim { udid: "x".into() });
+    for count in [2, 4, 9] {
+        let row: Vec<_> = (0..count).map(|i| if i % 3 == 1 { phone } else { note }).collect();
+        for (width, side) in [(1440., 340.), (700., 0.), (300., 100.)] {
+            let free = [side, 50., side, 0.];
+            let rects = fit_row(&row, [width, 900.], free, 64.);
+            assert_eq!(rects[0], smart_fit(&row[0], [width, 900.], free, 64.), "the first stands as a lone one");
+            for pair in rects.windows(2) {
+                let [a, b] = [pair[0], pair[1]];
+                assert!(a[0] + a[2] + 32. <= b[0] + 0.01, "{count} at {width}: {a:?} {b:?}");
+                assert_eq!((a[1], a[3]), (b[1], b[3]), "same top and height");
+            }
+        }
+    }
+}
+
 #[test]
 fn focus_fit_centres_in_visible_canvas_and_returns_to_exact_camera() {
     let original = Camera::new(-123., 99., 1.25);

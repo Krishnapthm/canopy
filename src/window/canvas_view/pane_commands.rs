@@ -334,7 +334,7 @@ impl AppWindow {
             let screen = if corner { [size[0] - w - MARGIN - stacked, MARGIN + stacked, w, h] } else { [x, y, w, h] };
             self.canvas_state.step(canophy::Intent::Pin { id: id.to_owned(), screen: Some(screen) });
         }
-        self.raise_pane(id, cx);
+        if self.canvas_state.doc.stack(&[id.to_owned()], true) { self.canvas_changed(cx); }
         if !pin { self.solve_layout(Some(id), None, cx); }
         self.canvas_changed(cx);
         cx.notify();

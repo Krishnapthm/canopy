@@ -124,7 +124,7 @@ No arguments.
 
 ## `canvas.collapse`
 
-Collapse the selected terminal cell.
+Collapse the selected terminal pane.
 
 No arguments.
 
@@ -1063,7 +1063,7 @@ Paste a quote and optional message into an agent prompt without submitting it. B
 
 ## `canvas.expand`
 
-Expand the named or last selected terminal cell into a live terminal in place, or collapse it.
+Expand the named or last selected terminal pane into a live terminal in place, or collapse it.
 
 | Argument | Required |
 |---|---|
@@ -1251,7 +1251,7 @@ Create a canvas terminal or space at a world point (default: the middle of the v
 
 ## `panel.pop_out`
 
-Pop a terminal cell into its own window (default: the last selected cell).
+Pop a terminal pane into its own window (default: the last selected pane).
 
 | Argument | Required |
 |---|---|

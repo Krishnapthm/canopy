@@ -86,9 +86,16 @@ cells, programs hear of their new size once it rests (`fit::SETTLE`), as in law 
 room between the canvas's sides, at most 860 px wide (a simulator 420) with side padding of 6% of
 that room and at most `canvas.fit_padding`, 64 px (`open::smart_fit`, `Traits.fit_width`). It follows the sides in the
 same frame, so the padding stays equal while one opens, closes or is dragged. The fit is a view,
-held by the window and never saved: a pan, a zoom, another pane, or anything that places the fitted
-pane ends it and puts the saved place and size back. A terminal's program hears of a new size once
-the sides rest, not on every frame of a drag.
+held by the window and never saved: a pan, a zoom, or anything that places a pane of the row ends
+it and puts every saved place and size back. A terminal's program hears of a new size once the
+sides rest, not on every frame of a drag.
+
+Every other pane of the place stands in one row with it (`open::fit_row`), in pane-number order,
+32 px apart, with the same top and height, so nothing overlaps. Stepping to another pane only moves
+the camera, and a press on a neighbour steps to it. Only the fitted terminal's grid is resized: a
+neighbour keeps its own grid, drawn in the row's box (`Reflow::Keep`). Panes that float (pinned,
+popped out, sub-agent pills, tabs) are not in the row, and only the pinned ones are drawn over it.
+A collapsed terminal stays a pill in its place. A pane that opens or closes joins or leaves the row.
 
 ## The pieces
 

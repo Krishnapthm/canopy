@@ -95,7 +95,8 @@ A successful launch reply means the terminal was created, not that its program
 works. If it exits within two seconds, the window shows a toast with the exit
 code and last lines.
 
-Useful canvas commands: `canvas.fit` (fit the space in view, or back),
+Useful canvas commands: `canvas.fit` (fit the space in view, or back; one selected pane fills the
+middle with the others in a row beside it, only on screen: their saved places do not change),
 `canvas.arrange {layout?: "tidy" | "row" | "column" | "wires"}`,
 `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.expand {terminal?}`,
 `canvas.close {pane}` (running agents ask the person first), `canvas.note_new {point?}`,

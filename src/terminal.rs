@@ -167,6 +167,17 @@ struct Grid {
     painted_with: (u32, Size<Pixels>, String, u64, bool),
 }
 
+/// What a canvas terminal's grid does with the body it is drawn in.
+#[derive(Clone, Copy, Debug)]
+pub enum Reflow {
+    /// Refit to it.
+    Now,
+    /// Keep the grid and stretch it over the body, while the camera or a side moves.
+    Hold,
+    /// Keep the grid of a body this large: a neighbour in a fitted row.
+    Keep(Size<Pixels>),
+}
+
 pub struct TerminalView {
     pub address: String,
     pub title: String,
@@ -192,6 +203,8 @@ pub struct TerminalView {
     /// On the canvas: the body (world px) the PTY grid was last fitted to. It follows `body`
     /// only when the canvas says the pane settled, so zoom never changes the grid.
     rest: Option<Size<Pixels>>,
+    /// The grid is `rest`'s and is drawn as large as it is there, never stretched over `body`.
+    keeps: bool,
     /// On the canvas: the radius (world px) of the pane frame's inner bottom left and right
     /// corners, which the background rounds to so it stays inside the frame. 0 elsewhere.
     corner: [f32; 2],
@@ -405,6 +418,7 @@ impl TerminalView {
             scale: 1.0,
             body: None,
             rest: None,
+            keeps: false,
             corner: [0.0; 2],
             fill: None,
             font_zoom: 1.0,
@@ -608,22 +622,25 @@ impl TerminalView {
         &self.focus
     }
 
-    /// A canvas terminal: draws at `scale` in a pane whose body is `body` world px. With
-    /// `reflow` the grid refits to that body (at scale 1, so never to the zoom); without it the
-    /// grid stays and is drawn to fit while the camera moves.
+    /// A canvas terminal: draws at `scale` in a pane whose body is `body` world px. `reflow` says
+    /// what the grid does with it; it refits at scale 1, so never to the zoom.
     /// `corner` is the frame's inner bottom radii in world px and `fill` its own background,
     /// where it has one (see the fields).
-    pub fn set_scale(&mut self, scale: f32, body: Size<Pixels>, reflow: bool, corner: [f32; 2], fill: Option<Hsla>, cx: &mut Context<Self>) {
-        let rest = if reflow || self.rest.is_none() { Some(body) } else { self.rest };
-        if self.scale != scale || self.body != Some(body) || self.rest != rest || self.corner != corner || self.fill != fill {
-            (self.scale, self.body, self.rest, self.corner, self.fill) = (scale, Some(body), rest, corner, fill);
+    pub fn set_scale(&mut self, scale: f32, body: Size<Pixels>, reflow: Reflow, corner: [f32; 2], fill: Option<Hsla>, cx: &mut Context<Self>) {
+        let (rest, keeps) = match reflow {
+            Reflow::Now => (Some(body), false),
+            Reflow::Hold => (self.rest.or(Some(body)), false),
+            Reflow::Keep(own) => (Some(own), true),
+        };
+        if self.scale != scale || self.body != Some(body) || self.rest != rest || self.keeps != keeps || self.corner != corner || self.fill != fill {
+            (self.scale, self.body, self.rest, self.keeps, self.corner, self.fill) = (scale, Some(body), rest, keeps, corner, fill);
             cx.notify();
         }
     }
 
     /// Fills whatever it is drawn in, as in a tab; the canvas sets its own layout before it draws it.
     pub fn leave_canvas(&mut self, cx: &mut Context<Self>) {
-        (self.scale, self.body, self.rest, self.corner, self.fill) = (1.0, None, None, [0.0; 2], None);
+        (self.scale, self.body, self.rest, self.keeps, self.corner, self.fill) = (1.0, None, None, false, [0.0; 2], None);
         (self.tile_zoom, self.wheel_needs_focus) = (None, false);
         cx.notify();
     }
@@ -2473,8 +2490,12 @@ impl Render for TerminalView {
             (Some(body), Some((cols, rows))) => {
                 let _scaled = Scaled::new(scale);
                 let (pad_x, pad_y) = pad();
-                size(px(((f32::from(body.width) * zoom - 2. * pad_x) / f32::from(cols)).max(0.1)),
-                     px(((f32::from(body.height) * zoom - 2. * pad_y) / f32::from(rows)).max(0.1)))
+                let fill = |body: Size<Pixels>| size(px(((f32::from(body.width) * zoom - 2. * pad_x) / f32::from(cols)).max(0.1)),
+                                                    px(((f32::from(body.height) * zoom - 2. * pad_y) / f32::from(rows)).max(0.1)));
+                match self.rest.filter(|_| self.keeps) {
+                    Some(own) => size(fill(own).width.min(fill(body).width), fill(own).height.min(fill(body).height)),
+                    None => fill(body),
+                }
             }
             _ => { let _scaled = Scaled::new(scale); cell_size(window) }
         };
@@ -2934,7 +2955,7 @@ mod tests {
         let set = |cx: &mut VisualTestContext, width: f32, zoom: f32| {
             root.update(cx, |root, cx| {
                 root.width = width; root.zoom = zoom;
-                root.terminal.update(cx, |terminal, cx| terminal.set_scale(zoom, size(px(width), px(300.)), true, [0.; 2], None, cx));
+                root.terminal.update(cx, |terminal, cx| terminal.set_scale(zoom, size(px(width), px(300.)), super::Reflow::Now, [0.; 2], None, cx));
                 cx.notify();
             });
             cx.update(|window, cx| window.simulate_next_frame(cx));
