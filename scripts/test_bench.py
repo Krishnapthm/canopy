@@ -11,6 +11,22 @@ import bench
 
 
 class BenchmarkTest(unittest.TestCase):
+    def test_a_run_installs_the_skill_in_its_own_folder(self):
+        with patch.object(bench, "ROOT", "/scratch", create=True), patch.object(bench, "SESSION", "hb", create=True):
+            self.assertEqual(bench.env()["CANOPY_SKILL_HOME"], "/scratch/skill-home")
+
+    def test_a_run_names_only_shipped_layouts(self):
+        for name in bench.LAYOUTS:
+            self.assertTrue(os.path.exists(os.path.join(bench.HERE, "..", "defaults", "layouts", f"{name}.json")), name)
+
+    def test_panes_are_measured_inside_the_space(self):
+        calls = []
+        with patch.object(bench, "ROOT", "/scratch", create=True), patch.object(bench, "do", lambda bin, command, args=None: calls.append(command)):
+            bench.panes_set("canopy", calls.append)
+        first = calls.index("ten-idle-shells")
+        self.assertEqual(calls[first - 2:first], ["canvas.space", "canvas.fit_all"])
+        self.assertEqual(calls[-1], "ten-shells-one-spinner")
+
     def test_elapsed_per_draw_uses_unrounded_draw_totals(self):
         with tempfile.TemporaryDirectory(prefix="herdr-bench-test-") as root:
             with open(os.path.join(root, "frames.jsonl"), "w") as f:
