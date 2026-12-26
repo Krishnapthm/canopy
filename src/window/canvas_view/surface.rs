@@ -488,14 +488,14 @@ mod tests {
         files(cx, false);
         let edge = |cx: &mut gpui::VisualTestContext| f32::from(cx.debug_bounds("region-tabs").unwrap().left());
         assert_eq!(edge(cx), 333.);
-        for (from, to, expected) in [(333., 393., 393.), (393., 100., 277.)] {
+        for (from, to, expected) in [(333., 393., 393.), (393., 100., 301.)] {
             cx.simulate_mouse_down(gpui::point(px(from - 2.), px(250.)), gpui::MouseButton::Left, none);
             settle(cx);
             cx.simulate_mouse_move(gpui::point(px(to - 2.), px(250.)), gpui::MouseButton::Left, none);
             settle(cx);
             cx.simulate_mouse_up(gpui::point(px(to - 2.), px(250.)), gpui::MouseButton::Left, none);
             settle(cx);
-            assert_eq!(edge(cx), expected, "never narrower than 200");
+            assert_eq!(edge(cx), expected, "never narrower than 224");
         }
         files(cx, true);
 
