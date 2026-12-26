@@ -4,7 +4,8 @@
 //
 // Script lines: `> prompt`, `^ prompt` (pasted at once), `>> ` (queued while it works), `$ command`,
 // `read|search|write path`, `edit path` with an indented diff, `agent Name: task`, `plan [x] a | [>] b`,
-// `ask command`, `think 2`, `wait 2`, `done`. Anything else is the agent talking. `[3s]` sets a duration.
+// `ask command`, `think 2`, `wait 2`, `done`, `<< message` (from a peer, mid-turn), `here` (the page opens at this
+// point and loops back to it). Anything else is the agent talking. `[3s]` sets a duration.
 
 /* The CLIs' own colours. Claude Code: its dark and light themes. Codex: codex-rs/tui/src/style.rs. */
 const DARK = { bg: '#151515', faint: '#4a4a4a', fg: '#eaeaea', dim: '#9e9e9e', clay: '#d77757', clayHi: '#f0a688', green: '#4eba65', red: '#ff6b80', code: '#b1b9f9', amber: '#ffb807', rule: '#7c7c7c', sent: '#373737',
@@ -20,7 +21,7 @@ const mix = (a, b, p) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(
 /* ---------- script -> timeline ---------- */
 function compile(src) {
   const items = [], turns = [];
-  let t = 0.4, turn = null, last = null;
+  let t = 0.4, turn = null, last = null, here;
   const take = (s, d) => { const m = s.match(/\s*\[(\d+(?:\.\d+)?)s\]\s*$/); return m ? [s.slice(0, m.index), +m[1]] : [s, d]; };
   const open = () => { if (!turn) { turn = { t0: t, t1: Infinity }; turns.push(turn); } };
   const close = () => { if (turn) { t += 0.7; turn.t1 = t; items.push({ k: 'end', t0: t, t1: t, turn }); turn = null; } };
@@ -33,7 +34,9 @@ function compile(src) {
     }
     const line = raw.trim(); if (!line || line[0] === '#') continue;
     let m; last = null;
-    if ((m = line.match(/^(>>|>|\^)\s*(.*)$/))) {
+    if (line === 'here') here = t;
+    else if ((m = line.match(/^<<\s*(.*)$/))) { open(); items.push({ k: 'sent', t0: t, t1: t, x: m[1] }); t += 0.8; }
+    else if ((m = line.match(/^(>>|>|\^)\s*(.*)$/))) {
       if (m[1] !== '>>') close();
       const [x, d] = take(m[2], clamp(m[2].length / 38, 0.7, 2.8));
       t += 0.35;
@@ -58,7 +61,7 @@ function compile(src) {
     else { open(); const x = line.replace(/^\*\s+/, ''); const d = clamp(x.length / 170, 0.3, 4); last = push('say', d, { lines: [x] }); t += 0.5; }
   }
   close();
-  return { items, turns, end: t };
+  return { items, turns, end: t, here };
 }
 
 /* ---------- text helpers ---------- */
@@ -156,7 +159,7 @@ function claude(tl, t, o) {
       blocks.push(b);
     } else if (it.k === 'ask') { if (t < it.t1) ask = it; else blocks.push([clip([S(0, '●', C.green), S(2, 'Bash(' + it.x + ')', C.fg)], cols, C.fg), [S(2, '⎿', C.dim), S(5, 'Allowed', C.dim)]]); }
     else if (it.k === 'think') think = Math.max(1, Math.round(it.t1 - it.t0));
-    else if (it.k === 'end') blocks.push([[S(0, '✻', C.dim), S(2, o.pastWord + ' for ' + secs(it.t0 - it.turn.t0) + ' · done ' + o.clockText, C.dim)]]);
+    else if (it.k === 'end') blocks.push([[S(0, '✻', C.dim), S(2, o.pastWord + ' for ' + secs(o.age + it.t0 - it.turn.t0) + ' · done ' + o.clockText, C.dim)]]);
   }
   const last = tl.items[tl.items.length - 1];
   const body = []; blocks.forEach((b, i) => { if (i) body.push([]); body.push(...b); });
@@ -167,7 +170,7 @@ function claude(tl, t, o) {
     if (t > turn.t1 - 0.6) hook = 'Stop hooks… ' + (1 + Math.floor((t - turn.t1 + 0.6) / 0.21)) + '/3';
     const g = [S(0, GLYPH[Math.floor(clock / 0.12) % GLYPH.length], C.clay)];
     g.push(...segs([...word].map((ch, i) => [ch, Math.abs(i - pos) < 1 ? C.clayHi : Math.abs(i - pos) < 2 ? mix(C.clay, C.clayHi, 0.55) : C.clay]), 2));
-    const inner = [hook && 'running ' + hook, secs(e), e > 1.2 && '↓ ' + toks(Math.floor(e * 7) * 9.4 + 8) + ' tokens', !hook && tl.items.some((i) => i.k === 'think' && t >= i.t0 && t < i.t1) ? 'thinking with ' + o.effort + ' effort' : !hook && think ? 'thought for ' + think + 's' : ''].filter(Boolean).join(' · ');
+    const inner = [hook && 'running ' + hook, secs(o.age + e), e > 1.2 && '↓ ' + toks(o.tokens + Math.floor(e * 7) * 9.4 + 8) + ' tokens', !hook && tl.items.some((i) => i.k === 'think' && t >= i.t0 && t < i.t1) ? 'thinking with ' + o.effort + ' effort' : !hook && think ? 'thought for ' + think + 's' : ''].filter(Boolean).join(' · ');
     foot.push([], clip([...g, S(n + 3, '(' + inner + ')', C.dim)], cols, C.dim));
   }
   foot.push([]);
@@ -236,7 +239,7 @@ function codex(tl, t, o) {
   if (turn && !ask) {
     const e = t - turn.t0, chars = [...status], pos = ((clock % 2.6) / 0.9) * (chars.length + 4) - 2, rev = (t - st0) * 28, p = clock % 2.2, dim = p > 1.5 ? Math.sin(((p - 1.5) / 0.7) * Math.PI) : 0;
     foot.push([], cut([S(0, '•', mix(C.fg, C.faint, dim)), ...segs(chars.map((ch, i) => [ch, i > rev ? C.bg : mix(C.xlow, C.fg, Math.max(clamp(1 - Math.abs(i - pos) / 2.4, 0, 1), rev < chars.length + 3 ? clamp(1 - (rev - i) / 3, 0, 1) : 0))]), 2),
-      ...run(chars.length + 3, ['(' + secs(e) + ' • ', D], ['esc', C.fg], [' to interrupt)', D], [hook ? ' · Running hooks' : bg ? ' · 1 background terminal running · /ps to view · /stop to close' : '', D])], cols));
+      ...run(chars.length + 3, ['(' + secs(o.age + e) + ' • ', D], ['esc', C.fg], [' to interrupt)', D], [hook ? ' · Running hooks' : bg ? ' · 1 background terminal running · /ps to view · /stop to close' : '', D])], cols));
     if (tip) foot.push([S(2, '└', D), S(4, 'Tip:', C.tip), ...segs(rich(tip, D, C.key), 9)]);
   }
   foot.push([]);
@@ -247,7 +250,7 @@ function codex(tl, t, o) {
     if (!tx) { const r = [S(0, '›', C.fg), S(2, 'Ask Codex to do anything', C.xdim)]; r.band = f; r.cur = { c: 2, ch: 'A' }; foot.push(r); }
     else { const ls = wrap(rich(tx, C.fg, C.fg), W - 2); ls.forEach((l, i) => { const r = segs(l, i ? 4 : 2); if (!i) r.unshift(S(0, '›', C.fg)); r.band = f; if (i === ls.length - 1) r.cur = { c: (i ? 4 : 2) + l.length + (/ $/.test(tx) ? 1 : 0) }; foot.push(r); }); }
     foot.push(pad());
-    wrap([...rich(o.model + ' ' + o.effort, C.yellow), ...rich(' · ', D), ...rich(o.cwd, C.lime), ...(title ? [...rich(' · ', D), ...rich(title, C.pink)] : [])], W).forEach((l) => foot.push(segs(l, 2)));
+    wrap([...rich(o.model + ' ' + o.effort, C.yellow), ...rich(' · ', D), ...rich(o.cwd, C.lime), ...(o.tokens ? rich(' · ' + Math.round(o.tokens / 1000) + 'K used', D) : []), ...(title ? [...rich(' · ', D), ...rich(title, C.pink)] : [])], W).forEach((l) => foot.push(segs(l, 2)));
     if (tx) foot.push(run(2, ['tab', C.fg], [' to queue message', D]));
     else { const r = run(2, ['←', C.fg], [' for agents · ', D], ['?', C.fg], [' for shortcuts', D]); if (+o.warnings && firstSent && t > firstSent.t0 + 0.6) { const w = o.warnings + ' warnings', c = cols - 1 - (2 + w.length + 14); if (c > r.end + 2) r.push(...run(c, ['⚠', D], [' ' + w, C.warn], [' · ', D], ['f2', C.fg], [' to view', D])); } foot.push(r); }
   }
@@ -307,10 +310,11 @@ function tick(now) {
 
 // Plays `script` in `el`. Only sessions on screen run. `onFrame(t, len)` follows its clock, so a scene
 // (a quote flying in) stays in step with what the agent types. `onState` hears 'work', 'need', 'done' and '' (nothing asked yet).
-export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, focused = false, hold = 6, loop = true, start = 0, driven = false, onFrame, onState }) {
-  const o = { ...DEFAULTS[kind], effort: 'medium', cols, rows, cwd, banner, focused };
+export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, focused = false, hold = 6, loop = true, start = 0, age = 0, tokens = 0, driven = false, onFrame, onState }) {
+  const o = { ...DEFAULTS[kind], effort: 'medium', cols, rows, cwd, banner, focused, age, tokens };
   const tl = compile(script), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
-  let t = calm && !driven ? tl.end + 1 : start, clock = t, html = '', state;
+  const from = tl.here ?? start, back = tl.here ?? 0; // a session that opens mid-task stays mid-task
+  let t = calm && !driven ? tl.end + 1 : from, clock = t, html = '', state;
   // The logo stays put: an icon redrawn with every frame would never finish loading.
   el.innerHTML = `<div class="cells"></div><svg class="clawd" style="top:${PY + RH}px"><use href="icons.svg#i-clawd"/></svg>`;
   const [cells, logo] = el.children;
@@ -329,8 +333,9 @@ export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '
       if (now !== state) onState?.(state = now);
       onFrame?.(t, len);
     },
-    step(dt) { clock += dt; t += dt; if (t > len) t = loop ? 0 : len; self.draw(); },
+    step(dt) { clock += dt; t += dt; if (t > len) t = loop ? back : len; self.draw(); },
     seek(to) { t = to; self.draw(); },
+    resize(c, r) { if (c === o.cols && r === o.rows) return; o.cols = c; o.rows = r; self.draw(); },
     show(on) { if (calm) return; if (on && !playing.has(self)) { playing.add(self); if (playing.size === 1) requestAnimationFrame(tick); } else if (!on) playing.delete(self); },
   };
   el.classList.add('tui');
