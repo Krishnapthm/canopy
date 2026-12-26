@@ -11,6 +11,8 @@ Click **Terminal** on the toolbar, press `n` in canvas mode, or press `Cmd+T`. I
 
 A click selects a terminal so you can move it. Double-click it, or press `Enter`, to type. Press `Cmd+Esc` or click empty canvas to leave.
 
+![A terminal pane entered, running the canvas tests](shots/terminal)
+
 `Cmd+Shift+T` starts another copy of whatever the selected pane runs.
 
 ## copy
