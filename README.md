@@ -103,6 +103,8 @@ scripts/dev
 
 `--locked` builds exactly the dependency versions pinned in `Cargo.lock`. `scripts/dev` opens a development window with its own scratch home and core, so it never touches your installed canopy. close the window, then run `scripts/dev-stop`.
 
+the landing page is plain files in `site/`, with no build step. to preview it at http://localhost:4000, run `python3 -m http.server -d site 4000`.
+
 the docs site lives in `docs/site`. to preview it at http://localhost:3000/canopy/docs/, with [Bun](https://bun.sh) installed:
 
 ```sh
