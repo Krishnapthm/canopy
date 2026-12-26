@@ -35,5 +35,5 @@ export const components = {
   p: Paragraph,
   img: Image,
   pre: ({ children, ref: _, ...props }: ComponentProps<"pre">) => <CodeBlock {...(props as ComponentProps<typeof CodeBlock>)}><Pre>{children}</Pre></CodeBlock>,
-  table: (props: ComponentProps<"table">) => <div className={text(props.children).trimStart().startsWith("KeyDefault") ? "table settings" : "table"}><table {...props} /></div>,
+  table: (props: ComponentProps<"table">) => <div className={text(props.children).trimStart().startsWith("keydefault") ? "table settings" : "table"}><table {...props} /></div>,
 };
