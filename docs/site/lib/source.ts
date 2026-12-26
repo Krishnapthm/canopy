@@ -18,26 +18,36 @@ type Tree = ReturnType<typeof source.getPageTree>;
 type Section = Extract<Tree["children"][number], { type: "folder" }>;
 type Page = NonNullable<ReturnType<typeof source.getPage>>;
 
-/** The sidebar: each `---name---` line of content/meta.json becomes a section that links to its first page and folds with its chevron. */
+/** The sidebar: pages before the first `---name---` line of content/meta.json are plain rows. Each such line starts a section that links to its first page and folds with its chevron. */
 export function tree(): Tree {
   const root = source.getPageTree();
-  const sections: Section[] = [];
+  const children: Tree["children"] = [];
+  let section: Section | undefined;
   for (const node of root.children) {
-    if (node.type === "separator") sections.push({ type: "folder", name: node.name, children: [] });
-    const section = sections.at(-1);
-    if (node.type !== "page" || !section) continue;
+    if (node.type === "separator") children.push((section = { type: "folder", name: node.name, children: [] }));
+    if (node.type !== "page") continue;
+    if (!section) {
+      children.push(node);
+      continue;
+    }
     section.index ??= node;
     // The section's own row stands for a first page of the same name; "canvas" twice reads as a mistake.
     if (node.name !== section.name) section.children.push(node);
   }
-  return { ...root, children: sections };
+  return { ...root, children };
 }
 
-/** Every page in sidebar order, by section. */
-export const groups = () => tree().children.filter((n) => n.type === "folder").map((s) => ({
-  title: String(s.name),
-  pages: [...new Set([s.index, ...s.children].flatMap((n) => (n?.type === "page" ? [source.getPageByHref(n.url)!.page] : [])))],
-}));
+/** Every page in sidebar order: the rows above the first section as "canopy", then by section. */
+export const groups = () => {
+  const { children } = tree();
+  return [
+    { title: "canopy", nodes: children.filter((n) => n.type === "page") },
+    ...children.filter((n) => n.type === "folder").map((s) => ({ title: String(s.name), nodes: [s.index, ...s.children] })),
+  ].map(({ title, nodes }) => ({
+    title,
+    pages: [...new Set(nodes.flatMap((n) => (n?.type === "page" ? [source.getPageByHref(n.url)!.page] : [])))],
+  }));
+};
 
 export const site = "https://krishnapthm.github.io/canopy/docs";
 /** The Markdown file of a page: `canvas.md`, and `index.md` for the first one. app/md serves it. */

@@ -1,6 +1,6 @@
 {
   "pages": [
-    "---start---", "index", "quick-start", "changelog", "install", "concepts", "tech-stack", "features",
+    "index", "quick-start", "changelog", "---start---", "install", "concepts", "tech-stack", "features",
     "---canvas---", "canvas", "spaces", "terminals", "quick-commands", "keys",
     "---panes---", "panes", "files", "images-and-pdfs", "browser", "simulator", "visuals",
     "---agents---", "agents", "notifications", "wiring", "helpers", "quotes-and-comments", "plan-review", "teach-agents",

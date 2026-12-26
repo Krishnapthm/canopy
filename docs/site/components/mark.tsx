@@ -1,4 +1,16 @@
-export const Mark = () => (
+"use client";
+import Link from "next/link";
+import type { ComponentProps } from "react";
+
+/** The header as two links, the mark to the landing page and "docs" to the docs home. Fumadocs passes the props of one title link; its `href` is dropped, since a link cannot hold another. */
+export const Title = ({ href: _, ...props }: ComponentProps<"a">) => (
+  <span {...props}>
+    <a className="flex" href="https://krishnapthm.github.io/canopy/" aria-label="Canopy home page"><Mark /></a>
+    <Link href="/">docs</Link>
+  </span>
+);
+
+const Mark = () => (
   <svg className="mark" width="20" height="20" viewBox="32 51 411 416" aria-hidden="true">
     <path d="M32 202.728L106.889 304.707V466.061L36.413 382.211Z"/>
     <path d="M246.5 51.9998L245.5 56.9998L106.74 300.175L33.5977 201.891Z"/>

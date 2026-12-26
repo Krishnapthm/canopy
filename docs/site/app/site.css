@@ -83,10 +83,14 @@ button { text-transform: inherit; }
 /* The stock sidebar sets a few words heavier; the site has one weight. */
 #nd-sidebar *, #nd-subnav * { font-weight: 450; }
 
+/* Fumadocs centres a 97rem grid; the sidebar belongs on the window's edge. */
+#nd-docs-layout { --fd-layout-width: 100%; }
+
 /* A section's row opens its first page, and its chevron only folds it. Its pages sit in from it, buttons and all, with no line or tick beside them. */
 :is(#nd-sidebar, #nd-sidebar-mobile) {
+  /* Rows pad their own text by 0.5rem: the list gives that back, so the text lines up with the logo and search. */
+  & [data-id$="-viewport"] { padding-left: 0.5rem; }
   & a[data-active] { padding-block: 0.3rem; }
-  & a[data-active].mb-4 { margin-bottom: 0.25rem; }
   & a[data-active]::before, & a + div[id]::before { display: none; }
   & a:has(> [data-icon]) { color: var(--ink); }
   & a:has(> [data-icon]):has(+ div [data-active="true"]) { background: none; }
