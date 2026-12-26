@@ -37,5 +37,5 @@ document.addEventListener('click', (e) => {
 const off = new IntersectionObserver((list) => { for (const { target, isIntersecting } of list) target.classList.toggle('off', !isIntersecting); }, { rootMargin: '20%' });
 for (const el of document.querySelectorAll('main > section')) off.observe(el);
 
-run();
+run(lenis);
 sections();

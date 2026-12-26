@@ -49,66 +49,64 @@ function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, s
 
 const HOOKS = {
   eta: (self, canvas) => {
-    const badge = canvas.panes.web.el.querySelector('[data-pick]');
+    const web = canvas.panes.web.el.querySelector('.web'), badge = web.querySelector('[data-pick]');
     badge.innerHTML = '<span></span><i class="pick"></i>';
-    return point(self, canvas, { from: 'web', to: 'eta', target: '[data-pick]', agent: 'claude', text: 'Marta is 12 minutes behind. This should say late.', sent: /span.badge/, fixed: /test eta/,
+    const small = self.when(/viewport/), fix = self.when(/table.css/, true), shots = [self.when(/pane shot/) + .6, fix + .6];
+    const run = point(self, canvas, { from: 'web', to: 'eta', target: '[data-pick]', agent: 'claude', text: 'Marta is 12 minutes behind. This should say late.', sent: /span.badge/, fixed: /test eta/,
       mark: (b, p, at, t) => { badge.lastChild.style.opacity = p * (1 - step(t, 6, 6.5)); },
       on: (b, done) => { badge.firstChild.textContent = done ? '12 min late' : 'on time'; badge.classList.toggle('late', done); } });
+    // Then the same page at a phone's size.
+    return (t) => {
+      run(t);
+      web.classList.toggle('narrow', t > small + .4);
+      web.classList.toggle('stacked', t > fix + .2);
+      web.style.filter = shots.some((s) => t > s && t < s + .22) ? 'brightness(1.4)' : '';
+    };
   },
   slide: (self, canvas) => {
-    const body = canvas.panes.phone.el.querySelector('.body');
+    const phone = canvas.panes.phone.el, body = phone.querySelector('.body');
     body.insertAdjacentHTML('beforeend', '<i class="box"></i>');
-    const box = body.lastChild, move = slider(body), a = self.when(/pane swipe/);
+    const box = body.lastChild, move = slider(body), scr = body.querySelector('.screen'), dot = body.querySelector('.tap'), note = body.querySelector('[data-note]'), old = note.textContent, said = 'left with neighbour';
+    const swipe = self.when(/pane swipe/), tap = self.when(/pane tap/), type = self.when(/pane type/), seen = self.when(/pane type/, true), fixed = self.when(/note.tsx/, true);
     const run = point(self, canvas, { from: 'phone', to: 'slide', target: '.slide', agent: 'claude', text: 'Too easy to hit by accident. Make it a slide.', sent: /marked area/, fixed: /apps\/driver\/stop.tsx/,
       mark: (b, p, at, t) => { Object.assign(box.style, { opacity: p ? 1 - step(t, 6, 6.5) : 0, left: `${at.x - 6}px`, top: `${at.y - 6}px`, width: `${(at.w + 12) * p}px`, height: `${(at.h + 12) * p}px` }); },
-      on: (b, done) => b.classList.toggle('slid', done && self.now > self.when(/pane swipe/) - .4) });
-    return (t) => { self.now = t; run(t); move(step(t, a + .3, a + 1.2)); };
+      on: (b, done) => b.classList.toggle('slid', done && self.now > swipe - .4) });
+    // After the fix it goes through the stop like a driver: every tap lands where its command says, in device points.
+    return (t) => {
+      self.now = t;
+      run(t);
+      const s = step(t, swipe + .4, swipe + 1.5), tapping = t > tap && t < type;
+      const on = tapping ? step(t, tap + .3, tap + .7) * (1 - step(t, tap + 1.2, tap + 1.6)) : step(t, swipe, swipe + .3) * (1 - step(t, swipe + 1.6, swipe + 1.9));
+      move(s);
+      dot.style.opacity = on;
+      dot.style.transform = `translate(${tapping ? 201 : mix(60, 340, s)}px,${tapping ? 604 : 798}px) scale(${1.25 - .25 * on})`;
+      const typed = said.slice(0, Math.round(said.length * clamp((t - type - .2) / 1.6)));
+      note.textContent = t < tap + .8 ? old : t > fixed ? said : typed.length > 12 ? `${typed.slice(0, 12)}…` : typed || ' ';
+      scr.style.filter = t > seen && t < seen + .25 ? 'brightness(1.5)' : '';
+      if (t > tap) canvas.send('phone-slide', wave(t, [tap, type]));
+    };
   },
   resume: (self, canvas) => {
     const m = canvas.panes.pdf.el.querySelector('mark');
-    return point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'Says nothing. Use the real numbers.', sent: /page 1/, fixed: /typst compile/,
+    return point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'What should I change here?', sent: /page 1/, fixed: /typst compile/,
       mark: (b, p, at, t) => m.style.setProperty('--m', `${p * (1 - step(t, 7, 7.6)) * 100}%`),
       on: (b, done) => b.classList.toggle('new', done) });
   },
-  gauges: (self, canvas) => {
-    const body = canvas.panes.dials.el, a = self.when(/pane new mod/, true), set = dials(body);
-    return (t) => set(t < a ? 0 : t < a + 1.6 ? Math.sin(step(t, a, a + 1.6) * Math.PI) : step(t, a + 1.6, a + 2.6) * (.52 + .05 * Math.sin(t * 1.7) + .03 * Math.sin(t * 4.1)));
+  maker: (self, canvas) => {
+    const body = canvas.panes.linear.el, a = self.when(/pane new mod/, true);
+    return (t) => body.classList.toggle('loading', t < a);
   },
   worker: (self, canvas) => { const a = self.when(/pane read/); return (t) => canvas.send('compose-worker', t > a && t < a + 1.3 ? step(t, a, a + 1.3) : null); },
 
-  // An agent using the simulator: every tap lands where its command says, in device points.
-  tester: (self, canvas) => {
-    const body = canvas.panes.phone.el, scr = body.querySelector('.screen'), dot = body.querySelector('.tap'), note = body.querySelector('[data-note]'), old = note.textContent, said = 'left with neighbour';
-    body.classList.add('slid');
-    const move = slider(body), tap = self.when(/pane tap/), type = self.when(/pane type/), swipe = self.when(/pane swipe/), read = self.when(/pane read/), fixed = self.when(/note.tsx/, true);
+  // Codex is played from Claude's clock, so a message leaves one and lands in the other.
+  release: (self, canvas) => {
+    const other = () => canvas.panes.search.el.querySelector('.tui').tui, out = [self.when(/send t2 "Read/), self.when(/send t2 "Fixed/)];
+    let shift;
     return (t) => {
-      const s = step(t, swipe + .4, swipe + 1.5), near = t < type ? tap : swipe, on = t < type ? step(t, tap + .3, tap + .7) * (1 - step(t, tap + 1.2, tap + 1.6)) : step(t, swipe, swipe + .3) * (1 - step(t, swipe + 1.6, swipe + 1.9));
-      dot.style.opacity = near ? on : 0;
-      dot.style.transform = `translate(${t < type ? 201 : mix(60, 340, s)}px,${t < type ? 604 : 798}px) scale(${1.25 - .25 * on})`;
-      move(s);
-      const n = Math.round(said.length * clamp((t - type - .2) / 1.6)), typed = said.slice(0, n);
-      note.textContent = t < tap + .8 ? old : t > fixed ? said : typed.length > 12 ? `${typed.slice(0, 12)}…` : typed || ' ';
-      scr.style.filter = t > read && t < read + .25 ? 'brightness(1.5)' : '';
-      canvas.send('tester-phone', wave(t, [tap, type, swipe, read]));
-    };
-  },
-  webtester: (self, canvas) => {
-    const web = canvas.panes.web.el.querySelector('.web'), small = self.when(/viewport/), fix = self.when(/table.css/, true), shots = [small + 2.6, fix + .6];
-    return (t) => {
-      const on = t > small + .4;
-      web.classList.toggle('narrow', on);
-      web.classList.toggle('stacked', t > fix + .2);
-      web.style.filter = shots.some((s) => t > s && t < s + .22) ? 'brightness(1.4)' : '';
-      canvas.send('webtester-web', wave(t, [self.when(/pane open/), small, ...shots]));
-    };
-  },
-  // The reviewer is played from the writer's clock, so a message leaves one and lands in the other.
-  writer: (self, canvas) => {
-    const other = () => canvas.panes.reviewer.el.querySelector('.tui').tui, out = [self.when(/pane send|send t2 "Please/), self.when(/Fixed, please/)];
-    return (t) => {
-      other().seek(t);
-      const back = other().when(/send t1/), go = out.find((a) => t > a + .6 && t < a + 2);
-      canvas.send('writer-reviewer', go ? step(t, go + .6, go + 2) : t > back + .4 && t < back + 1.8 ? 1 - step(t, back + .4, back + 1.8) : null);
+      shift ??= out[0] + 1.6 - other().when(/Read my refund/);
+      other().seek(t - shift);
+      const back = other().when(/send t1/) + shift, go = out.find((a) => t > a + .4 && t < a + 1.8);
+      canvas.send('release-search', go ? step(t, go + .4, go + 1.8) : t > back + .4 && t < back + 1.8 ? 1 - step(t, back + .4, back + 1.8) : null);
     };
   },
 };
@@ -117,10 +115,14 @@ const slider = (root) => {
   const knob = root.querySelector('.knob'), words = root.querySelector('.slide .new');
   return (p) => { knob.style.transform = `translateX(${p * 290}px)`; words.textContent = p > .95 ? 'Delivered' : 'Slide when delivered'; };
 };
-const dials = (root) => {
-  const all = [...root.querySelectorAll('.dial')].map((d) => ({ max: +d.dataset.max, needle: d.querySelector('.needle'), val: d.querySelector('.val') }));
-  return (p) => all.forEach((d, i) => { const q = clamp(i ? p * .62 : p); d.needle.style.transform = `rotate(${-135 + 270 * q}deg)`; d.val.textContent = Math.round(d.max * q); });
-};
+// How many terminal cells a pane of this size holds.
+const grid = (w, h) => [Math.floor((w - 34) / 8.5), Math.floor((h - 52) / 18.5)];
+// Draws a pane at its new size: the phone scales with it and an agent's terminal reflows.
+export function sizePane(p) {
+  Object.assign(p.el.style, { width: `${p.w}px`, height: `${p.h}px` });
+  p.el.querySelector('.sim')?.style.setProperty('--k', Math.min((p.h - 60) / 904, (p.w - 20) / 432));
+  p.el.querySelector('.tui')?.tui.resize(...grid(p.w, p.h));
+}
 
 /* Starts every agent and log inside a canvas. */
 export function play(canvas, { drive = {}, onState } = {}) {
@@ -128,14 +130,13 @@ export function play(canvas, { drive = {}, onState } = {}) {
   for (const el of canvas.root.querySelectorAll('[data-tui]')) {
     const name = el.dataset.tui, pane = el.closest('.pane'), dot = pane.querySelector('.st'), p = canvas.panes[pane.dataset.id];
     let hook, self;
-    self = tui(el, { ...SESSIONS[name], cols: Math.floor((p.w - 34) / 8.5), rows: Math.floor((p.h - 52) / 18.5), driven: name in drive, focused: pane.classList.contains('lit'),
+    self = tui(el, { ...SESSIONS[name], cols: grid(p.w, p.h)[0], rows: grid(p.w, p.h)[1], driven: name in drive, focused: pane.classList.contains('lit'),
       onState: (s) => { dot.className = `st ${s}`; onState?.(pane.dataset.id, s); },
       onFrame: (t) => hook?.(t) });
     ready.push(() => { hook = HOOKS[name]?.(self, canvas); if (self.lead && !calm) self.seek(self.lead); else self.draw(); });
   }
   ready.forEach((start) => start());
   for (const el of canvas.root.querySelectorAll('[data-log]')) log(el);
-  if (!canvas.root.querySelector('[data-tui="gauges"]')) for (const el of canvas.root.querySelectorAll('.dials')) dials(el)(.5);
 }
 
 /* Servers that keep printing. The first lines are a start-up; the rest repeat. */

@@ -3,16 +3,36 @@
 
 /* ---------- agent sessions (the script language is described in tui.js) ---------- */
 export const SESSIONS = {
-  release: { kind: 'claude', start: 9, script: `> Get release 2.4 ready. One helper per part, then tell me what is left.
+  // Both of these open mid-task, long after they started, and then talk to each other (see HOOKS.release).
+  release: { kind: 'claude', age: 398, tokens: 214000, script: `> Get release 2.4 ready. One helper per part, then tell me what is left.
 agent Changes: List what changed since 2.3 [5s]
-agent Review: Read the refund code twice [8s]
-agent Tests: Run the whole suite [10s]
-* Two things left before 2.4 can go out.
-  - Refunds over the order total are not refused yet.
-  - The driver app still says 2.3 on its About screen.
-  Everything else is tested. 214 tests pass.` },
+agent Tests: Run the whole suite [6s]
+read CHANGELOG.md
+read services/api/refund.ts
+* 31 changes since 2.3. The refund code is the risky part.
+edit services/api/refund.ts
+  + if (input.amount > order.total - refunded) {
+  +   throw new RefundTooLarge(order.id);
+  + }
+$ pnpm test refund [2s]
+* Refunds over the order total are refused now.
+edit apps/driver/about.tsx
+  - <Text>Version 2.3</Text>
+  + <Text>Version {app.version}</Text>
+$ pnpm test [4s]
+* 214 tests pass. I want a second pair of eyes on the refund before I call it done.
+here
+$ canopy send t2 "Read my refund diff" [1.6s]
+$ canopy wait t2 [5s]
+* Codex is right, two refunds at once can both pass the check. Locking the order row.
+edit services/api/refund.ts
+  - const order = await tx.get(orders, input.order);
+  + const order = await tx.lock(orders, input.order);
+$ canopy send t2 "Fixed, please look again" [1.4s]
+$ canopy wait t2 [3.5s]
+* Codex has no more findings. 2.4 is ready to tag.` },
 
-  search: { kind: 'codex', start: 13, script: `> Delivery search takes 900 ms on staging. Find out why.
+  search: { kind: 'codex', age: 371, tokens: 231000, script: `> Delivery search takes 900 ms on staging. Find out why.
 $ rg -n "searchDeliveries" services/api
 $ psql "$STAGING_URL" -c "explain analyze select ..." [2.4s]
 * It reads all 1.2 million rows on every key press. The address column has no index.
@@ -20,9 +40,24 @@ edit services/api/migrations/014_search.sql
   + create extension if not exists pg_trgm;
   + create index concurrently deliveries_address
   +   on deliveries using gin (address gin_trgm_ops);
-ask pnpm migrate --env staging [5s]
+ask pnpm migrate --env staging [2s]
 $ pnpm bench search [2s]
-* Search now answers in 31 ms on staging.` },
+* Search now answers in 31 ms on staging.
+read apps/web/app/orders/search.tsx
+edit apps/web/app/orders/search.tsx
+  - onChange={(e) => search(e.target.value)}
+  + onChange={(e) => later(e.target.value, 150)}
+$ pnpm test search [2s]
+* It also waits for a pause in typing before asking.
+wait 6
+<< Read my refund diff
+$ git diff services/api/refund.ts [1.6s]
+* One finding. Two refunds at once can both pass your check. Lock the order row.
+$ canopy send t1 "Lock the order row, two refunds can race" [1.4s]
+wait 4.6
+<< Fixed, please look again
+$ git diff services/api/refund.ts [1.4s]
+* No findings left.` },
 
   eta: { kind: 'claude', script: `^ Keep the dispatch page open next to you.
 $ canopy pane new browser localhost:3000/dispatch --wire [1s]
@@ -41,7 +76,14 @@ edit apps/web/lib/eta.ts
   +   return "on time";
     }
 $ pnpm test eta [1.6s]
-* Fixed. The badge now uses the live arrival time.` },
+* Fixed. The badge now uses the live arrival time. Checking it on a phone too.
+$ canopy do canvas.browser_viewport '{"size":"mobile"}' [2.4s]
+$ canopy pane shot p4 [1.8s]
+* The table runs off the right edge on a phone. I will stack its rows.
+edit apps/web/app/dispatch/table.css
+  + @media (width < 480px) { tr { display: grid; } }
+$ canopy pane shot p4 [1.6s]
+* Everything fits now.` },
 
   slide: { kind: 'claude', script: `^ Open the driver app in the simulator.
 $ canopy pane new sim booted --wire [1s]
@@ -54,9 +96,16 @@ read apps/driver/stop.tsx
 edit apps/driver/stop.tsx
   - <Button onPress={confirm}>Delivered</Button>
   + <Slide onDone={confirm}>Slide when delivered</Slide>
-$ canopy pane swipe p4 60 798 340 798 300 [1.6s]
-$ canopy pane read p4 [1.2s]
-* Done. I slid it in the simulator, and a tap no longer confirms anything.` },
+$ canopy pane swipe p6 60 798 340 798 300 [2.2s]
+* The slide works. Now the rest of the stop, the way a driver would.
+$ canopy pane tap p6 201 604 [2.2s]
+$ canopy pane type p6 "left with neighbour" [2.6s]
+$ canopy pane read p6 [1.2s]
+* One more bug. The note is cut off after 12 letters.
+edit apps/driver/note.tsx
+  - <Text numberOfLines={1}>{note}</Text>
+  + <Text>{note}</Text>
+* Done. A tap no longer confirms anything, and the note shows in full.` },
 
   worker: { kind: 'codex', start: 9, script: `> The worker keeps restarting. You are wired to the compose logs, find out why.
 $ canopy pane read p7 [1.4s]
@@ -71,29 +120,27 @@ edit services/worker/export.ts
 $ docker compose restart worker [2.2s]
 * The export streams now. Memory stays near 90 MB and the worker has not restarted since.` },
 
-  resume: { kind: 'claude', cwd: '~/resume', script: `^ Read my resume.
-read resume.typ
-* Read it. Highlight a line in the PDF and tell me what to change.
-done
-wait 6
-^ resume.pdf, page 1  > Responsible for various improvements to the dispatch system.  Says nothing. Use the real numbers.
+  resume: { kind: 'claude', cwd: '~/resume', script: `wait 7
+^ resume.pdf, page 1  > Responsible for various improvements to the dispatch system.  What should I change here?
 search dispatch notes/2025.md
 read resume.typ
+* That line says nothing. Your notes have the real numbers, so I will use them.
 edit resume.typ
   - Responsible for various improvements to the
   - dispatch system.
   + Cut the average delivery from 74 to 51 minutes
   + by rewriting how dispatch groups its stops.
 $ typst compile resume.typ [1.2s]
-* Rewritten with the numbers from your notes. The PDF beside me is already the new one.` },
+* Rewritten. The PDF beside me is already the new one.` },
 
-  gauges: { kind: 'claude', start: 5, cwd: '~/.config/canopy', script: `> Make me a pane with two dials, requests per second and p95. Read them from localhost:4000/metrics.
+  maker: { kind: 'claude', start: 5, cwd: '~/.config/canopy', script: `> Refer to the Linear API docs and build me a pane with all the issues assigned to me.
+read linear.app/developers/graphql [1.8s]
 read AGENTS.md
-write mods/dials/mod.json +4
-write mods/dials/main.js +46
-$ canopy check mods/dials [1.2s]
-$ canopy pane new mod:dials --wire [1.4s]
-* Your pane is open and wired to me. Any agent you wire to it can read the numbers too.` },
+write mods/linear/mod.json +4
+write mods/linear/main.js +58
+$ canopy check mods/linear [1.2s]
+$ canopy pane new mod:linear --wire [1.4s]
+* Your pane is open and wired to me. It lists every issue assigned to you, and any agent you wire to it can read them.` },
 
   offline: { kind: 'claude', start: 8, script: `> Drivers lose signal in tunnels. Queue their updates until it is back.
 think 2
@@ -121,32 +168,6 @@ edit services/api/refund.ts
 $ pnpm test refund --repeat 200 [4s]
 * 200 of 200 pass.` },
 
-  writer: { kind: 'claude', script: `> Limit login attempts. Codex is wired to you, ask it to review.
-read services/api/login.ts
-edit services/api/login.ts
-  + const tries = await attempts.count(email, "15m");
-  + if (tries >= 5) return tooMany(email);
-$ canopy send t2 "Please review my login diff" [1.6s]
-$ canopy wait t2 [9s]
-* Codex is right, I counted good logins too. Fixing that.
-edit services/api/login.ts
-  - const tries = await attempts.count(email, "15m");
-  + const tries = await attempts.failed(email, "15m");
-$ canopy send t2 "Fixed, please look again" [1.4s]
-$ canopy wait t2 [6.4s]
-* Codex has no more findings. Five wrong passwords lock the account for 15 minutes.` },
-
-  reviewer: { kind: 'codex', script: `wait 7.7
-^ Please review my login diff
-$ git diff services/api/login.ts [1.6s]
-read services/api/attempts.ts
-* One finding. You count every login, so a busy user locks themselves out. Count the failed ones.
-$ canopy send t1 "One finding, count failed logins only" [1.4s]
-wait 4.4
-^ Fixed, please look again
-$ git diff services/api/login.ts [1.4s]
-* No findings left.` },
-
   plan: { kind: 'claude', script: `> Add partial refunds. Plan it first.
 read services/api/refund.ts
 read apps/web/app/orders/refund.tsx
@@ -169,29 +190,6 @@ write apps/driver/map/region.ts +12
 write apps/driver/map/pins.ts +18
 $ pnpm tsc --strict --noEmit [2.4s]
 * Strict mode is on, with no errors and no casts.` },
-
-  tester: { kind: 'claude', script: `> Test the new delivery flow in the simulator like a driver would.
-$ canopy pane lease p2 [0.9s]
-$ canopy pane tap p2 201 604 [2.2s]
-$ canopy pane type p2 "left with neighbour" [2.6s]
-$ canopy pane swipe p2 60 798 340 798 300 [2.2s]
-$ canopy pane read p2 [1.2s]
-* It works, with one bug. The note is cut off after 12 letters. Fixing it now.
-edit apps/driver/note.tsx
-  - <Text numberOfLines={1}>{note}</Text>
-  + <Text>{note}</Text>
-done` },
-
-  webtester: { kind: 'codex', script: `wait 1.5
-> Check the dispatch page on a phone screen too.
-$ canopy pane open p3 localhost:3000/dispatch [1.6s]
-$ canopy do canvas.browser_viewport '{"size":"mobile"}' [2.4s]
-$ canopy pane shot p3 [1.8s]
-* The table runs off the right edge on a phone. I will stack its rows.
-edit apps/web/app/dispatch/table.css
-  + @media (width < 480px) { tr { display: grid; } }
-$ canopy pane shot p3 [1.6s]
-* Everything fits now.` },
 
   images: { kind: 'claude', start: 6, script: `> Product photos make the orders page slow. Fix that.
 $ du -sh apps/web/public/photos
@@ -388,8 +386,6 @@ export const TESTS = [
   '{d|$} pnpm test --watch', '', '{g|✓} eta.test.ts {d|(9 tests)} 41ms', '{g|✓} refund.test.ts {d|(14 tests)} 188ms', '{g|✓} queue.test.ts {d|(11 tests)} 63ms', '{g|✓} search.test.ts {d|(6 tests)} 97ms', '',
   ' Test Files  {g|4 passed} (4)', '      Tests  {g|40 passed} (40)', '   Duration  1.24s', '', '{g| PASS } Waiting for file changes...',
 ];
-export const COMMANDS = [['docker compose up', 1], ['pnpm dev', 1], ['pnpm test --watch', 1], ['stripe listen', 0], ['caffeinate -dims', 1]];
-
 export const NOTE = `Before 2.4 goes out
 
 1. Refuse refunds over the order total.

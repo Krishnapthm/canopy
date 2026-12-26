@@ -1,6 +1,6 @@
 // The app's parts, each a function that returns HTML. Sizes, colours and names follow the islands design;
 // their styles are in app.css. Every section of the page is built from these.
-import { COMMANDS, DIFF, FILES, NOTE, PLAN, TREE } from './content.js';
+import { DIFF, FILES, NOTE, PLAN, TREE } from './content.js';
 
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 export const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="icons.svg#${id}"/></svg>`;
@@ -20,10 +20,11 @@ export const file = (name) => `<div class="code">${FILES[name].split('\n').map((
 
 /* ---------- panes ---------- */
 const AGENT = { claude: ['i-claude', 'Claude Code'], codex: ['i-codex', 'Codex'] };
+export const nameOf = ({ agent, title }) => (agent ? AGENT[agent][1] : title);
 const PORTS = ['n', 'e', 's', 'w'].map((s) => `<i class="port ${s}">${icon('i-plus')}</i>`).join('');
 // st: 'work' (spinner), 'need' (amber), 'done' (green) or '' (idle). Bodies fill the rest of the pane.
 export function pane({ id, n, agent, icon: ic, title, sub = '', st = '', w, h, body = '', acts = '', cls = '' }) {
-  const [i, name] = agent ? AGENT[agent] : [ic, title];
+  const i = agent ? AGENT[agent][0] : ic, name = nameOf({ agent, title });
   return `<section class="pane ${cls}" data-id="${id}" style="width:${w}px;height:${h}px" aria-label="${esc(name)} pane">
     <header><span class="no">${n}</span>${icon(i, agent ? 'mark' : '')}<span class="ttl">${esc(name)}</span><span class="sub">${esc(sub)}</span><span class="grow"></span>${acts}<span class="st ${st}"></span></header>
     <div class="body">${body}</div>${PORTS}</section>`;
@@ -41,7 +42,8 @@ export const comment = (text, to, extra = '') => `<div class="card cm" ${extra}>
 
 /* ---------- the window ---------- */
 export const lights = '<div class="isle lights"><b></b><b></b><b></b></div>';
-export const chips = (list) => `<div class="isle chips">${list.map((c, i) => `<span class="chip ${c}" data-chip="${i + 1}"><em>${i + 1}</em><i></i></span>`).join('')}</div>`;
+// The pane list: a number and a state mark for each pane, and the current one (`on`, 1-based) opened out to its name.
+export const chips = (list, names, on) => `<div class="isle chips">${list.map((c, i) => `<span class="chip ${c}${on === i + 1 ? ' on' : ''}" data-chip="${i + 1}"><em>${i + 1}</em><b>${esc(names[i] || '')}</b><i></i></span>`).join('')}</div>`;
 export const toolbar = `<div class="isle tb tools">${ib('i-cursor', 'Select', 'on')}${ib('i-hand', 'Pan')}<hr>${ib('i-term', 'Terminal')}${ib('i-bot', 'Agent')}${ib('i-globe', 'Browser')}${ib('i-phone', 'Simulator')}${ib('i-note', 'Note')}<hr>${ib('i-link', 'Connect')}${ib('i-grid', 'Grid', 'gridkey')}</div>`;
 
 const SPACES = [['We', 'wren', 1], ['Ca', 'canopy'], ['Re', 'resume'], ['Bl', 'blog'], ['Ho', 'homelab'], ['No', 'notes']];
@@ -102,13 +104,11 @@ export const resume = `<div class="pdf"><article class="paper"><h3>Noor Halvorse
   <h5>Skills</h5><p>TypeScript, Python, Rust, React Native, PostgreSQL, Docker, evals, coding agents</p>
   <h5>Education</h5><p>MSc Computer Science, Northfield University, 2022</p></article></div>`;
 
-/* ---------- commands, dials, a drawing ---------- */
-export const commands = `<div class="cmds">${COMMANDS.map(([c, on]) => `<div class="cmd" data-on="${on}"><i class="dot"></i><code>${c}</code><span class="grow"></span><span class="btn ghost">Open</span><button class="btn" type="button">${on ? 'Stop' : 'Start'}</button></div>`).join('')}</div>`;
-const dial = (id, label, max, step) => `<div class="dial" data-dial="${id}" data-max="${max}"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="rim" cx="100" cy="100" r="96"/><circle class="face" cx="100" cy="100" r="90"/>
-  ${Array.from({ length: 41 }, (_, i) => `<path class="${i % 5 ? 'tick' : 'tick big'} ${i > 33 ? 'hot' : ''}" d="M100 ${i % 5 ? 18 : 16}V${i % 5 ? 24 : 30}" transform="rotate(${-135 + i * 6.75} 100 100)"/>`).join('')}
-  ${Array.from({ length: 9 }, (_, i) => { const a = (-135 + i * 33.75 - 90) * Math.PI / 180; return `<text x="${(100 + 58 * Math.cos(a)).toFixed(1)}" y="${(104 + 58 * Math.sin(a)).toFixed(1)}">${i * step}</text>`; }).join('')}
-  <text class="lab" x="100" y="146">${label}</text><text class="val" x="100" y="168">0</text><g class="needle"><path d="M98.800 116 99.500 26h1l.7 90z"/></g><circle class="hub" cx="100" cy="100" r="9"/></svg></div>`;
-export const dials = `<div class="dials">${dial('rps', 'requests / s', 800, 100)}${dial('p95', 'p95 ms', 160, 20)}</div>`;
+/* ---------- a mod somebody asked for: their Linear issues ---------- */
+const ISSUES = [['In progress', [['WRE-142', 'Refuse refunds over the order total', 'Urgent'], ['WRE-138', 'Late badge ignores live arrival time', 'High']]],
+  ['In review', [['WRE-131', 'Slide to confirm a delivery', 'High']]],
+  ['Todo', [['WRE-150', 'Queue driver updates without signal', 'Medium'], ['WRE-147', 'Bigger note field for drivers', 'Low'], ['WRE-149', 'Portuguese translation', 'Low']]]];
+export const issues = `<div class="issues">${ISSUES.map(([state, list], i) => `<h5><i class="s${i}"></i>${state}<span class="t3">${list.length}</span></h5>${list.map(([id, title, pri]) => `<div class="issue"><span class="t3 num">${id}</span><span class="name">${title}</span><span class="badge">${pri}</span></div>`).join('')}`).join('')}</div>`;
 
 /* ---------- changes and a plan ---------- */
 export const diff = (() => {

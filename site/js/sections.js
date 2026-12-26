@@ -1,8 +1,9 @@
 // The sections under the long canvas. Each plate is a small canvas with its own agents, playing only on screen.
-import { Canvas, lerp } from './canvas.js';
-import { play, step, clamp } from './scenes.js';
+import { Canvas, lerp, mixCam } from './canvas.js';
+import { play, sizePane, step, clamp } from './scenes.js';
 import { calm } from './tui.js';
 import * as P from './parts.js';
+import { frame } from './run.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const narrow = () => innerWidth < 760;
@@ -26,88 +27,119 @@ function plate(root, { panes, wires = [], view, tall, ...rest }) {
   return canvas;
 }
 // The two extreme close-ups are scaled to their plate.
-const macro = (el, base) => { const set = () => el.style.setProperty('--macro', el.parentElement.clientWidth / base); set(); addEventListener('resize', set); };
+const macro = (el, base) => { const set = () => el.parentElement.style.setProperty('--macro', el.parentElement.clientWidth / base); set(); addEventListener('resize', set); };
 const web = (page = '3000/dispatch') => ({ icon: 'i-globe', title: 'Dispatch', sub: `localhost:${page}`, acts: P.webActs, body: `<div class="web">${P.dispatch}</div>` });
 const phone = (k) => ({ icon: 'i-phone', title: 'iPhone 17 Pro', sub: 'iOS 27', body: `<div class="sim" style="--k:${k}">${P.driver()}</div>` });
+
+// Tile view as the app draws it: tmux's grid (the short last row stretches), flush cells at full size with one
+// line between them, no wires, and the panes listed along the bottom. A phone takes a full height column on
+// the right and the others tile beside it, in the order given. Returns at(p), 0 loose to 1 tiled.
+// `loose` is the camera outside the grid; l, r and t keep the grid clear of the window's sides.
+function tiler(canvas, ids, loose, { l = 0, r = 0, t = 0, zoom = () => 1 } = {}) {
+  const root = canvas.root, pick = ({ x, y, w, h }) => ({ x, y, w, h });
+  root.insertAdjacentHTML('beforeend', `<div class="tilebar" style="left:${l}px;right:${r}px"></div>`);
+  const bar = root.lastChild;
+  const side = ids.find((id) => canvas.panes[id].el.querySelector('.sim')), rest = ids.filter((id) => id !== side);
+  let from;
+  return (p) => {
+    if (!from) {
+      if (!p) return;
+      from = Object.fromEntries(ids.map((id) => [id, pick(canvas.panes[id])]));
+      bar.innerHTML = [...ids].sort((a, b) => canvas.panes[a].el.querySelector('.no').textContent - canvas.panes[b].el.querySelector('.no').textContent).map((id) => { const el = canvas.panes[id].el, at = (s) => el.querySelector(s); return `<span><em>${at('.no').textContent}</em><i class="${at('.st')?.className || 'st'}"></i>${at('.ttl').textContent}</span>`; }).join('') + '<i class="grow"></i><span>Grid</span>';
+    }
+    const W = root.clientWidth, H = root.clientHeight, z = zoom(W), cols = Math.ceil(Math.sqrt(rest.length)), rows = Math.ceil(rest.length / cols), tall = H - t - 32 * z;
+    // As wide as the phone needs at that height.
+    const sw = side ? Math.min(((tall / z - 60) * 432 / 904 + 20) * z, (W - l - r) * .45) : 0;
+    bar.style.zoom = z; // the list is part of the window, so it shrinks with it
+    canvas.cam = mixCam(loose(), { x: W / 2 / z, y: H / 2 / z, z }, p);
+    const move = (id, x, y, w, h) => {
+      const to = { x: x / z, y: y / z, w: w / z, h: h / z }, pane = canvas.panes[id];
+      for (const k in to) pane[k] = lerp(from[id][k], to[k], p);
+      sizePane(pane);
+    };
+    rest.forEach((id, i) => {
+      const row = Math.floor(i / cols), w = (W - l - r - sw) / Math.min(cols, rest.length - row * cols), h = tall / rows;
+      move(id, l + (i % cols) * w, t + row * h, w, h);
+    });
+    if (side) move(side, W - r - sw, t, sw, tall);
+    root.classList.toggle('tiled', p > .4);
+    canvas.render();
+    if (!p) from = null;
+  };
+}
 
 /* ---------- the orchestrator ---------- */
 function orchestrator() {
   const box = $('#orchestrator .plate'), desk = $('.desk', box);
   const panes = { mail: { x: 650, y: -70, w: 560, h: 560, agent: 'claude', sub: 'receipt email' }, types: { x: 0, y: 0, w: 570, h: 560, agent: 'codex', sub: 'strict mode' }, flaky: { x: 90, y: 640, w: 578, h: 560, agent: 'codex', sub: 'refund test' },
-    tests: { x: 760, y: 570, w: 420, h: 266, icon: 'i-term', title: 'pnpm test', sub: 'watching', st: 'done', body: P.logBody('tests') }, phone: { x: 1290, y: -60, w: 380, h: 762, ...phone(.775) },
-    changes: { x: 740, y: 760, w: 660, h: 440, icon: 'i-diff', title: 'Changes', sub: 'Codex, refund test', body: `<div style="padding:0 10px">${P.diff}</div>` } };
+    tests: { x: 760, y: 570, w: 420, h: 266, icon: 'i-term', title: 'pnpm test', sub: 'watching', st: 'done', body: P.logBody('tests') }, phone: { x: 1290, y: -60, w: 380, h: 762, ...phone(.775) } };
   desk.innerHTML = `<div class="canvas"></div>${P.lights}${P.tabs([['canvas', 'i-canvas', 'Canvas'], ['compose.yml', 'f-toml', 'compose.yml']], 'canvas')}${P.chat('', 4)}${P.toolbar}`;
   const root = $('.canvas', desk), view = [-60, -130, 1790, 1390];
   const canvas = plate(root, { panes, wires: [['mail', 'phone'], ['flaky', 'tests']], view });
-  const place = () => { canvas.cam = canvas.fit(view, { l: 10, r: 296, t: 60, b: 60 }, 3); canvas.render(); };
-  const size = () => { const s = Math.max(box.clientWidth / 1280, .56); desk.style.setProperty('--s', s); box.style.height = `${760 * s}px`; place(); };
+  const loose = () => canvas.fit(view, { l: 10, r: 296, t: 60, b: 60 }, 3);
+  const tiles = tiler(canvas, ['types', 'mail', 'flaky', 'tests', 'phone'], loose, { l: 10, r: 10, t: 58, zoom: (W) => Math.min(1, W / 1300) }), grid = { p: 0 };
+  // The orchestrator slides shut as the panes tile, so they get its width.
+  const shut = (p) => { tiles(p); $('.orch', desk).style.translate = `${p * 320}px 0`; $('.tabs', desk).style.right = `${lerp(296, 10, p)}px`; };
+  const place = () => { canvas.cam = loose(); canvas.render(); shut(grid.p); };
+  // As tall as the first screen's window and three quarters as wide, with the prompts beside it. Drawn at
+  // 1:1 where it fits, so it stays sharp.
+  const size = () => {
+    const f = frame(), small = innerWidth <= 900, w = small ? f.w : f.w * .75, s = small ? Math.max(w / 1280, .56) : Math.min(1, w / 1040), h = small ? 760 * s : f.h;
+    Object.assign(box.style, { width: `${w}px`, height: `${h}px`, marginLeft: `${f.x - parseFloat(getComputedStyle(box.parentElement).paddingLeft)}px` });
+    Object.assign(desk.style, { width: `${w / s}px`, height: `${h / s}px` });
+    desk.style.setProperty('--s', s);
+    place();
+  };
   size();
   addEventListener('resize', size);
 
   const talk = $('.talk', desk), type = $('[data-type]', desk), orch = $('.orch', desk), send = $('.send', desk), count = $('.ctx span', desk), home = structuredClone(Object.fromEntries(Object.entries(canvas.panes).map(([k, { x, y, w, h }]) => [k, { x, y, w, h }])));
-  const wire = canvas.wires['mail-phone'], extra = ['phone', 'changes'];
+  const wire = canvas.wires['mail-phone'], extra = ['phone'];
   const show = (id, p) => { const e = canvas.panes[id].el; e.style.opacity = p; e.style.scale = .9 + .1 * p; e.style.visibility = p ? '' : 'hidden'; };
   const draw = (p) => { wire.path.style.strokeDasharray = `${p} 1`; wire.from.style.opacity = wire.to.style.opacity = p === 1 ? 1 : 0; };
   const pop = (id) => { count.textContent = `${+count.textContent.split(' ')[0] + 1} on canvas`; gsap.fromTo({ p: 0 }, { p: 0 }, { p: 1, duration: .6, ease: 'power3.out', onUpdate() { show(id, this.targets()[0].p); } }); };
   const reset = () => {
+    gsap.set(desk, { '--z': 1 }); does.forEach((d) => d.classList.remove('on'));
     talk.innerHTML = ''; type.textContent = ''; root.style.backgroundColor = ''; count.textContent = '4 on canvas';
     extra.forEach((id) => show(id, 0)); draw(0);
-    for (const [id, p] of Object.entries(home)) { Object.assign(canvas.panes[id], p); size1(id); }
-    canvas.render();
+    gsap.killTweensOf(grid); grid.p = 0; shut(0);
+    for (const [id, p] of Object.entries(home)) { Object.assign(canvas.panes[id], p); sizePane(canvas.panes[id]); }
+    place();
   };
-  const size1 = (id) => { const p = canvas.panes[id]; Object.assign(p.el.style, { width: `${p.w}px`, height: `${p.h}px` }); if (id === 'phone') $('.sim', p.el).style.setProperty('--k', (p.h - 60) / 904); };
-  const tile = () => {
-    const from = structuredClone(Object.fromEntries(Object.entries(canvas.panes).map(([k, { x, y, w, h }]) => [k, { x, y, w, h }]))), ids = ['mail', 'types', 'phone', 'flaky', 'tests', 'changes'];
-    gsap.to({ p: 0 }, { p: 1, duration: calm ? 0 : 1, ease: 'power3.inOut', onUpdate() {
-      const { p } = this.targets()[0];
-      ids.forEach((id, i) => { const to = { x: -50 + (i % 3) * 594, y: -110 + (i > 2) * 684, w: 578, h: 668 }; for (const k in to) canvas.panes[id][k] = lerp(from[id][k], to[k], p); size1(id); });
-      canvas.render();
-    } });
-  };
+  const tile = () => gsap.to(grid, { p: 1, delay: 1.6, duration: 1, ease: 'power3.inOut', onUpdate: () => shut(grid.p) }); // late enough to read the reply
   const lit = (id) => { for (const [k, p] of Object.entries(canvas.panes)) p.el.classList.toggle('lit', k === id); };
   const PROMPTS = [
     ['make the canvas a deep forest green', [P.did('Set the canvas color')], 'Done. It is saved in your settings.', () => { root.style.backgroundColor = '#17362a'; }],
     ['open an iPhone and wire it to Claude', [P.did('Opened iPhone 17 Pro'), P.did('Wired it to Claude Code')], 'Claude can now tap, type and look at it.', () => { pop('phone'); gsap.to({ p: 0 }, { p: 1, delay: .5, duration: .8, onUpdate() { draw(this.targets()[0].p); } }); }],
     ['how is everyone doing?', [], '<span class="who-list"><div><i class="st done"></i>Claude Code fixed the receipt email</div><div><i class="st work"></i>Codex is turning on strict mode</div><div><i class="st need"></i>Codex wants you to look at the refund fix</div></span>', () => ['mail', 'types', 'flaky', null].forEach((id, i) => gsap.delayedCall(i * .9, lit, [id]))],
-    ['show me what Codex changed', [P.did('Opened the changes')], 'One file. The refund and the payment now happen together or not at all.', () => { canvas.panes.changes.el.style.zIndex = 3; pop('changes'); }],
-    ['put everything in a grid', [P.did('Tiled 6 panes')], 'All in view. Say undo to get your mess back.', tile],
+    ['put everything in a grid', [P.did('Tiled 5 panes')], 'All in view. Say undo to get your mess back.', tile],
   ];
-  const ticks = $('#orchestrator .ticks');
-  ticks.innerHTML = PROMPTS.map(([q], i) => `<button type="button" aria-label="${q}" data-i="${i}"><i></i></button>`).join('');
+  const does = [...document.querySelectorAll('#orchestrator .does')]; // one for each prompt, in order
   const tl = gsap.timeline({ repeat: -1, defaults: { ease: 'power3.inOut' } });
   PROMPTS.forEach(([ask, did, say, act], i) => {
     const t = tl.duration(), typing = ask.length * .045;
     tl.addLabel(`p${i}`, t);
     if (!i) tl.call(reset, null, t);
+    // Lean in on the box while the prompt is typed, then back out to watch the canvas answer.
     tl.call(() => { orch.classList.add('typing'); type.textContent = ''; }, null, t)
-      .fromTo(desk, { '--z': i ? 1 : 2.5 }, { '--z': 2.5, duration: i ? 1.1 : .01, immediateRender: !i }, t)
-      .fromTo({ n: 0 }, { n: 0 }, { n: ask.length, duration: typing, ease: 'none', onUpdate() { type.textContent = ask.slice(0, Math.round(this.targets()[0].n)); } }, t + (i ? 1.1 : .6))
+      .to(desk, { '--z': 1.6, duration: .8 }, t)
+      .fromTo({ n: 0 }, { n: 0 }, { n: ask.length, duration: typing, ease: 'none', onUpdate() { type.textContent = ask.slice(0, Math.round(this.targets()[0].n)); } }, t + .6)
       .fromTo(send, { scale: 1 }, { scale: .82, duration: .1, repeat: 1, yoyo: true, ease: 'none' }, `>.25`)
-      .call(() => { orch.classList.remove('typing'); type.textContent = ''; talk.insertAdjacentHTML('beforeend', `<p class="me">${ask}</p>`); while (talk.scrollHeight > talk.clientHeight && talk.childElementCount > 1) talk.firstChild.remove(); })
-      .to(desk, { '--z': 1, duration: 1.3 }, '>-.05')
-      .call(() => { act(); talk.insertAdjacentHTML('beforeend', did.join('')); }, null, '>-.35')
+      .call(() => { orch.classList.remove('typing'); type.textContent = ''; does[i].classList.add('on'); talk.insertAdjacentHTML('beforeend', `<p class="me">${ask}</p>`); while (talk.scrollHeight > talk.clientHeight && talk.childElementCount > 1) talk.firstChild.remove(); })
+      .to(desk, { '--z': 1, duration: .8 }, '>.4')
+      .call(() => { act(); talk.insertAdjacentHTML('beforeend', did.join('')); }, null, '>-.1')
       .call(() => { talk.insertAdjacentHTML('beforeend', `<div>${say}</div>`); while (talk.scrollHeight > talk.clientHeight && talk.childElementCount > 2) talk.firstChild.remove(); }, null, '>.8')
-      .fromTo(ticks.children[i].firstChild, { scaleX: 0 }, { scaleX: 1, ease: 'none', duration: 1 }, t);
-    const end = tl.duration() + 3.2;
-    tl.getChildren().at(-1).duration(end - t);
-    tl.set({}, {}, end);
+    tl.set({}, {}, tl.duration() + (i === PROMPTS.length - 1 ? 5 : 3.2));
   });
-  if (calm) { tl.kill(); reset(); show('phone', 1); draw(1); talk.innerHTML = `<p class="me">${PROMPTS[1][0]}</p>${PROMPTS[1][1].join('')}<div>${PROMPTS[1][2]}</div>`; desk.style.setProperty('--z', 1); return; }
+  if (calm) { tl.kill(); reset(); does.forEach((d) => d.classList.add('on')); show('phone', 1); draw(1); talk.innerHTML = `<p class="me">${PROMPTS[1][0]}</p>${PROMPTS[1][1].join('')}<div>${PROMPTS[1][2]}</div>`; return; }
   whileSeen(box, tl);
-}
-
-/* ---------- agents using the app like a person ---------- */
-function testing() {
-  const [a, b] = document.querySelectorAll('#testing .plate');
-  plate(a, { panes: { tester: { x: 0, y: 40, w: 600, h: 679, tall: [0, 800], agent: 'claude', sub: 'testing the delivery flow' }, phone: { x: 760, y: 0, w: 400, h: 764, tall: [100, 0], ...phone(.775) } }, wires: [['tester', 'phone']], view: [-60, -40, 1280, 844], tall: [-20, -20, 640, 1150] });
-  plate(b, { panes: { web: { x: 0, y: 0, w: 900, h: 680, tall: [0, 0], ...web() }, webtester: { x: 1010, y: 60, w: 560, h: 600, tall: [170, 740], agent: 'codex', sub: 'checking small screens' } }, wires: [['webtester', 'web']], view: [-40, -40, 1650, 760], tall: [-20, -20, 940, 1100] });
 }
 
 /* ---------- which agent needs you ---------- */
 function status() {
   const box = $('#status .plate'), pill = $('.chips-big', box), tip = $('.tip', box);
-  pill.innerHTML = P.chips(['work', 'work', 'work']);
-  macro(pill, 158);
+  pill.innerHTML = P.chips(['work', 'work', 'work', '', 'done', ''], { 3: 'Claude Code' }, 4);
+  macro(pill, 285);
   const chip = (n, s) => { pill.querySelector(`[data-chip="${n}"]`).className = `chip ${s}`; };
   const tl = gsap.timeline({ repeat: -1, repeatDelay: .5 });
   tl.call(() => { chip(1, 'work'); chip(2, 'work'); chip(3, 'work'); }, null, 0).set(tip, { opacity: 0 }, 0)
@@ -116,9 +148,6 @@ function status() {
   if (calm) { chip(1, 'done'); chip(2, 'need'); tip.style.opacity = 1; return tl.kill(); }
   whileSeen(box, tl);
 }
-
-/* ---------- two agents on one wire ---------- */
-const wiring = () => plate($('#wiring .plate'), { panes: { writer: { x: 0, y: 0, w: 578, h: 642, tall: [0, 0], agent: 'claude', sub: 'login limit' }, reviewer: { x: 800, y: 70, w: 578, h: 642, tall: [60, 760], agent: 'codex', sub: 'review' } }, wires: [['writer', 'reviewer']], view: [-50, -40, 1480, 790], tall: [-20, -20, 680, 1440], drive: { reviewer: 1 } });
 
 /* ---------- comment on a change ---------- */
 function changes() {
@@ -165,17 +194,10 @@ let flip = () => {};
 function grid() {
   const box = $('#grid .plate'), key = $('.keycaps', box);
   const panes = { images: { x: -30, y: 20, w: 544, h: 520, agent: 'claude', sub: 'photos' }, web: { x: 420, y: -60, w: 760, h: 560, ...web() }, phone: { x: 1290, y: 0, w: 340, h: 670, ...phone(.67) }, compose: { x: 1560, y: -80, w: 620, h: 330, icon: 'i-term', title: 'docker compose', sub: '4 services', st: 'work', body: P.logBody('compose') },
-    note: { x: 250, y: 610, w: 360, h: 380, icon: 'i-note', title: 'Release notes', body: P.noteBody }, copy: { x: 700, y: 560, w: 544, h: 480, agent: 'codex', sub: 'Portuguese' }, dials: { x: 1180, y: 740, w: 520, h: 330, icon: 'i-gauge', title: 'dials', sub: 'your mod', body: P.dials }, file: { x: 1640, y: 330, w: 500, h: 470, icon: 'f-ts', title: 'search.ts', sub: 'services/api', body: P.file('search.ts') } };
-  const canvas = plate(box, { panes, view: [-90, -110, 2320, 1220] }), ids = Object.keys(panes), o = { p: 0 };
-  const at = () => {
-    ids.forEach((id, i) => {
-      const from = panes[id], to = { x: -70 + (i % 4) * 572, y: -90 + (i > 3) * 594, w: 558, h: 580 }, p = canvas.panes[id];
-      for (const k in to) p[k] = lerp(from[k], to[k], o.p);
-      Object.assign(p.el.style, { width: `${p.w}px`, height: `${p.h}px` });
-      if (id === 'phone') $('.sim', p.el).style.setProperty('--k', (p.h - 60) / 904);
-    });
-    canvas.render();
-  };
+    note: { x: 250, y: 610, w: 360, h: 380, icon: 'i-note', title: 'Release notes', body: P.noteBody }, copy: { x: 700, y: 560, w: 544, h: 480, agent: 'codex', sub: 'Portuguese' }, linear: { x: 1180, y: 740, w: 520, h: 420, icon: 'i-check', title: 'My issues', sub: 'Linear, your mod', body: P.issues }, file: { x: 1640, y: 330, w: 500, h: 470, icon: 'f-ts', title: 'search.ts', sub: 'services/api', body: P.file('search.ts') } };
+  const view = [-90, -110, 2320, 1220], canvas = plate(box, { panes, view }), o = { p: 0 };
+  const tiles = tiler(canvas, Object.keys(panes), () => canvas.fit(view, {}, 3), { zoom: (W) => Math.min(1, W / 1800) }), at = () => tiles(o.p);
+  addEventListener('resize', at);
   let on = false, next = 0, seen = false;
   flip = (own) => {
     on = !on;
@@ -214,5 +236,5 @@ function keyboard() {
 }
 
 export function sections() {
-  orchestrator(); status(); testing(); wiring(); changes(); plan(); grid(); keyboard();
+  orchestrator(); status(); changes(); plan(); grid(); keyboard();
 }
