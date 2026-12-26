@@ -14,7 +14,7 @@ programs share the work:
 - `hc` (herdr-core) runs the terminals and agents and keeps them alive when the
   window closes: start, read, wait on and message them. `hc --skill` explains it.
 
-Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `p3`.
+Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `p3`. A header's "pane 3" is a `number` in `canopy pane list`, not an id.
 
 ## Ground rules
 

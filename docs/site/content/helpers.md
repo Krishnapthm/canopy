@@ -27,7 +27,7 @@ Any agent can start any other, so Claude Code can run Codex helpers. Add `--mode
 
 ## steer
 
-- **Watch.** A spinner means working, a bell means it needs you. Press `Cmd+Shift+G` to tile them.
+- **Watch.** A spinner means working, an amber dot means it needs you. Press `Cmd+Shift+G` to tile them.
 - **Steer.** Double-click a helper and type.
 - **Check.** Right-click it and choose **Show changes** to see what changed in the repository since it started, by anyone.
 - **Stop.** Use the agent's own interrupt key, or close the pane.

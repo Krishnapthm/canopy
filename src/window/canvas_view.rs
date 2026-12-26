@@ -3613,7 +3613,7 @@ impl AppWindow {
     /// `canvas.expand {terminal?}`: toggles the named cell, else the one selected last.
     pub(super) fn expand_canvas_cell(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         let Some(addr) = a["terminal"].as_str().map(str::to_owned).or_else(|| self.canvas_state.selected.last().cloned()) else {
-            return self.fail("select a terminal cell first");
+            return self.fail("select a terminal pane first");
         };
         let Some(card) = self.canvas_state.doc.panes.iter().find(|c| c.terminal().is_some() && c.id == addr) else {
             return self.fail("no such terminal cell");

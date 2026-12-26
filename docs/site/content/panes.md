@@ -28,6 +28,12 @@ While you are inside, clicks, keys and scrolling belong to the pane. The canvas 
 
 A pane you have not entered moves when you drag it, and scrolling over it pans the canvas.
 
+## switch
+
+The list along the bottom names every pane by its number, with a spinner or an amber dot for the agents. Press one to bring it up, or hold `Ctrl` and press `Tab` to step through them.
+
+![The pane switcher over the canvas, with each pane's number](shots/switcher)
+
 ## header
 
 A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons. Hover a button to see its name and shortcut.

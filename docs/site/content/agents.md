@@ -21,7 +21,7 @@ The menu lists only the CLIs you have installed. Canopy knows Claude Code, Codex
 | State | What it means |
 |---|---|
 | Working | The agent is busy. A spinner turns next to its name. |
-| Needs you | It has a question or wants permission. A bell shows. |
+| Needs you | It has a question or wants permission. An amber dot shows. |
 | Done | It finished and you have not looked yet. |
 
 The pane list at the bottom of the window shows the state of each pane. Press one to bring it up. A space where an agent is waiting is marked in the spaces strip.

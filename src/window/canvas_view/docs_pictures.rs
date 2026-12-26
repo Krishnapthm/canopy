@@ -49,6 +49,12 @@ struct Scene {
     panes: Value,
     #[serde(default)]
     wires: Vec<[String; 2]>,
+    /// The tabs and side columns as canvas.json saves them.
+    #[serde(default)]
+    panel: Value,
+    /// Other spaces the strip lists after this one.
+    #[serde(default)]
+    spaces: Vec<String>,
     /// The core's listing of each terminal, by address, plus `output`: what it printed.
     #[serde(default)]
     terminals: std::collections::BTreeMap<String, Value>,
@@ -172,9 +178,18 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
     let mut tabs = scene.terminals.keys().map(|t| Tab::new(&format!("tab-{t}"), "", &format!("pane-{t}"), t));
     this.model.add_space("sp1", FOLDER, dir, tabs.next().unwrap_or_else(|| Tab::new("tab-0", "", "pane-0", "t0")));
     this.model.spaces[0].tabs.extend(tabs);
+    for (i, name) in scene.spaces.iter().enumerate() {
+        this.model.add_space(&format!("sp{}", i + 2), name, dir, Tab::new(&format!("other-{i}"), "", "other", "none"));
+    }
+    this.model.active = Some("sp1".into());
     let mut panes = scene.panes.clone();
     for pane in panes.as_array_mut().into_iter().flatten() { pane["space"] = json!("sp1"); }
     if !panes.is_null() { this.canvas_state.doc.panes = serde_json::from_value(panes).unwrap(); }
+    if !scene.panel.is_null() {
+        this.canvas_state.doc.panel = serde_json::from_value(scene.panel.clone()).unwrap();
+        this.canvas_state.doc.panel.file_spaces = scene.panel["tabs"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).filter(|t| !t.starts_with("pane:")).map(|t| (t.to_string(), vec![Some(crate::canvas::SpaceId("sp1".into()))])).collect();
+    }
     this.canvas_state.doc.wires = scene.wires.iter().map(|[a, b]| crate::canvas::Wire { a: a.clone(), b: b.clone(), born: false }).collect();
     this.canvas_state.doc.room = Some("sp1".into());
     let listed: Vec<Value> = scene.terminals.iter().map(|(address, t)| {
@@ -187,6 +202,8 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
     }).collect();
     this.terminals_listed(json!({"terminals": listed}), window, cx);
     this.sync(window, cx);
+    // As a space the user makes: gray, so panes have no color until a scene gives one.
+    this.canvas_state.doc.spaces.iter_mut().for_each(|s| s.color = crate::canvas::Hue::Gray);
     this.canvas_state.settle_for_test();
     cx.notify();
 }
@@ -202,7 +219,8 @@ fn take(scene: &Scene, theme: &str, out: &Path) {
     crate::mods::set_shared("files.auto_save_tip".into(), json!("seen"));
     let dir = person_home().join(FOLDER);
     for (path, text) in &scene.files {
-        let path = dir.join(path);
+        // Memory lives in Canopy's home, which is not where the space is with CANOPY_PICTURES_HOME.
+        let path = path.strip_prefix("../memory/").map_or_else(|| dir.join(path), |p| home.join("memory").join(p));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }

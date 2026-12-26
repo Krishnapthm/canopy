@@ -437,7 +437,8 @@ impl AppWindow {
         root = root.child(bar(self.region("tabs", tabs.on(div()))).when(!floats, |d| d.border_b_1().border_color(border)).child(self.tab_row(floats, cx)));
         // While a wire is drawn one line says what to do, in the pane list's place.
         let hint = self.connect_hint();
-        let list = if hint { Some(div().h_full().child(self.render_slot("canvas-keys", cx)).into_any_element()) }
+        // shortcut: the mod's view has no width of its own, so the island gets one that fits its two lines.
+        let list = if hint { Some(div().h_full().when(floats, |d| d.w(u(300.))).child(self.render_slot("canvas-keys", cx)).into_any_element()) }
             else { self.pane_list_view(floats, cx) };
         let zoom = self.zoom_view(floats, cx);
         if let Some([open, shut]) = ends {
@@ -451,7 +452,9 @@ impl AppWindow {
                 let under = gone * (margin + height + 4. * scale());
                 Tuck { id, down: self.tucked_by(margin, height), place: Box::new(move |y| island.bottom(px(margin - y - under)).into_any_element()) }
             };
-            let bar_at = Place { left: between(shut.bar.left, open.bar.left, left.at), ..r.bar };
+            // The connect line is wider than the list: it sits over the toolbar's row, clear of the tools.
+            let lift = if hint { r.bar.height.unwrap_or(0.) + 8. * scale() } else { 0. };
+            let bar_at = Place { left: between(shut.bar.left, open.bar.left, left.at), bottom: r.bar.bottom.map(|n| n + lift), ..r.bar };
             let zoom_at = r.zoom.map(|at| Place { right: between(shut.zoom.and_then(|z| z.right), open.zoom.and_then(|z| z.right), right.at), ..at });
             // Two islands: the canvas between them takes the pointer.
             root = root.children(list.filter(|_| hint || bare < 1.).map(|list| tuck("bar", 1, bar_at, if hint { 0. } else { bare },
@@ -645,10 +648,14 @@ impl AppWindow {
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let row = row.child(self.window_controls(true, cx));
         let row = row.when(files_hidden, |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(IconButton::icon("files-show", "mods/workspace-chrome/panel-left.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
+                .child(IconButton::icon("files-show", "mods/files/folder.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
             .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).flex_1().min_w(u(100.))
                 .trailing(self.tab_menu_button("tab-new", "plus", "New tab", Self::new_tab_items, false, cx)))
             .child(self.all_tabs_button(cx));
+        // Floating panels have the corner icon for this.
+        let show_chat = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
+        let row = row.when(!floats && !self.orchestrator_edges()[1], |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(IconButton::icon("orchestrator-show", "icons/chat.svg", "Open orchestrator").tooltip("Open orchestrator").on_click(move |_, window, cx| show_chat((), window, cx)))));
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let row = row.when(!self.orchestrator_edges()[1], |d| d.child(self.window_controls(false, cx)));
         row

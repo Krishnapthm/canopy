@@ -174,7 +174,7 @@ impl AppWindow {
             }
             "canvas.enter" => {
                 if let Some(from) = self.canvas_state.connecting.clone() {
-                    let Some(to) = selected else { return self.fail("select the other cell first"); };
+                    let Some(to) = selected else { return self.fail("select the other pane first"); };
                     let result = self.run_as("wire.connect", json!({"a":from,"b":to}), true, window, cx);
                     if let Some(error) = result["error"].as_str() { return self.fail(error); }
                     self.canvas_state.connecting = None;
@@ -253,14 +253,14 @@ impl AppWindow {
             }
             "canvas.collapse" => if let Some(key) = selected { self.set_expanded(&key, false, window, cx); },
             "canvas.connect" => {
-                let Some(key) = selected.filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k)) else { return self.fail("select a cell first"); };
+                let Some(key) = selected.filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k)) else { return self.fail("select a pane first"); };
                 if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.connecting = Some(key);
             }
             "canvas.nudge" => {
                 let Some(d) = args["direction"].as_str().and_then(direction) else { return self.fail("use left, right, up or down"); };
-                let Some(key) = selected else { return self.fail("select a cell first"); };
+                let Some(key) = selected else { return self.fail("select a pane first"); };
                 self.end_canvas_drag(cx);
                 self.begin_layout();
                 // Tile view locks the canvas, so `nudge` moves nothing there.

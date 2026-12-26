@@ -4,7 +4,7 @@
   "preview": "layouts/docked.svg",
   "titlebar": "none",
   "traffic_lights": [12, 16],
-  "terminal_padding": [7, 6],
+  "terminal_padding": [16, 4],
   "shell": {
     "top": 44,
     "bottom": 32,

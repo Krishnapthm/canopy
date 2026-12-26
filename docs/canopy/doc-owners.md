@@ -14,7 +14,7 @@ list a new page in `docs/site/content/meta.json`.
 | tech-stack | what Canopy is built with and how the pieces connect | `Cargo.toml`, `src/hc.rs` |
 | features | the list of what Canopy does |  |
 | canvas | pan, zoom, selection, moving, Arrange, tile view | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
-| spaces | spaces, Home, the top strip, worktrees, parallel branches | `defaults/mods/space-new`, `spaces`, `worktree` |
+| spaces | spaces, Home, the spaces strip, worktrees, parallel branches | `defaults/mods/space-new`, `spaces`, `worktree` |
 | panes | pane kinds, opening, closing, stacking, the toolbar and helper bar | `src/panes.rs`, `defaults/mods/toolbar`, `helper_bar.rs` |
 | terminals | expand, enter, rename, pop out, restored shells | `src/window/canvas_view*` |
 | quick-commands | saved commands and their dropdown | `defaults/mods/quick-commands`, `src/quick_command.rs` |
