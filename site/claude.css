@@ -1,31 +1,31 @@
-/* Canopy landing page. Type follows ignsight.com: one weight (450), three sizes,
-   tracking that tightens as size grows. No rules or borders on the page: space carries the hierarchy.
-   The canopy canvas in the stage is the exception: it copies the app's own dark chrome. */
+/* canopy landing page. One weight (450), three sizes, tracking that tightens as size grows. The page is
+   cold grey paper; full-width plates hold one part of the app each, drawn live and very large. */
 @font-face {
   font-family: Inter;
   src: url("claude/inter-latin.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
-/* The app's own faces: Geist for pane chrome, JetBrains Mono for terminals (subset to what the panes print). */
-@font-face { font-family: Geist; src: url("claude/Geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+/* The app's own faces, subset: Geist for its chrome, JetBrains Mono for terminals and code. */
+@font-face { font-family: Geist; src: url("claude/Geist.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Geist; src: url("claude/Geist-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("claude/JetBrainsMono-Variable.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 
 :root {
   color-scheme: light;
-  --paper: #f6f5f1;
-  --ink: #1b1a17;
-  --quiet: #1b1a1799;
-  --quieter: #1b1a1766;
-  --stage: #e9e7e1;
+  --paper: #eff1f2;
+  --ink: #14171a;
+  --quiet: #14171ab0;
+  --quieter: #14171aa6;
+  --stage: #e1e4e6;
+  --cobalt: #315bc5;
   --font: Inter, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --t-display: clamp(1.5rem, 1.08rem + 1.3vw, 2.25rem);
   --t-body: clamp(1.0625rem, 0.98rem + 0.3vw, 1.25rem);
   --t-ui: 1rem;
-  /* Ignsight's gutter: 80px at 1440, a 1680px column on very wide screens. canvas.js reads it for the frame. */
+  /* Ignsight's gutter: 80px at 1440, a 1680px column on very wide screens. */
   --gutter: max(1.25rem, 5.5vw, (100vw - 1680px) / 2);
-  --frame-gap: clamp(1.5rem, 4vw, 3.5rem); /* space above a frame that a link scrolls to */
 }
 .apple { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 
@@ -51,15 +51,14 @@ a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 svg { display: block; }
 [hidden] { display: none !important; }
-::selection { background: #c9d8ff; color: #0b2a7a; }
-:focus-visible { outline: 2px solid #2265d1; outline-offset: 4px; border-radius: 4px; }
+::selection { background: var(--cobalt); color: #fff; }
+:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 4px; border-radius: 4px; }
 .defs { position: absolute; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .gutter { padding-inline: var(--gutter); }
 
 .t-display { font-size: var(--t-display); line-height: 1.22; letter-spacing: -0.024em; text-wrap: balance; }
-.t-body { font-size: var(--t-body); line-height: 1.5; letter-spacing: -0.012em; text-wrap: pretty; }
 .t-ui { font-size: var(--t-ui); line-height: 1.5; }
 .quiet { color: var(--quiet); }
 .quieter { color: var(--quieter); }
@@ -79,18 +78,18 @@ svg { display: block; }
   padding: 0 1.1rem;
   border: 0;
   border-radius: 999px;
-  background: #1b1a170f;
+  background: #14171a12;
   white-space: nowrap;
   transition: background-color 150ms ease, transform 150ms ease;
 }
 .pill.dark { background: var(--ink); color: var(--paper); }
 @media (hover: hover) {
-  .pill:hover { background: #1b1a171a; }
-  .pill.dark:hover { background: #3a3833; }
+  .pill:hover { background: #14171a1f; }
+  .pill.dark:hover { background: #33393e; }
 }
 .pill:active { transform: scale(0.97); }
 
-/* Header: quiet, and not fixed, so it has scrolled away by the time the canvas takes the screen. */
+/* Header: quiet, and not fixed. */
 .header { display: flex; align-items: center; justify-content: space-between; height: 4rem; font-size: 0.9375rem; }
 .brand { display: flex; align-items: center; gap: 0.5rem; font-size: 1.0625rem; letter-spacing: -0.02em; }
 .brand svg { fill: currentColor; }
@@ -99,166 +98,174 @@ svg { display: block; }
 @media (hover: hover) { .header nav a:not(.pill):hover { color: var(--ink); } }
 .header .pill { height: 2.125rem; padding: 0 0.95rem; }
 
-/* Hero */
-.hero { padding-top: clamp(3rem, 9vw, 7.5rem); padding-bottom: clamp(3rem, 6vw, 5rem); }
-.hero .t-display { max-width: 24em; }
-.actions { display: flex; gap: 0.6rem; margin-top: 2rem; }
+/* Hero: the line, then the window edge to edge, cropped to its top left corner. */
+.hero-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 1.75rem 4rem; padding-block: clamp(2rem, 5vw, 4.5rem) clamp(2rem, 3.6vw, 3.25rem); }
+.hero-text .t-display { max-width: 25em; }
+.actions { display: flex; gap: 0.6rem; }
 
 /* ---------------------------------------------------------------------------------------------------
-   Stage: a viewport onto Harbor's workspace. canvas.js fits the opening layout to the frame. */
-.stage { position: relative; overflow: hidden; border-radius: 12px; aspect-ratio: 4 / 3; width: 100%; max-height: calc(100svh - 2rem); }
-.caption { padding-top: 1.25rem; font-size: 1.0625rem; line-height: 1.5; }
-
-/* ---------------------------------------------------------------------------------------------------
-   The canopy canvas, in the app's dark theme (defaults/themes/canopy-dark.json): canvas #111, panes
-   #0c0c0c. Every pane, wire and shot is SVG from claude/scenes.js; these rules are its type and colour. */
-.app {
+   Plates: full width, one part of the app each. `--u` is the length of one app pixel, so a plate is
+   sized by setting it, and everything stays live text and vectors. Perspective magnifies the near side of
+   a tilted plane, so those are laid out half as large again and scaled back, which keeps them sharp. */
+.plate {
+  --u: 1px;
+  --quiet: #e8ebedb8;
   position: relative;
-  width: 100%;
-  height: 100%;
   overflow: hidden;
-  background: #111;
-  -webkit-user-select: none;
-  user-select: none;
-  touch-action: pan-y pinch-zoom;
-  cursor: grab;
+  height: min(100svh, 78vw);
+  min-height: 36rem;
+  max-height: 72rem;
+  background: #0d0d0d;
+  color: #e8ebed;
 }
-.app:focus-visible { outline: 2px solid #8fc8d6; outline-offset: -3px; }
-.app.panning, .app.panning .pane-head { cursor: grabbing; }
-.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-.pane { position: absolute; left: 0; top: 0; will-change: transform; }
-.pane.lifted { z-index: 5; filter: drop-shadow(0 24px 30px #000000b3); }
-.pane-head { cursor: grab; touch-action: none; }
-.pane.lifted .pane-head { cursor: grabbing; }
+.say { position: relative; z-index: 2; padding: clamp(2.5rem, 5.5vw, 5rem) var(--gutter); }
+h2.say { max-width: calc(23em + 2 * var(--gutter)); }
+.scene { position: absolute; inset: 0; }
+.cam, .bar-over, .mod-pane { position: absolute; }
+.stage svg.ui, .plate svg.ui { display: block; width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); overflow: visible; }
 
-/* Wires are the app's neutral grey; a message dot rides the wire while two agents talk. */
-.wire { fill: none; stroke: #6b6b6b; stroke-width: 1.5; }
-.wire-end { fill: #8a8a8a; }
-.wire-msg { fill: #ececec; }
-.caret { animation: blink 1.1s steps(1) infinite; }
-@keyframes blink { 50% { opacity: 0; } }
+/* A plate waits, slightly off its mark, until it is on screen, then settles once (claude.js adds .wait).
+   Without the script, or with reduced motion, every plate is simply finished. */
+.cam { transition: transform 1100ms cubic-bezier(0.22, 1, 0.36, 1); }
+/* `--cw` x `--ch` is the plane's size; the margins keep it where its own size would. */
+.sharp { margin: calc(-0.25 * var(--ch) * var(--u)) calc(-0.25 * var(--cw) * var(--u)); }
+.plate .sharp svg.ui { width: calc(1.5 * var(--w) * var(--u)); height: calc(1.5 * var(--h) * var(--u)); }
+.step { transition: opacity 260ms ease-out calc(var(--i, 0) * 180ms + 250ms); }
+.wait .step { opacity: 0; transition: none; }
+.wait .cam { transition: none; }
 
-.sv { display: block; width: 100%; height: auto; }
-.sv text { white-space: pre; }
-.sv-ui { font: 400 12px Geist, system-ui, sans-serif; fill: #f2f2f2; }
-.sv-ui.bar { font-size: 13px; fill: #ececec; }
-.sv-ic { fill: none; stroke: #cfcfcf; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.sv-mono { font: 400 13px "JetBrains Mono", ui-monospace, Menlo, monospace; font-variant-ligatures: none; color: #ececec; fill: #ececec; }
-.sv-app { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; letter-spacing: -0.01em; }
-.sv-app.tight { letter-spacing: -0.025em; }
-.sv-app.caps { letter-spacing: 0.01em; }
-.sv-app.italic { font-style: italic; }
-.gl { fill: currentColor; stroke: currentColor; stroke-width: 0; }
-.c-b { font-weight: 700; }
-.c-dim { color: #8d8d8d; fill: #8d8d8d; }
-.c-hi { color: #ececec; fill: #ececec; }
-.c-rule { fill: #4a4a4a; }
-.c-green { color: #4eba65; fill: #4eba65; }
-.c-red { fill: #e5534b; }
-.c-cyan { color: #8fc8d6; fill: #8fc8d6; }
-.c-violet { color: #b1b9f9; fill: #b1b9f9; }
-.c-yellow { color: #f5c542; fill: #f5c542; }
-.c-clawd { color: #d77757; fill: #d77757; }
-.c-kw { fill: #be98b7; }
-.c-fn { fill: #8fa8c8; }
-.c-type { fill: #8fc8d6; }
-.c-amber { fill: #dca04a; }
-.c-shimmer { animation: pulse 2s ease-in-out infinite; }
+.hero-win { --u: max(1.05px, 100vw / 830); height: min(100svh, 62vw); min-height: 30rem; }
+.hero-win > .ui { position: absolute; left: 0; top: 0; }
 
-/* Markdown pages (scenes.js md): Geist body, `code` runs in the mono face. The outline in the gutter
-   lists every heading while the pointer is over its bars, and each bar or title is a click target. */
-.md { font-family: Geist, system-ui, sans-serif; font-weight: 400; fill: #d6d6d6; }
-.md-h { fill: #f2f2f2; letter-spacing: -0.02em; }
-.md-code { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: .92em; fill: #dca04a; }
-.ol [data-head] { cursor: pointer; }
-.ol-list { opacity: 0; visibility: hidden; transition: opacity 120ms ease, visibility 0s 120ms; }
-.ol:hover .ol-list { opacity: 1; visibility: visible; transition-delay: 150ms, 150ms; }
-@media (hover: hover) { .ol-list [data-head]:hover .ol-row { fill: #ffffff1f; } }
+/* The field: eight panes on one tilted plane, sharp in the middle, soft at both ends. */
+.field { --u: max(0.8px, 100vw / 1180); height: min(110svh, 84vw); }
+.field .scene { perspective: 130vw; perspective-origin: 50% 30%; }
+.field .cam { left: 50%; top: 50%; width: calc(1720 * var(--u)); height: calc(1320 * var(--u)); margin: calc(-470 * var(--u)) 0 0 calc(-860 * var(--u)); transform: rotateX(52deg) rotateZ(-24deg); }
+.field.wait .cam { transform: translateY(3vw) rotateX(52deg) rotateZ(-24deg); }
+.field .wires { position: absolute; }
+.on-plane { position: absolute; left: calc(var(--x) * var(--u)); top: calc(var(--y) * var(--u)); }
+.on-plane.far { filter: blur(calc(2.4 * var(--u))); }
+.on-plane.near { filter: blur(calc(3 * var(--u))); }
+/* The far edge falls into the dark, which is where the type sits. */
+.field .scene::after { content: ""; position: absolute; inset: 0 0 62%; background: linear-gradient(#0d0d0d 40%, #0d0d0d00); }
 
-/* State dots: grey and pulsing while working, orange when waiting on you, green when done. */
-.dot { fill: #5f5f5f; }
-.dot.work { fill: #a3a3a3; animation: pulse 1.6s ease-in-out infinite; }
-.dot.wait { fill: #f59e2b; }
-.dot.done { fill: #4eba65; }
-@keyframes pulse { 50% { opacity: 0.35; } }
+/* The wire: a straight-on macro. */
+.wire-plate { --u: max(2.1px, 100vw / 460); height: min(100svh, 62vw); }
+.wire-plate .cam { left: 0; top: 0; }
+.wire-plate .say { position: absolute; left: calc(128 * var(--u)); bottom: 0; max-width: calc(100 * var(--u)); padding: 0 0 clamp(2.5rem, 5vw, 4.5rem); }
+.msg { position: absolute; left: calc(-7 * var(--u)); top: calc(-1.25 * var(--u)); width: calc(14 * var(--u)); height: calc(2.5 * var(--u)); border-radius: 9px; background: #fff; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { .plate:not(.wait) .msg { animation: ride 5s 500ms linear infinite, along 5s 500ms cubic-bezier(0.5, 0, 0.3, 1) infinite; } }
 
-/* Checkout: the phone scrolls, taps Place order and shows the confirmation on the same clock. */
-@media (prefers-reduced-motion: no-preference) {
-  [data-checkout] [data-scroll] { animation: checkout-scroll 8s ease-in-out infinite; }
-  [data-checkout] [data-btn] {
-    animation: checkout-press 8s ease-out infinite;
-    transform-box: fill-box;
-    transform-origin: center;
-  }
-  [data-checkout] [data-done] { animation: checkout-confirm 8s ease-out infinite; }
-  [data-checkout]:not(.checkout-playing) :is([data-scroll], [data-btn], [data-done]) {
-    animation-play-state: paused;
-  }
-}
-@keyframes checkout-scroll {
-  0%, 15%, 89%, 100% { transform: translateY(0); }
-  37.5%, 88% { transform: translateY(-230px); }
-}
-@keyframes checkout-press {
-  0%, 49%, 54.5%, 100% { transform: scale(1); }
-  51% { transform: scale(0.96); }
-}
-@keyframes checkout-confirm {
-  0%, 52.5%, 93%, 100% { opacity: 0; }
-  57.5%, 88% { opacity: 1; }
-}
+/* The orchestrator, in the light theme: a panel seen from its near edge. */
+/* Light plates have a fine moulded grain, a quieter cousin of the footer's. */
+.chat-plate, .mod-plate, .phone-plate { --quiet: #14171ab8; background: var(--stage) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='2' stitchTiles='stitch'/%3E%3CfeDiffuseLighting surfaceScale='.7' lighting-color='%23fff'%3E%3CfeDistantLight azimuth='235' elevation='62'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)' opacity='.16'/%3E%3C/svg%3E"); color: var(--ink); }
+.chat-plate { --u: max(1.25px, min(100vw / 560, 100svh / 350)); }
+.chat-plate .say { display: grid; align-content: space-between; gap: 2rem; height: 100%; width: 41%; padding-right: 0; }
+.chat-plate .say p { max-width: 24em; }
+.chat-plate .scene { perspective: 110vw; perspective-origin: 30% 40%; }
+.chat-plate .cam { --cw: 356; --ch: 620; right: calc(-26 * var(--u)); top: calc(-34 * var(--u)); transform: rotateX(8deg) rotateY(-30deg) rotateZ(4deg) scale(0.6667); }
+.chat-plate.wait .cam { transform: translateX(2vw) rotateX(8deg) rotateY(-30deg) rotateZ(4deg) scale(0.6667); }
+
+/* The strip: an instrument, 12 times its size. */
+.strip-plate { --u: calc(100vw / 122); height: min(82svh, 58vw); }
+.strip-plate .cam { left: calc(-8 * var(--u)); bottom: calc(-6 * var(--u)); }
+
+/* Two ways to point at a bug, side by side. */
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.phone-plate { --u: max(1.35px, 100vw / 760); }
+.phone-plate .scene { perspective: 90vw; }
+.phone-plate .cam { left: 50%; top: 50%; margin: calc(-526 * var(--u)) 0 0 calc(-333 * var(--u)); transform: rotateX(46deg) rotateZ(-32deg) scale(0.6667); }
+.phone-plate.wait .cam { transform: translateY(2vw) rotateX(46deg) rotateZ(-32deg) scale(0.6667); }
+.page-plate { --u: max(1.4px, min(100vw / 760, 100svh / 475)); background: #0d0d0d; }
+.page-plate .cam { right: calc(-14 * var(--u)); top: 30%; }
+.bar-over { --u: max(1px, 100vw / 1000); left: 50%; bottom: clamp(1.5rem, 3vw, 2.75rem); transform: translateX(-50%); filter: drop-shadow(0 12px 20px #0006); }
+
+/* The diff: a low raking angle along the lines. */
+.diff-plate { --u: max(1.1px, min(100vw / 720, 100svh / 450)); }
+.diff-plate .scene { perspective: 80vw; perspective-origin: 60% 50%; }
+.diff-plate .cam { --cw: 760; --ch: 420; left: calc(-40 * var(--u)); top: calc(-78 * var(--u)); transform: rotateX(34deg) rotateY(18deg) rotateZ(-10deg) scale(0.6667); }
+.diff-plate.wait .cam { transform: translateX(-2vw) rotateX(34deg) rotateY(18deg) rotateZ(-10deg) scale(0.6667); }
+.diff-plate .say { position: absolute; right: 0; bottom: 0; max-width: calc(25em + var(--gutter)); padding: 0 var(--gutter) clamp(1.75rem, 3vw, 3rem) 0; }
+
+/* The note mod's source, and the pane it draws. */
+.mod-plate { --u: max(1.1px, 100vw / 700); }
+.mod-plate .scene { right: 40%; overflow: hidden; perspective: 90vw; background: #fff; }
+.mod-plate .cam { --cw: 860; --ch: 880; left: 0; top: 0; transform: rotateX(20deg) rotateY(24deg) rotateZ(-4deg) scale(0.6667); }
+.mod-plate.wait .cam { transform: translateX(-2vw) rotateX(20deg) rotateY(24deg) rotateZ(-4deg) scale(0.6667); }
+.mod-pane { --u: max(0.9px, 100vw / 1000); right: var(--gutter); bottom: 10%; filter: drop-shadow(0 calc(10 * var(--u)) calc(18 * var(--u)) #14171a2e); }
+.mod-plate .say { position: absolute; right: 0; top: 0; width: 40%; padding-left: 3vw; }
+.mod-plate .say p { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin-top: 1.5rem; }
 
 /* ---------------------------------------------------------------------------------------------------
-   Features: one rounded rectangle split in two with no seam, alternating sides. One half is a gradient holding the heading and its
-   paragraph (white, then quiet, as on Ignsight); the other is the canvas itself, with no frame. */
-.feature {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
-  margin: clamp(1rem, 2vw, 1.5rem) var(--gutter) 0;
-  overflow: hidden;
-  border-radius: 12px;
-}
-.feature:nth-child(even) { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); }
-.feature:nth-child(even) .feature-text { order: 2; }
-.feature-text {
-  --quiet: #ffffffb3;
-  --quieter: #ffffff80;
-  padding: clamp(1.25rem, 3.5vw, 3rem);
-  color: #fff;
-  background: linear-gradient(#5e5e5e, #565656 45%, #1b1b1b);
-  text-wrap: pretty;
-}
-/* The shot keeps its 740:560 picture whole; the frame is never taller than the screen less the
-   scroll margin above it, so "features" lands on a whole frame. */
-.shot { display: grid; place-items: center; background: #111; }
-/* The file frame is interactive: a drag selects lines, so the browser must not select text under it. */
-.shot[data-scene="files"] { -webkit-user-select: none; user-select: none; }
-.shot .sv { width: 100%; max-height: calc(100svh - 2 * var(--frame-gap)); }
-#features { scroll-margin-top: var(--frame-gap); }
+   The whole window, which visitors can play with. canvas.js moves the panes and the canvas by setting
+   --x, --y, --px and --py, in app pixels. `--z` is the canvas zoom. */
+.play { padding-block: clamp(5rem, 10vw, 9rem) clamp(4rem, 8vw, 7rem); }
+.play p { max-width: calc(26em + 2 * var(--gutter)); }
+.stage { --u: min((100vw - 2 * var(--gutter)) / 1440, (100svh - 3rem) / 900); --z: 0.56; --ox: 362; --oy: 96; width: calc(1440 * var(--u)); height: calc(900 * var(--u)); margin: clamp(2rem, 4vw, 3.5rem) auto 0; overflow: hidden; border-radius: calc(12 * var(--u)); box-shadow: 0 calc(24 * var(--u)) calc(60 * var(--u)) calc(-20 * var(--u)) #14171a80; }
+.app { position: relative; width: 100%; height: 100%; overflow: hidden; background-color: #0d0d0d; background-image: radial-gradient(#ffffff17 calc(0.9 * var(--u)), #0000 calc(1 * var(--u))); background-size: calc(22 * var(--u)) calc(22 * var(--u)); background-position: calc(var(--px, 0) * var(--u)) calc(var(--py, 0) * var(--u)); -webkit-user-select: none; user-select: none; touch-action: pan-y pinch-zoom; cursor: grab; }
+.app:focus-visible { outline-offset: 4px; }
+.app.panning, .app.panning .pane-head, .pane.lifted .pane-head { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; transform: translate(calc((var(--ox) + var(--px, 0)) * var(--u)), calc((var(--oy) + var(--py, 0)) * var(--u))); }
+.pane { --uz: calc(var(--u) * var(--z)); }
+.world .pane { position: absolute; left: 0; top: 0; transform: translate(calc(var(--x) * var(--uz)), calc(var(--y) * var(--uz))); }
+.world .pane svg.ui { width: calc(var(--w) * var(--uz)); height: calc(var(--h) * var(--uz)); }
+.edges { position: absolute; left: 0; top: 0; width: calc(var(--u) * var(--z)); height: calc(var(--u) * var(--z)); overflow: visible; pointer-events: none; }
+.pane.lifted { z-index: 5; filter: drop-shadow(0 14px 18px #000000b3); }
+.pane-head { position: absolute; inset: 0 0 auto; height: calc(40 * var(--u) * var(--z)); cursor: grab; touch-action: none; }
+.chrome { position: absolute; left: 0; top: 0; pointer-events: none; }
+.stage svg.narrow { display: none; }
 
-/* The Files panel shot (claude/shots.js) answers the pointer: files in the tree, tabs and the quote
-   button are clickable, like the app's docked panel. */
-.shot [data-open], .shot [data-tab], .shot [data-plus], .shot [data-item] { cursor: pointer; }
-.shot .tree-hit { fill: #fff; fill-opacity: 0; transition: fill-opacity 120ms ease; }
-.shot .tab-bg { fill: #fff; fill-opacity: 0; transition: fill-opacity 120ms ease; }
-.shot .dock-tab.on .tab-bg { fill: #1f1f1f; fill-opacity: 1; }
-.shot .tab-close { opacity: 0; transition: opacity 120ms ease; }
-.shot .tab-close rect { fill: #fff; fill-opacity: 0; }
-.shot .tab-close path { fill: none; stroke: #9a9a9a; stroke-width: 1.3; stroke-linecap: round; }
-.shot .dock-tab.on .tab-close { opacity: 1; }
-@media (hover: hover) {
-  .shot .tree-hit:hover { fill-opacity: .04; }
-  .shot .dock-tab:not(.on):hover .tab-bg { fill-opacity: .04; }
-  .shot .dock-tab:hover .tab-close { opacity: 1; }
-  .shot .tab-close:hover rect { fill-opacity: .1; }
+/* ---------------------------------------------------------------------------------------------------
+   The app's own colours and type (the islands layout, defaults/themes/canopy-dark.json and -light). */
+.ui {
+  --side: #1c1c1c; --term: #151515; --raised: #282828; --fg: 255 255 255;
+  --t1: rgb(var(--fg) / 0.92); --t2: rgb(var(--fg) / 0.64); --t3: rgb(var(--fg) / 0.5);
+  --line: rgb(var(--fg) / 0.1); --edge: rgb(var(--fg) / 0.09); --solid: #ededed; --on: #171717;
+  --kw: #c3b6dd; --str: #a5c8ab; --ty: #9ec3de; --add: #8cd19e; --del: #ef9491; --amber: #e3a94f; --wire: rgb(var(--fg) / 0.45);
 }
-
-/* The orchestrator: display text like the hero's over one full-width frame, then a line for the rest. */
-.orch { display: grid; gap: clamp(2rem, 4vw, 3.5rem); padding-top: clamp(5rem, 10vw, 9rem); }
-.orch .t-display { max-width: 26em; }
-.orch .shot { overflow: hidden; border-radius: 12px; }
-.features .feature:first-child { margin-top: clamp(5rem, 10vw, 9rem); }
+.ui.light {
+  --side: #fff; --term: #fafafa; --raised: #fff; --fg: 0 0 0;
+  --t1: rgb(var(--fg) / 0.88); --t2: rgb(var(--fg) / 0.66); --t3: rgb(var(--fg) / 0.57);
+  --line: rgb(var(--fg) / 0.11); --solid: #1c1c1c; --on: #fafafa;
+  --kw: #6a5a92; --str: #3f7350; --ty: #37698f; --add: #2c7a45; --del: #b8403f;
+}
+.ui.blue { --wire: #74aefa; }
+.ui text { white-space: pre; }
+.g { font: 400 13px Geist, system-ui, sans-serif; letter-spacing: -0.003em; }
+.g[font-weight="500"] { font-weight: 500; }
+.tn { font-variant-numeric: tabular-nums; }
+.m, .m13 { font: 400 14px "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: 0; font-feature-settings: normal; fill: var(--t1); color: var(--t1); }
+.m { font-variant-ligatures: none; }
+.m13 { font-size: 12.5px; }
+/* The docs page in the browser and on the phone. */
+.doc { font-family: Inter, system-ui, sans-serif; letter-spacing: -0.006em; font-feature-settings: "cv11", "ss03"; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: 0; }
+.sf { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif; }
+.i { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+symbol[viewBox="0 0 24 24"] > * { stroke-width: 2.2; }
+.t1 { fill: var(--t1); color: var(--t1); } .t2 { fill: var(--t2); color: var(--t2); } .t3 { fill: var(--t3); color: var(--t3); } .on { fill: var(--on); color: var(--on); }
+.i.t1, .i.t2, .i.t3, .i.on { fill: none; }
+.side { fill: var(--side); } .term { fill: var(--term); } .raised { fill: var(--raised); } .solid { fill: var(--solid); }
+.sel, .line { fill: var(--line); } .seg { fill: rgb(var(--fg) / 0.05); } .no { fill: rgb(var(--fg) / 0.08); }
+.edge, .edge2 { fill: none; stroke: var(--edge); } .edge2, .line-s { stroke: var(--line); } .line-s { fill: none; }
+.lit { fill: none; stroke: #fff; stroke-opacity: 0.05; }
+.dots { fill: url(#dots); }
+.kw { fill: var(--kw); } .str { fill: var(--str); } .ty { fill: var(--ty); } .add { fill: var(--add); } .del { fill: var(--del); }
+.add-bg { fill: var(--add); fill-opacity: 0.11; } .del-bg { fill: var(--del); fill-opacity: 0.11; }
+.wire { fill: none; stroke: var(--wire); stroke-width: 1.5; } .wire-end { fill: var(--wire); }
+.idle { fill: rgb(var(--fg) / 0.25); } .amber { fill: var(--amber); }
+.ring, .arc { fill: none; stroke: #dca04a; stroke-width: 1.5; } .ring { stroke-opacity: 0.3; }
+.spin { transform-box: fill-box; transform-origin: center; }
+.bar { fill: var(--t1); }
+.c-b { font-weight: 700; } .c-dim { fill: #999; color: #999; } .c-green { fill: #4aae72; color: #4aae72; } .c-cyan { fill: #8fc8d6; } .c-clawd { color: #d77757; }
+/* Off screen, and in a hidden tab, nothing moves (claude.js sets .live). */
+@media (prefers-reduced-motion: no-preference) {
+  .spin { animation: spin 0.9s linear infinite; }
+  .bar { animation: pulse 1.6s ease-in-out infinite alternate; }
+}
+[data-plate]:not(.live) :is(.spin, .bar, .msg) { animation-play-state: paused; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes pulse { from { opacity: 0.35; } }
 
 /* Speed: type only. Three numbers in the display size, each over its quiet line. */
 .speed { display: grid; gap: clamp(2.5rem, 5vw, 4.5rem); padding-top: clamp(5rem, 10vw, 9rem); }
@@ -275,7 +282,7 @@ svg { display: block; }
   padding-top: clamp(5rem, 10vw, 9rem);
 }
 .faq-list { display: grid; }
-.faq details { padding: 1.1rem 0; box-shadow: 0 1px 0 #1b1a1714; }
+.faq details { padding: 1.1rem 0; box-shadow: 0 1px 0 #14171a1a; }
 .faq details:first-child { padding-top: 0.35rem; }
 .faq summary { display: flex; justify-content: space-between; gap: 1rem; font-size: var(--t-body); letter-spacing: -0.012em; list-style: none; cursor: pointer; }
 .faq summary::-webkit-details-marker { display: none; }
@@ -356,11 +363,39 @@ svg { display: block; }
 .links a { transition: opacity 150ms ease; }
 @media (hover: hover) { .links a:hover { opacity: 0.7; } }
 
+@media (max-width: 1000px) { .pair .plate, .mod-plate { height: 48rem; } }
+
+/* On a phone each plate is cropped again to one detail, not shrunk. */
 @media (max-width: 720px) {
+  .hero-text { grid-template-columns: minmax(0, 1fr); }
+  .stage { --u: calc((100vw - 2 * var(--gutter)) / 420); --z: 0.5; --ox: 14; --oy: 70; width: calc(420 * var(--u)); height: calc(640 * var(--u)); }
+  .stage svg.wide { display: none; }
+  .stage svg.narrow { display: block; }
+  .world .pane { --x: var(--nx); --y: var(--ny); }
+  .pane-head { height: calc(80 * var(--u) * var(--z)); }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .plate:not(.hero-win) { height: 88svh; min-height: 40rem; }
+  .bar-over { --u: 0.96px; }
+  .plate.wire-plate { height: 46rem; }
+  .wire-plate .cam { left: calc(-168 * var(--u)); }
+  .wire-plate .say { left: 0; max-width: none; padding: 0 var(--gutter) 2.25rem; }
+  .plate.chat-plate { height: 50rem; }
+  .chat-plate .say { width: 100%; height: auto; padding-right: var(--gutter); gap: 1rem; }
+  .chat-plate .scene { top: 20rem; perspective: 260vw; }
+  .chat-plate .cam { right: auto; left: 6vw; top: 0; }
+  .strip-plate { --u: calc(100vw / 74); }
+  .plate.strip-plate { height: 34rem; min-height: 0; }
+  .diff-plate { --u: 1.3px; }
+  .diff-plate .scene { perspective: 240vw; }
+  .diff-plate .cam { left: calc(-84 * var(--u)); top: calc(-20 * var(--u)); }
+  .diff-plate .say { padding-left: var(--gutter); }
+  .plate.mod-plate { height: 54rem; max-height: none; }
+  .mod-plate .scene { inset: 0 0 24rem; perspective: 240vw; }
+  .mod-pane { --u: 0.82px; bottom: 19rem; }
+  .mod-plate .say { top: auto; bottom: 0; width: 100%; padding: 0 var(--gutter) 2.25rem; }
   .header nav { gap: 1.1rem; }
   .header nav .pill, .header nav a[href="#features"] { display: none; }
-  .feature, .feature:nth-child(even), .numbers, .faq, .install { grid-template-columns: minmax(0, 1fr); }
-  .feature:nth-child(even) .feature-text { order: 0; }
+  .numbers, .faq, .install { grid-template-columns: minmax(0, 1fr); }
   .install { gap: 1rem; }
   .command code { white-space: normal; overflow-wrap: anywhere; }
   #footer { min-height: max(37rem, 100dvh); }
@@ -369,5 +404,4 @@ svg { display: block; }
 @media (prefers-reduced-motion: reduce) {
   .pill, .link, a { transition: none; }
   html { scroll-behavior: auto; }
-  .dot, .c-shimmer, .caret { animation: none !important; }
 }
