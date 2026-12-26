@@ -457,8 +457,13 @@ impl AppWindow {
             let bar_at = Place { left: between(shut.bar.left, open.bar.left, left.at), bottom: r.bar.bottom.map(|n| n + lift), ..r.bar };
             let zoom_at = r.zoom.map(|at| Place { right: between(shut.zoom.and_then(|z| z.right), open.zoom.and_then(|z| z.right), right.at), ..at });
             // Two islands: the canvas between them takes the pointer.
+            let room = bar_at.left.filter(|_| !hint).and_then(|left| {
+                let rise = bar_at.bottom.unwrap_or(0.) + bar_at.height.unwrap_or(0.);
+                self.room_beside_toolbar(left, rise, bar_at.bottom.unwrap_or(0.))
+            });
             root = root.children(list.filter(|_| hint || bare < 1.).map(|list| tuck("bar", 1, bar_at, if hint { 0. } else { bare },
-                    bar(self.region("bar", bar_at.on(div()))).flex().items_center().overflow_hidden().px(u(5.)).child(list))))
+                    bar(self.region("bar", bar_at.on(div()))).flex().items_center().overflow_hidden().px(u(5.))
+                        .when_some(room, |d, room| d.max_w(px(room))).child(list))))
                 .children(zoom_at.zip(zoom).filter(|_| bare < 1.).map(|(at, zoom)| tuck("zoom", 2, at, bare,
                     bar(self.region("zoom", at.on(div()))).flex().items_center().px(u(11.)).child(zoom))));
         } else {
@@ -853,6 +858,34 @@ mod tests {
 
     const SIDES: &str = "window::canvas_view::shell::tests::sides_shrink_into_their_icons_headless";
     const PULSE: &str = "window::canvas_view::shell::tests::only_a_working_pane_asks_for_frames_headless";
+
+    const ROOMS: &str = "window::canvas_view::shell::tests::the_pane_list_stops_short_of_the_toolbar_headless";
+
+    #[test]
+    fn the_pane_list_stops_short_of_the_toolbar() { in_own_process(ROOMS); }
+
+    #[gpui::test]
+    fn the_pane_list_stops_short_of_the_toolbar_headless(cx: &mut TestAppContext) {
+        if !running_alone(ROOMS) { return; }
+        let (view, cx) = islands(cx, "rooms");
+        view.update(cx, |this, _| {
+            for i in 2..=30 {
+                let pane = json!({"id":format!("t{i}"),"kind":"terminal","props":{"size":[300,200]},"rect":[500,300,300,200],"z":0});
+                this.canvas_state.doc.panes.push(serde_json::from_value(pane).unwrap());
+                this.live.insert(format!("t{i}"), json!({}));
+            }
+        });
+        for width in [1440., 1100.] {
+            cx.simulate_resize(size(px(width), px(900.)));
+            for _ in 0..10 { frame(&view, cx, 50); }
+            view.read_with(cx, |this, _| {
+                let bounds = this.bounds.borrow();
+                let (list, arrow) = (bounds["cover:canvas-float:region-bar"], bounds["cover:canvas-float:toolbar-previous"]);
+                assert!(list.right() < arrow.left(), "at {width}: {list:?} {arrow:?}");
+                assert!(list.size.width > px(40.), "and it is still there: {list:?}");
+            });
+        }
+    }
 
     #[test]
     fn sides_shrink_into_their_icons() { in_own_process(SIDES); }

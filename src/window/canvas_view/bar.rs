@@ -6,6 +6,8 @@ use ai_elements::{OnSurface as _, Button, ButtonSize, ChipNames, Icon, Logo, Pan
 
 /// The center's width under which only the current chip is named (side by side), the zoom goes
 /// (floating) and the chips go (floating).
+/// Where the toolbar's left arrow was last drawn.
+const TOOLS_START: &str = "toolbar-start";
 const TIGHT: f32 = 760.;
 const SNUG: f32 = 700.;
 const TINY: f32 = 500.;
@@ -188,13 +190,29 @@ impl AppWindow {
             div().relative().flex_none().w(u(width)).h(u(42.)).flex().items_center().justify_center().rounded(u(13.))
                 .surface(&surfaces.raised, px(settings::ui_font_size())).border_1().border_color(border).occlude()
                 .child(Button::icon(label, icon, label).tooltip(label).on_click(move |_, window, cx| step((), window, cx)))
-                .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key.into(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .child(canvas(move |b, window, _| {
+                    let mut bounds = bounds.borrow_mut();
+                    // The pane list gives way to the left arrow, so a move of it draws once more.
+                    // Kept under its own key: the canvas drops its covers before it draws.
+                    if by < 0 && bounds.insert(TOOLS_START.into(), b) != Some(b) { window.request_animation_frame(); }
+                    bounds.insert(key.into(), b);
+                }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
         };
         div().flex().items_center().gap(u(8.)).when(vertical, |d| d.flex_col())
             .child(arrow(-1, "chevron-left", "Previous pane", cx))
             .child(bar)
             .child(arrow(1, "chevron-right", "Next pane", cx))
             .into_any_element()
+    }
+
+    /// How wide the island whose left edge is `left` and whose row is the canvas's bottom `rise` px
+    /// may be before it meets the toolbar, `gap` kept between them; `None` when they do not share a row.
+    pub(super) fn room_beside_toolbar(&self, left: f32, rise: f32, gap: f32) -> Option<f32> {
+        // With one pane there are no arrows, and a list of one reaches no toolbar.
+        if self.canvas_order().len() < 2 { return None; }
+        let bounds = self.bounds.borrow();
+        let (tools, canvas) = (bounds.get(TOOLS_START)?, bounds.get("canopy-canvas")?);
+        (tools.bottom() > canvas.bottom() - px(rise)).then(|| (f32::from(tools.left()) - gap - left).max(0.))
     }
 
     /// The center's width, between what stands or floats at its sides.
