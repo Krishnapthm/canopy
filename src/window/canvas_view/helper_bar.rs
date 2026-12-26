@@ -158,8 +158,7 @@ pub(super) fn sim_shutdown_action(pane: &str) -> BarAction {
     }
 }
 
-/// Device actions shared by the simulator pane and its pop-out.
-#[cfg(any(target_os = "macos", test))]
+/// Device actions shared by the simulator pane, its tab and its pop-out.
 pub(super) fn sim_device_actions() -> Vec<BarAction> {
     [
         ("icons/house.svg", "Home", "canvas.sim_home"),
