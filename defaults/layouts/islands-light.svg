@@ -4,36 +4,60 @@
       <circle cx="4" cy="4" r="0.6" fill="#00000017"/>
     </pattern>
   </defs>
-  <rect width="320" height="200" fill="#E8E8E8"/>
-  <rect width="320" height="200" fill="url(#grid)"/>
-
-  <!-- Panes -->
-  <rect x="86" y="38" width="64" height="56" rx="4" fill="#FAFAFA" stroke="#0000001C"/>
-  <rect x="160" y="30" width="68" height="92" rx="4" fill="#FAFAFA" stroke="#00000099"/>
-  <rect x="86" y="104" width="64" height="48" rx="4" fill="#FAFAFA" stroke="#0000001C"/>
-  <path d="M92 46h18m-18 10h34m-34 7h24m-24 7h38m-38 7h20M166 38h22m-22 12h42m-42 7h30m-30 7h48m-48 7h26m-26 7h38M92 112h16m-16 10h40m-40 7h26m-26 7h32" stroke="#00000040" stroke-width="2" stroke-linecap="round"/>
-  <path d="M150 66c6 0 4 10 10 10" fill="none" stroke="#00000099"/>
-
-  <!-- Panels: spaces, files, tabs, orchestrator -->
-  <rect x="3.5" y="3.5" width="17" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
-  <rect x="23.5" y="3.5" width="54" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
-  <rect x="3.5" y="15.5" width="74" height="181" rx="4" fill="#FFFFFF" stroke="#0000001C"/>
-  <rect x="80.5" y="3.5" width="157" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
-  <rect x="240.5" y="3.5" width="76" height="193" rx="4" fill="#FFFFFF" stroke="#0000001C"/>
-  <rect x="80.5" y="187.5" width="40" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
-  <path d="M21 16v180" stroke="#0000001C"/>
-  <rect x="8.5" y="22" width="8" height="8" rx="2.5" fill="#00000033"/>
-  <rect x="8.5" y="36" width="8" height="8" rx="2.5" fill="#00000014"/>
-  <rect x="8.5" y="50" width="8" height="8" rx="2.5" fill="#00000014"/>
-  <circle cx="17" cy="36" r="1.5" fill="#B87400"/>
-  <path d="M27 26h26m-26 9h34m-30 9h22m-22 9h28m-32 9h18" stroke="#00000040" stroke-width="2" stroke-linecap="round"/>
-  <rect x="84" y="5.5" width="20" height="5" rx="1.5" fill="#00000022"/>
-  <path d="M110 8h16m6 0h12M84 192h14M246 10h26" stroke="#00000099" stroke-width="1.5" stroke-linecap="round"/>
-  <rect x="274" y="20" width="38" height="12" rx="3" fill="#00000014"/>
-  <path d="M248 44h56m-56 7h48m-48 7h30m-30 14h52m-52 7h38" stroke="#00000040" stroke-width="2" stroke-linecap="round"/>
-  <rect x="246.5" y="166.5" width="64" height="24" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
-
-  <!-- Toolbar -->
-  <rect x="133.5" y="187.5" width="50" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
-  <path d="M139 192h3m4 0h3m4 0h3m4 0h3m4 0h3m4 0h3" stroke="#00000099" stroke-width="2" stroke-linecap="round"/>
+  <rect x="0" y="0" width="320" height="200" fill="#E8E8E8"/>
+  <rect x="0" y="0" width="320" height="200" fill="url(#grid)"/>
+  
+  <!-- Panes, the same in both layouts -->
+  <rect x="86.5" y="37.5" width="56" height="56" rx="3.5" fill="#FAFAFA" stroke="#0000001C"/>
+  <rect x="160.5" y="31.5" width="66" height="89" rx="3.5" fill="#FAFAFA" stroke="#00000099"/>
+  <rect x="86.5" y="102.5" width="56" height="49" rx="3.5" fill="#FAFAFA" stroke="#0000001C"/>
+  <path d="M92 46h18m-18 10h34m-34 7h24m-24 7h38m-38 7h20M166 40h22m-22 12h42m-42 7h30m-30 7h48m-48 7h26m-26 7h38M92 110h16m-16 10h40m-40 7h26m-26 7h32" fill="none" stroke="#00000040" stroke-width="2" stroke-linecap="round"/>
+  <path d="M142.500 66c10 0 8 10 18 10" fill="none" stroke="#00000099"/>
+  
+  <!-- Side panels, tabs and bars -->
+  <rect x="2.5" y="2.5" width="73" height="195" rx="3.5" fill="#FFFFFF" stroke="#0000001C"/>
+  <rect x="78.5" y="2.5" width="158" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
+  <rect x="238.5" y="2.5" width="79" height="195" rx="3.5" fill="#FFFFFF" stroke="#0000001C"/>
+  <rect x="78.5" y="188.5" width="32" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
+  <rect x="225.5" y="188.5" width="11" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
+  <path d="M18.500 3v194M3 12.500h72M239 12.500h78" fill="none" stroke="#0000001C"/>
+  <circle cx="6.2" cy="7.2" r="1.4" fill="#FF5F57"/>
+  <circle cx="10.6" cy="7.2" r="1.4" fill="#FEBC2E"/>
+  <circle cx="15" cy="7.2" r="1.4" fill="#28C840"/>
+  
+  <!-- Spaces -->
+  <rect x="7.5" y="15" width="7" height="7" rx="2" fill="#00000033"/>
+  <path d="M8.5 25h5" fill="none" stroke="#00000040" stroke-width="1.5" stroke-linecap="round"/>
+  <rect x="7.5" y="29" width="7" height="7" rx="2" fill="#00000014"/>
+  <path d="M8.5 39h5" fill="none" stroke="#00000040" stroke-width="1.5" stroke-linecap="round"/>
+  <rect x="7.5" y="43" width="7" height="7" rx="2" fill="#00000014"/>
+  <path d="M8.5 53h5" fill="none" stroke="#00000040" stroke-width="1.5" stroke-linecap="round"/>
+  <rect x="7.5" y="57" width="7" height="7" rx="2" fill="#00000014"/>
+  <path d="M8.5 67h5" fill="none" stroke="#00000040" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="14.5" cy="29.5" r="1.5" fill="#B87400"/>
+  
+  <!-- The space, then Files, Changes and Comments, then the files -->
+  <path d="M23 7.5h17" fill="none" stroke="#00000099" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M65 7.5h.01m5 0h.01" fill="none" stroke="#00000099" stroke-width="2" stroke-linecap="round"/>
+  <rect x="22" y="15.5" width="50" height="6" rx="2" fill="#00000014"/>
+  <rect x="22.5" y="16.0" width="13" height="5" rx="1.5" fill="#0000001A"/>
+  <path d="M24 27.5h24M28 34.5h30M28 41.5h20M28 48.5h34M24 55.5h18M24 62.5h28M24 69.5h22" fill="none" stroke="#00000040" stroke-width="2" stroke-linecap="round"/>
+  
+  <!-- Tabs -->
+  <rect x="80.5" y="4" width="20" height="6" rx="1.5" fill="#00000022"/>
+  <path d="M85.5 7h10M107.5 7h16" fill="none" stroke="#00000099" stroke-width="1.5" stroke-linecap="round"/>
+  
+  <!-- Orchestrator -->
+  <path d="M244 7.5h24" fill="none" stroke="#00000099" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M311 7.5h.01" fill="none" stroke="#00000099" stroke-width="2" stroke-linecap="round"/>
+  <rect x="272" y="20" width="38" height="12" rx="3" fill="#00000014"/>
+  <path d="M246 44h56m-56 7h48m-48 7h30m-30 14h52m-52 7h38" fill="none" stroke="#00000040" stroke-width="2" stroke-linecap="round"/>
+  <rect x="241.5" y="169.5" width="73" height="22" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
+  <path d="M246 176h28" fill="none" stroke="#00000040" stroke-width="1.5" stroke-linecap="round"/>
+  
+  <!-- Toolbar, pane list and zoom -->
+  <rect x="123.5" y="188.5" width="68" height="9" rx="3" fill="#FFFFFF" stroke="#0000001C"/>
+  <path d="M131 193.0h2M139 193.0h2M147 193.0h2M155 193.0h2M163 193.0h2M171 193.0h2M179 193.0h2" fill="none" stroke="#00000099" stroke-width="2" stroke-linecap="round"/>
+  <path d="M83 193h.01m6 0h.01m6 0h.01" fill="none" stroke="#00000099" stroke-width="3" stroke-linecap="round"/>
+  <path d="M228 193h6" fill="none" stroke="#00000099" stroke-width="1.5" stroke-linecap="round"/>
 </svg>
