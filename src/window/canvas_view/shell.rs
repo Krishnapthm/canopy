@@ -318,11 +318,16 @@ impl AppWindow {
         };
     }
 
-    /// How far right of the layout's `traffic_lights` the window buttons stand: they are centered
-    /// in their cell, which widens with the spaces strip.
-    pub(in crate::window) fn lights_shift(&self) -> f32 {
-        let wide = settings::get().shell.floats() && self.canvas_state.doc.panel.strip_open && self.shell.strip.is_some();
-        if wide { (STRIP[1] - STRIP[0]) * scale() / 2. } else { 0. }
+    /// How far from the layout's `traffic_lights` the window buttons stand: they are centered in
+    /// their cell, which widens with the spaces strip, and in an island of their own once the left
+    /// side is shut.
+    pub(in crate::window) fn lights_shift(&self) -> [f32; 2] {
+        if !settings::get().shell.floats() { return [0.; 2]; }
+        match self.shell.strip {
+            None => [0., -2.5],
+            Some(_) if self.canvas_state.doc.panel.strip_open => [(STRIP[1] - STRIP[0]) * scale() / 2., 0.],
+            Some(_) => [0.; 2],
+        }
     }
 
     /// Before a frame: what everything in it reads.
