@@ -45,5 +45,5 @@ export async function markdown(page: Page): Promise<string> {
     .replace(/<!--[\s\S]*?-->\n*/g, "")
     .replace(/\]\(shots\/([\w.-]+)\)/g, (_, name) => `](${site}/shots/${shotFile(name)})`)
     .replace(/\]\((?!https?:|mailto:|#)([\w-]+)(#[\w-]+)?\)/g, (_, slug, hash = "") => `](${site}/md/${slug}.md${hash})`);
-  return `# ${page.data.title}\n\n> ${page.data.description}\n> Part of the Canopy docs: ${site}${page.url}\n\n${body.trim()}\n`;
+  return `# ${page.data.title}\n\n> ${page.data.description}\n> Part of the canopy docs: ${site}${page.url}\n\n${body.trim()}\n`;
 }
