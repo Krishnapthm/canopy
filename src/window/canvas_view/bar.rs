@@ -4,10 +4,10 @@ use super::*;
 use super::dock::file_name;
 use ai_elements::{OnSurface as _, Button, ButtonSize, ChipNames, Icon, Logo, PaneCard, PaneChip, PaneList, PaneSwitcher, Tokens, Variant, u};
 
-/// The center's width under which only the current chip is named (side by side), the zoom goes
-/// (floating) and the chips go (floating).
 /// Where the toolbar's left arrow was last drawn.
 const TOOLS_START: &str = "toolbar-start";
+/// The center's width under which only the current chip is named (side by side), the zoom goes
+/// (floating) and the chips go (floating).
 const TIGHT: f32 = 760.;
 const SNUG: f32 = 700.;
 const TINY: f32 = 500.;
