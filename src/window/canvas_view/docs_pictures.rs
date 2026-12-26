@@ -22,7 +22,7 @@ const SHOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/site/shots");
 
 /// The space's folder. It sits in the home the pictures' process gets, or in `CANOPY_PICTURES_HOME`
 /// (some headers show whole paths, and /Users/sam reads better than a temporary folder).
-const FOLDER: &str = "harbor";
+const FOLDER: &str = "canopy";
 
 fn person_home() -> PathBuf {
     std::env::var_os("CANOPY_PICTURES_HOME").map_or_else(crate::mods::app_dir, PathBuf::from)
@@ -175,15 +175,23 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
     let document = this.documents.entry("".into()).or_default();
     document.read_attempted = true;
     document.available = true;
-    let mut tabs = scene.terminals.keys().map(|t| Tab::new(&format!("tab-{t}"), "", &format!("pane-{t}"), t));
-    this.model.add_space("sp1", FOLDER, dir, tabs.next().unwrap_or_else(|| Tab::new("tab-0", "", "pane-0", "t0")));
-    this.model.spaces[0].tabs.extend(tabs);
-    for (i, name) in scene.spaces.iter().enumerate() {
-        this.model.add_space(&format!("sp{}", i + 2), name, dir, Tab::new(&format!("other-{i}"), "", "other", "none"));
+    // Each terminal is a tab of the space its `herdr.space` label names, this one when it has none.
+    let tabs = |id: &str| scene.terminals.iter().filter(|(_, t)| t["labels"]["herdr.space"].as_str().unwrap_or("sp1") == id)
+        .map(|(a, _)| Tab::new(&format!("tab-{a}"), "", &format!("pane-{a}"), a)).collect::<Vec<_>>();
+    let names = std::iter::once(FOLDER).chain(scene.spaces.iter().map(String::as_str));
+    for (i, name) in names.enumerate() {
+        let id = format!("sp{}", i + 1);
+        let mut tabs = tabs(&id).into_iter();
+        let first = tabs.next().unwrap_or_else(|| Tab::new(&format!("other-{i}"), "", &format!("empty-{i}"), "none"));
+        this.model.add_space(&id, name, dir, first);
+        this.model.spaces[i].tabs.extend(tabs);
     }
     this.model.active = Some("sp1".into());
     let mut panes = scene.panes.clone();
-    for pane in panes.as_array_mut().into_iter().flatten() { pane["space"] = json!("sp1"); }
+    // Home's cards need panes in other spaces too; the rest are in this one.
+    for pane in panes.as_array_mut().into_iter().flatten() {
+        if pane["space"].is_null() { pane["space"] = json!("sp1"); }
+    }
     if !panes.is_null() { this.canvas_state.doc.panes = serde_json::from_value(panes).unwrap(); }
     if !scene.panel.is_null() {
         this.canvas_state.doc.panel = serde_json::from_value(scene.panel.clone()).unwrap();
@@ -197,7 +205,7 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
         for (key, value) in [("address", json!(address)), ("state", json!("live")), ("pid", json!(1)), ("cwd", json!(dir))] {
             if t[key].is_null() { t[key] = value; }
         }
-        t["labels"]["herdr.space"] = json!("sp1");
+        if t["labels"]["herdr.space"].is_null() { t["labels"]["herdr.space"] = json!("sp1"); }
         t
     }).collect();
     this.terminals_listed(json!({"terminals": listed}), window, cx);
@@ -208,10 +216,29 @@ fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Win
     cx.notify();
 }
 
+/// The macOS window buttons, which the system draws and a headless window lacks: three 14 px
+/// circles 9 px apart, as macOS 27 has them, the first one's corner at `at` (window px).
+fn draw_lights(image: &mut image::RgbaImage, [x, y]: [f32; 2], scale: f32) {
+    let radius = 7. * scale;
+    for (i, color) in [[0xff_u8, 0x5f, 0x57], [0xfe, 0xbc, 0x2e], [0x28, 0xc8, 0x40]].into_iter().enumerate() {
+        let (cx, cy) = ((x + 7. + 23. * i as f32) * scale, (y + 7.) * scale);
+        for py in (cy - radius) as u32..=(cy + radius) as u32 {
+            for px in (cx - radius) as u32..=(cx + radius) as u32 {
+                // How much of the pixel the circle covers, for a smooth edge.
+                let cover = (radius + 0.5 - (px as f32 + 0.5 - cx).hypot(py as f32 + 0.5 - cy)).clamp(0., 1.);
+                let pixel = image.get_pixel_mut(px, py);
+                for (old, new) in pixel.0.iter_mut().zip(color) {
+                    *old = (f32::from(*old) * (1. - cover) + f32::from(new) * cover).round() as u8;
+                }
+            }
+        }
+    }
+}
+
 fn take(scene: &Scene, theme: &str, out: &Path) {
     write_test_home("unused", "", Value::Null);
     let home = crate::mods::app_dir();
-    // Paths under it read as ~/harbor. This process is the scene's own.
+    // Paths under it read as ~/canopy. This process is the scene's own.
     unsafe { std::env::set_var("HOME", person_home()) };
     std::fs::remove_file(home.join("layouts/test.json")).unwrap();
     // The scene's config picks the layout, docked when it names none.
@@ -292,8 +319,10 @@ fn take(scene: &Scene, theme: &str, out: &Path) {
         settle(&mut cx, window);
     }
     print(&mut cx, window, scene);
-    let image = cx.update_window(window.into(), |_, window, _| window.render_to_image().unwrap()).unwrap();
+    let mut image = cx.update_window(window.into(), |_, window, _| window.render_to_image().unwrap()).unwrap();
     let scale = image.width() as f32 / scene.size[0];
+    let lights = window.update(&mut cx, |this, _, _| this.titlebar_applied.and_then(|(_, at)| at)).unwrap();
+    draw_lights(&mut image, lights.expect("a shipped layout places the window buttons"), scale);
     let image = match scene.crop.map(|c| c.map(|v| (v * scale) as u32)) {
         Some([x, y, w, h]) => image::imageops::crop_imm(&image, x, y, w, h).to_image(),
         None => image,
