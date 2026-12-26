@@ -3,7 +3,7 @@ title: overview
 description: An open canvas where you and your coding agents work side by side.
 ---
 
-canopy is an agentic development environment (ADE): a native Mac app where you, your agents and what they work on share one canvas. With everything in view, you see who needs you without hunting through terminal tabs.
+canopy is an agentic development environment (ADE): a native Mac app where you, your agents and what they work on share one canvas. You see who needs you without hunting through terminal tabs.
 
 Anything can go on the canvas. Today that is agents, terminals, files, notes, images, PDFs, web browsers, iOS simulators and drawings by your agents. Whatever agentic coding brings next can be a pane too.
 
@@ -23,8 +23,6 @@ Open canopy from your apps, or run `canopy`. Then follow the [quick start](quick
 
 ## what you can do
 
-Pick the job you have in mind.
-
 - [Run agents side by side](agents). Each runs with your own login and settings, and you see which one is working or waiting for you.
 - [Get a second opinion](wiring). Wire two agents and tell one: `Review the diff from the agent you're wired to and send it your findings.`
 - [Split a big job](helpers). Ask an agent: `Start three helpers, one per package. Each fixes the failing tests in its package and reports back.`
@@ -39,7 +37,6 @@ Pick the job you have in mind.
 
 | i want to | use |
 |---|---|
-| tell a wire, a helper and the orchestrator apart | [concepts](concepts#agents) |
 | see a few panes at full size in a grid | [tile view](canvas#tile-view) |
 | tidy panes and stay on the open canvas | [arrange](canvas#arrange) |
 | work on two branches without them colliding | [worktree spaces](spaces#worktrees) |
@@ -47,14 +44,11 @@ Pick the job you have in mind.
 | hear about an agent while I look elsewhere | [notifications](notifications) |
 | speak instead of type | [voice](voice) |
 | know when the orchestrator asks before acting | [actions and approvals](actions-and-approvals#approvals) |
-| change the model behind the orchestrator | [models](models) |
 
 ## next steps
 
 - [Quick start](quick-start): your first two agents, wired.
 - [Concepts](concepts): the words canopy uses and how the pieces connect.
-- [Keys](keys): the shortcuts you use most.
-- [Settings](settings): themes and `config.toml`.
 - [Troubleshooting](troubleshooting): common problems and fixes.
 
-Stuck on a page? Click **copy prompt** at the top and paste it into any AI. It explains the page for you.
+Stuck on a page? Click **copy prompt** and paste it into any AI.
