@@ -4,7 +4,7 @@
   "preview": "layouts/islands.svg",
   "titlebar": "none",
   "traffic_lights": [22, 24],
-  "terminal_padding": [7, 6],
+  "terminal_padding": [16, 4],
   "colors": {"canvas": "backdrop", "chrome": "island", "panel": "island", "page": "island", "pane": "island-pane", "surface": "island-pane", "background": "island-pane", "popover": "island-raised", "raised": "island-raised"},
   "shell": {
     "top": 40,
