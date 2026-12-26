@@ -4789,7 +4789,8 @@ impl AppWindow {
                 if tiled { line = Some(chosen); } else { color = Some(chosen); }
             }
         }
-        PaneFrame { state: focus, color, target: self.wire_target().as_deref() == Some(id), cell: tiled.then_some(Cell { line }) }
+        let tint = if tiled { self.person.tile_pane_color.tint() } else { self.person.canvas_pane_color.tint() };
+        PaneFrame { state: focus, color, target: self.wire_target().as_deref() == Some(id), cell: tiled.then_some(Cell { line }), tint }
     }
 
     /// Paints a pane's line or light at the pane's own scale.
@@ -4907,7 +4908,8 @@ impl AppWindow {
         let frame = self.pane_look(&card.id, false);
         let radii = self.pane_radii(&card.id, cx);
         let fill = frame.background(&surface, &Tokens::of(cx));
-        let glow = frame.cell_glow(&surface, px(settings::ui_font_size() * layout.scale));
+        // Drawn last, over the body, so it rounds its own corners.
+        let mark = frame.cell_tint(px(settings::ui_font_size() * layout.scale));
         #[cfg(target_os = "macos")]
         let rest = card.id.clone();
         let card_element = div().id(SharedString::from(format!("preview-{}", card.id))).debug_selector(|| "pane-card".into()).absolute().left(px(px0)).top(px(py0))
@@ -5017,7 +5019,7 @@ impl AppWindow {
                         }
                     })))
                 .children(self.resize_zones(card, &layout, cx))
-                .children(glow.map(|g| rounded(g, radii)));
+                .children(mark.map(|d| rounded(d, radii)));
         ScaledPane::new(layout.scale, card_element).into_any_element()
     }
 
@@ -5680,7 +5682,8 @@ impl AppWindow {
             let surface = Tokens::of(cx).surfaces.pane;
             let radii = self.pane_radii(&addr, cx);
             let fill = frame.background(&surface, &Tokens::of(cx));
-            let glow = frame.cell_glow(&surface, px(settings::ui_font_size() * layout.scale));
+            // Drawn last, over the body, so it rounds its own corners.
+        let mark = frame.cell_tint(px(settings::ui_font_size() * layout.scale));
             let (_, bottom) = canophy::layout::terminal_header();
             let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
             let (name, detail, status) = if layout.header > 0. {
@@ -5906,7 +5909,7 @@ impl AppWindow {
                                 })))))
                     }))
                 .children(self.resize_zones(&card, &layout, cx))
-                .children(glow.map(|g| rounded(g, radii))))
+                .children(mark.map(|d| rounded(d, radii))))
                 .replay(replay).into_any_element())));
         }
         drawn.sort_by_key(|(z, _)| *z);

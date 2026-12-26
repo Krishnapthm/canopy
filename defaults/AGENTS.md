@@ -804,6 +804,7 @@ successful reload.
 - `canvas.dots`: the dot grid on the canvas (default true).
 - `canvas.fit_padding`: the most side padding of a fitted pane, px (default 64, 0..256).
 - `tile.gap`: gap between cells in tile view in world pixels (default 0, 0..1024).
+- `tile.pane_color`: how a grid cell shows its pane's color. `"off"` (default), `"border"` (a solid line inside the cell) or `"haze"` (light along its bottom).
 - `tile.focus_grows`: off by default. Give the selected pane more room when entering the grid.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
@@ -823,6 +824,7 @@ successful reload.
 - `tile.resize_step`: keyboard resize distance in px (default 40, range 1..1024).
 - `tile.focus_follows_mouse`: focus a tiled pane when the pointer enters it (default false).
 - `canvas.zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
+- `canvas.pane_color`: how a colored pane shows it on the free canvas. `"auto"` (default: a line in the docked layout, light in islands), `"border"` or `"haze"`.
 - `canvas.push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
 - `app.run_in_background` is off by default, so Quit ends the app and leaves only the core running. on macOS, turning it on keeps a Dock tile after Quit while terminals run. the menu bar icon shows whenever Canopy is open, whatever this setting says. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.
 - `browser.keep_cookies`: "until_quit" (default) clears browser pane cookies and site data at quit and on the next start; "forever" keeps them on macOS 14 or later.
