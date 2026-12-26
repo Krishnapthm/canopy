@@ -7,7 +7,7 @@
 <p align="center"><b>the canvas your coding agents work on.</b></p>
 
 <p align="center">
-  <a href="https://krishnapthm.github.io/canopy/docs/quick-start/">quick start</a> · <a href="https://krishnapthm.github.io/canopy/docs/">docs</a> · <a href="CONTRIBUTING.md">contributing</a>
+  <a href="https://krishnapthm.github.io/canopy/docs/quick-start/">quick start</a> · <a href="https://krishnapthm.github.io/canopy/docs/">docs</a> · <a href="https://krishnapthm.github.io/canopy/docs/changelog/">changelog</a> · <a href="CONTRIBUTING.md">contributing</a>
 </p>
 
 canopy puts your coding agents, terminals, browser and an iOS simulator on a single figma like canvas. wire agents with browsers/simulators, let them interract, see which one is waiting on you, and open files. close the window and everything keeps running.
