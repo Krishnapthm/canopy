@@ -181,7 +181,7 @@ two, `docked` (default: panels edge to edge beside the canvas) and `islands`
 (the same panels as rounded cards over a canvas as large as the window). In both, the spaces
 strip and the file column (Files, Changes and Comments) are on the left, the orchestrator on the right, and one
 row of tabs in the middle: the canvas first, then open files and docked panes.
-Along the bottom are the pane list (every pane of the space by number; press one to bring it
+Along the bottom are the pane list (every pane of the space by number, the `number` that `canopy pane list` reports; press one to bring it
 up) and the zoom; the `toolbar` floats on the canvas, between previous and next arrows once there
 are two panes. With two or more panes selected the toolbar offers Grid and Connect instead, and
 with a pane fitted it says which of how many. A pane's number stays its own until it closes.

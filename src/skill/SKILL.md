@@ -15,6 +15,8 @@ programs share the work:
   window closes: start, read, wait on and message them. `hc --skill` explains it.
 
 Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `p3`.
+The number on a pane's header is not its id: when the person says "pane 3",
+find it in `canopy pane list`, which gives each pane's `number`.
 
 ## Ground rules
 
