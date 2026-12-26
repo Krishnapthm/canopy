@@ -386,7 +386,7 @@ impl AppWindow {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
+        let detail = super::header_folder(path);
         let target = Target::Pdf(path.to_path_buf());
         let comments = self.comment_header(&target, cx).map(|comments| HeaderExtra::Trailing(comments.into_any_element()));
         Some(self.pane_card(

@@ -4978,7 +4978,7 @@ impl AppWindow {
     ) -> AnyElement {
         let path = Path::new(file);
         let body = self.file_body(file, FileHost::Card { pane: card.id.clone() }, cx);
-        self.pane_card(card, "mods/files/file.svg".into(), path.file_name().unwrap_or_default().to_string_lossy().into_owned(), path.parent().unwrap_or(path).to_string_lossy().into_owned(), None, body, camera, cx)
+        self.pane_card(card, "mods/files/file.svg".into(), path.file_name().unwrap_or_default().to_string_lossy().into_owned(), header_folder(path), None, body, camera, cx)
     }
 
     /// How the pane looks right now (see `ai_elements::PaneFrame`): entered, selected or at rest,
@@ -6606,6 +6606,11 @@ pub(super) fn top_strip_path_tooltip(label: String, path: &str) -> impl Fn(&mut 
         let view = tooltip(window, cx);
         pin_below_strip(view, window, cx)
     }
+}
+
+/// The folder of the file at `path`, as its pane's header shows it.
+fn header_folder(path: &Path) -> String {
+    home_relative(&path.parent().unwrap_or(path).to_string_lossy(), &super::home())
 }
 
 /// `path` with a leading `home` folder written as `~`.

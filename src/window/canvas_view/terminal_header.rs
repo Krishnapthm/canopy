@@ -24,13 +24,7 @@ impl AppWindow {
             .map(String::as_str)
             .or_else(|| rec["cwd"].as_str())
             .unwrap_or_default();
-        let home = super::super::home();
-        let cwd = match cwd.strip_prefix(home.trim_end_matches(['/', '\\'])) {
-            Some(rest) if home.len() > 1 && (rest.is_empty() || rest.starts_with(['/', '\\'])) => {
-                format!("~{rest}")
-            }
-            _ => cwd.to_owned(),
-        };
+        let cwd = super::home_relative(cwd, &super::super::home());
         let branch = self
             .model
             .folder_info
