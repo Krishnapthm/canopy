@@ -9,7 +9,7 @@ check: test
 notices:
     bun scripts/notices.ts
 
-# Before a release: tests, docs, the next version's notes, then what
+# Before a release: tests, docs, the next version's changelog entry, then what
 # changed since the last release, to review by hand.
 [unix]
 pre-release: test docs-check
@@ -17,8 +17,7 @@ pre-release: test docs-check
     set -euo pipefail
     version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
     last=$(git describe --tags --abbrev=0 --match 'v*')
-    grep -q "^## \[$version\]" CHANGELOG.md ||
-      echo "note: CHANGELOG.md has no [$version] entry yet: write the release notes before tagging."
+    bun scripts/changelog.ts "$version" >/dev/null
     echo; echo "Since $last:"; git log --oneline "$last"..HEAD
     echo
     if git diff --quiet "$last"..HEAD -- src/skill; then
@@ -36,7 +35,7 @@ test *filter: mod-test
     {{ if os_family() == "unix" { "nice -n 10 " } else { "" } }}cargo test --locked {{ filter }}
 
 mod-test:
-    bun test scripts/files.test.ts scripts/machine-add.test.ts scripts/picker.test.ts scripts/palette.test.ts scripts/shortcuts.test.ts scripts/worktree.test.ts scripts/toolbar.test.ts scripts/menu.test.ts scripts/toast.test.ts scripts/quick-commands.test.ts scripts/memory.test.ts scripts/orchestrator-eval.test.ts scripts/trace-view.test.ts scripts/note.test.ts scripts/icons.test.ts
+    bun test scripts/files.test.ts scripts/machine-add.test.ts scripts/picker.test.ts scripts/palette.test.ts scripts/shortcuts.test.ts scripts/worktree.test.ts scripts/toolbar.test.ts scripts/menu.test.ts scripts/toast.test.ts scripts/quick-commands.test.ts scripts/memory.test.ts scripts/orchestrator-eval.test.ts scripts/trace-view.test.ts scripts/note.test.ts scripts/icons.test.ts scripts/changelog.test.ts
 
 docs-generate: build
     bun scripts/docs.ts generate

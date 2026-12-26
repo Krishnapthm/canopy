@@ -48,6 +48,7 @@ list a new page in `docs/site/content/meta.json`.
 | files-and-folders | the app home, environment variables, herdr-core, core labels | `src/hc.rs` |
 | performance | speed and memory numbers | `docs/canopy/benchmarks.md` |
 | updating | updates and the update check | `src/update.rs` |
+| changelog | what changed in each release, built from `CHANGELOG.md` | `CHANGELOG.md`, `docs/site/lib/changelog.ts` |
 | troubleshooting | symptoms that span features, reporting a bug |  |
 | security-and-privacy | mod trust, the control socket, network rules |  |
 | build-from-source | building, testing, the dev window | `scripts/dev` |

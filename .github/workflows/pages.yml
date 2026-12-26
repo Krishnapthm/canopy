@@ -3,7 +3,7 @@ name: GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "docs/site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/site/**", "CHANGELOG.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

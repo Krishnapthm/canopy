@@ -32,7 +32,23 @@ env:
   ZIG_VERSION: 0.16.0
 
 jobs:
+  # A tag with no entry in CHANGELOG.md stops here, before anything builds.
+  # The job also runs for manual builds, which the others need, and checks nothing.
+  changelog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - if: github.ref_type == 'tag'
+        run: bun scripts/changelog.ts "$GITHUB_REF_NAME"
+
   build:
+    needs: changelog
     strategy:
       fail-fast: true
       matrix:
@@ -86,6 +102,7 @@ jobs:
   # A tag publishes only after full CI passes on the same commit. Site-only
   # pushes skip CI, so run it manually before tagging one for release.
   ci-passed:
+    needs: changelog
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -120,6 +137,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -128,10 +148,11 @@ jobs:
         run: |
           (cd dist && sha256sum canopy-*.tar.gz > SHA256SUMS && cat SHA256SUMS)
           cp distribution/install.sh dist/
-      # Notes come from the merged PRs; edit them on GitHub afterwards.
+      # Notes are this version's entry in CHANGELOG.md.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          bun scripts/changelog.ts "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --title "Canopy ${GITHUB_REF_NAME#v}" --generate-notes
+            --verify-tag --title "Canopy ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
