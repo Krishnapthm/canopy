@@ -6,17 +6,19 @@
 //!
 //! - Law 1. Zoom scales pane content and its header together.
 //! - Law 2. Panes the person opens ease the camera to 100%. Panes agents open leave it in place.
-//! - Law 3. The Files panel shrinks the visible canvas.
+//! - Law 3. Panels beside the canvas shrink it.
 //! - Law 4. Terminal grids reflow during resize.
-//! - A terminal's collapsed view keeps its last open size and never changes its grid.
 //! - Law 5. Entering with zoom-on-enter enabled eases to 100%; leaving restores the prior view unless it changed.
 //! - Law 6. New file-backed panes use `open_size` to fit their content to the visible canvas at 100%.
 //! - Law 7. Content with its own zoom gets the pinch when entered, docked or popped out (`input::pinch_owner`).
 //! - Law 8. Panes use `pane_camera` to keep layout independent of camera zoom.
 //! - Law 9. Closing a browser pane's last tab closes the pane.
-//! - Law 10. A plain wheel scrolls content the person has entered, and pans the canvas elsewhere (`input::wheel_owner`).
-//! - Law 11. A press moves a pane that enters on a double-click until it is entered (`input::press_owner`).
+//! - Law 10. A plain wheel scrolls the pane the person has entered, at its ends too, and pans the canvas elsewhere (`input::wheel_owner`).
+//! - Law 11. A press moves a pane until a double-click enters it (`input::press_owner`). Escape leaves it, unless a program needs Escape (`input::escape_leaves`).
 //! - Law 12. Tile view locks the canvas camera and free placement (`Intent::by_hand`). Split dividers still resize adjacent panes.
+//! - Law 13. A fitted pane sits at 100% centered between the canvas's sides (`open::smart_fit`) and
+//!   follows them, the others in one row beside it (`open::fit_row`). The fit is a view: it ends
+//!   on a pan or zoom, and every pane's saved place and size come back.
 //!
 //! # Step order
 //!
@@ -38,7 +40,7 @@
 //!    builds skip the check and the ring.
 //!
 //! Every camera and pane-geometry change goes through `step(doc, Intent, &Viewport)`, which runs
-//! steps 1, 2, 4 and 5 in that order. Push (step 3) needs each pill's measured size, so the
+//! steps 1, 2, 4 and 5 in that order. Push (step 3) depends on the window's settings, so the
 //! window runs it right after `step` (`solve_layout`), before anything reads the result.
 //! Camera motion over time (eases, gestures) is one `Motion` value; time is passed in.
 //!
@@ -63,10 +65,10 @@ pub mod units;
 mod tests;
 
 pub use camera::{Camera, focus_fit, reveal, visible, widen, zoom_range};
-pub use input::{Placement, Owner, pinch_owner, press_owner, wheel_owner};
-pub use layout::{Layout, layout, pane_camera};
-pub use open::{Natural, open_size};
-pub use rules::{arrange, cascade, child_position, free_spot, solve, tile_pills};
+pub use input::{Placement, Owner, escape_leaves, pinch_owner, press_owner, wheel_owner};
+pub use layout::{Layout, body_world, layout, pane_camera};
+pub use open::{Natural, fit_row, open_size};
+pub use rules::{arrange, free_spot, solve, tile_cards};
 #[cfg(test)]
 pub use rules::tile;
 pub use split::{Arrangement, Direction, Divider, Split, drop_zone};

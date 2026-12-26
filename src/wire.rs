@@ -11,11 +11,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// `sub:<parent>:<id>` taken apart.
-pub fn sub_parts(key: &str) -> Option<(&str, &str)> {
-    key.strip_prefix("sub:")?.split_once(':')
-}
-
 /// The cells wired to `me`, from drawn and born edges.
 pub fn neighbors(wires: &[Wire], me: &str) -> Vec<String> {
     let mut out: Vec<String> = vec![];
@@ -28,12 +23,11 @@ pub fn neighbors(wires: &[Wire], me: &str) -> Vec<String> {
     out
 }
 
-/// Born edges, parent to child: a sub-agent to its parent, and a cell started by `hc run`
-/// from another cell to its parent (`parent_of` is the core's record). Computed, never stored.
+/// Born edges, parent to child: a cell started by `hc run` from another cell to its parent (`parent_of` is the core's record). Computed, never stored.
 pub fn born(doc: &Document, parent_of: impl Fn(&str) -> Option<String>) -> Vec<Wire> {
     doc.panes.iter().filter(|p| !p.boxed()).filter_map(|c| {
         let key = c.id.clone();
-        let parent = match &c.kind { crate::canvas::Kind::Sub { parent, .. } => Some(parent.clone()), _ => parent_of(&key) }?;
+        let parent = parent_of(&key)?;
         (parent != key && doc.panes.iter().filter(|p| !p.boxed()).any(|p| p.id == parent)).then_some(Wire { a: parent, b: key, born: true })
     }).collect()
 }
@@ -167,9 +161,9 @@ impl Me {
         }
         Ok(Me { rec, key, wires, doc })
     }
-    /// Peers it can reach: wired cells, except its own sub-agents (they live inside its agent).
+    /// Peers it can reach: wired cells.
     fn peers(&self) -> Vec<Peer> {
-        neighbors(&self.wires, &self.key).into_iter().filter(|k| sub_parts(k).is_none_or(|(p, _)| p != self.key)).map(|k| Peer::new(&k, &self.doc)).collect()
+        neighbors(&self.wires, &self.key).into_iter().map(|k| Peer::new(&k, &self.doc)).collect()
     }
 }
 
@@ -177,7 +171,7 @@ impl Me {
 struct Peer {
     key: String,
     name: String,
-    /// The terminal to address: the cell's own, or a sub-agent cell's parent.
+    /// The terminal to address.
     rec: Option<Rec>,
     /// The kind and description of a peer without a core terminal.
     pane: Option<(String, String)>,
@@ -203,7 +197,7 @@ impl Peer {
             let kind = match &pane.kind {
                 crate::canvas::Kind::Browser { .. } => Some("browser"),
                 crate::canvas::Kind::Sim { .. } => Some("simulator"),
-                crate::canvas::Kind::Terminal { .. } | crate::canvas::Kind::Sub { .. }
+                crate::canvas::Kind::Terminal { .. }
                 | crate::canvas::Kind::File { .. } | crate::canvas::Kind::Image { .. }
                 | crate::canvas::Kind::Pdf { .. } | crate::canvas::Kind::Mod { .. } | crate::canvas::Kind::Visual { .. } => None,
             };
@@ -212,24 +206,14 @@ impl Peer {
                     pane: Some((kind.into(), format!("wired {kind} - reuse with canopy pane read|open|shot {key}"))) };
             }
         }
-        match sub_parts(key) {
-            Some((parent, id)) => {
-                let rec = Rec::get(parent);
-                let name = rec.as_ref().and_then(|r| crate::subs::hooks(&r.raw).into_iter().find(|s| s.id == id)).map_or_else(|| format!("sub {id}"), |s| s.name);
-                Peer { key: key.into(), name, rec, pane: None }
-            }
-            None => {
-                let rec = Rec::get(key);
-                Peer { key: key.into(), name: rec.as_ref().map_or_else(|| key.to_owned(), |r| r.name.clone()), rec, pane: None }
-            }
-        }
+        let rec = Rec::get(key);
+        Peer { key: key.into(), name: rec.as_ref().map_or_else(|| key.to_owned(), |r| r.name.clone()), rec, pane: None }
     }
     /// What it is, for a list: its state, or what kind of cell it is.
     fn describe(&self) -> String {
         if let Some((_, about)) = &self.pane { return about.clone(); }
         match &self.rec {
             None => "closed".into(),
-            Some(_) if sub_parts(&self.key).is_some() => "sub-agent: message its parent agent".into(),
             Some(r) if !r.agent => "plain terminal".into(),
             Some(r) => r.state.clone().unwrap_or_else(|| "not running".into()),
         }
@@ -412,7 +396,7 @@ pub fn told_line(told: &std::collections::BTreeMap<String, String>, now: &std::c
 
 // shortcut: one small file per terminal id, never swept; delete them when terminals end if they pile up.
 fn told_path(terminal: &str) -> Option<PathBuf> {
-    crate::subs::valid_id(terminal).then(|| crate::mods::app_dir().join("wires").join("told").join(format!("{terminal}.json")))
+    crate::caller::valid_id(terminal).then(|| crate::mods::app_dir().join("wires").join("told").join(format!("{terminal}.json")))
 }
 
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
@@ -436,7 +420,7 @@ pub struct Session {
 }
 
 fn session_path(app_dir: &Path, terminal: &str) -> Option<PathBuf> {
-    crate::subs::valid_id(terminal).then(|| app_dir.join("sessions").join(format!("{terminal}.json")))
+    crate::caller::valid_id(terminal).then(|| app_dir.join("sessions").join(format!("{terminal}.json")))
 }
 
 pub fn read_session(terminal: &str) -> std::io::Result<Option<Session>> {
@@ -633,9 +617,8 @@ mod tests {
         wires.push(Wire { a: "t3".into(), b: "t1".into(), born: false });
         assert_eq!(neighbors(&wires, "t1"), ["t2", "t3"]);
         assert_eq!(neighbors(&wires, "t2"), ["t1"]);
-        d.panes.push(crate::canvas::Pane { id: "sub:t1:a".into(), kind: crate::canvas::Kind::Sub { parent: "t1".into(), sub: "a".into() }, rect: [0., 100., 220., 36.].into(), z: 4, space: None, color: None, pinned: None });
         let edges = born(&d, |k| (k == "t3").then(|| "t2".to_owned()));
-        assert_eq!(edges, [Wire { a: "t2".into(), b: "t3".into(), born: true }, Wire { a: "t1".into(), b: "sub:t1:a".into(), born: true }]);
+        assert_eq!(edges, [Wire { a: "t2".into(), b: "t3".into(), born: true }]);
         // Closing a cell removes its wires.
         d.panes.retain(|c| c.id != "t2");
         assert!(d.prune_wires() && d.wires.is_empty());

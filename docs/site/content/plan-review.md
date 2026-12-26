@@ -39,7 +39,7 @@ Claude continues in auto mode by default. To change that, set it in `config.toml
 plan_approve = "manual"   # ask before each edit; or "accept_edits" or "auto"
 ```
 
-Closing a review tab hands the decision back to the agent's terminal. If you hide the panel instead, the review waits: four days for Claude, five minutes for Codex. Claude shows its own chooser in the terminal the whole time, and approving there ends the review here.
+Closing a review tab hands the decision back to the agent's terminal. If you go back to the canvas instead, the review waits: four days for Claude, five minutes for Codex. Claude shows its own chooser in the terminal the whole time, and approving there ends the review here.
 
 ## how it works
 

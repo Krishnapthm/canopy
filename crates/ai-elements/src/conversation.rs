@@ -5,16 +5,15 @@ use std::{rc::Rc, time::Instant};
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, FontWeight, IntoElement, ListAlignment, ListOffset, ListState, MouseButton,
-    Pixels, RenderOnce, SharedString, Window, canvas, div, list, prelude::*, px,
+    Hsla, Pixels, RenderOnce, SharedString, Window, canvas, div, list, prelude::*, px,
 };
 use gpui_base::Scrollbar;
 
+use crate::scroll::{FADE, fades, paint_fades};
 use crate::{Button, ButtonSize, Icon, Tokens, Variant, Width, u};
 
 /// Within this many CSS px of the bottom, scrolling down sticks again and no button shows.
 const NEAR: f32 = 70.;
-/// The original scroll box keeps a scrollbar's room free on both sides.
-const GUTTER: f32 = 15.;
 /// How many entries before the end a smooth scroll starts, when the end is not yet measured.
 const RUN_UP: usize = 8;
 
@@ -140,8 +139,6 @@ impl ConversationState {
 /// Draws entry `index` of a thread whose pane is `width` wide.
 type Entry = Rc<dyn Fn(usize, Width, &mut Window, &mut App) -> AnyElement>;
 
-type Joined = Rc<dyn Fn(usize, &App) -> bool>;
-
 /// The thread itself: fills the space it is given.
 #[derive(IntoElement)]
 pub struct Conversation {
@@ -149,17 +146,16 @@ pub struct Conversation {
     state: Entity<ConversationState>,
     entry: Entry,
     empty: Option<AnyElement>,
-    joined: Joined,
+    fade: Option<Hsla>,
 }
 
 impl Conversation {
     pub fn new(id: impl Into<ElementId>, state: &Entity<ConversationState>,
         entry: impl Fn(usize, Width, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
-        Self { id: id.into(), state: state.clone(), entry: Rc::new(entry), empty: None, joined: Rc::new(|_, _| false) }
+        Self { id: id.into(), state: state.clone(), entry: Rc::new(entry), empty: None, fade: None }
     }
-    /// Entries that are a further part of the message above them (a tool call, its reply) sit 8 px
-    /// under it, the gap inside a `MessageContent`, instead of a message's 24.
-    pub fn joined(mut self, joined: impl Fn(usize, &App) -> bool + 'static) -> Self { self.joined = Rc::new(joined); self }
+    /// Fades an edge with more behind it into `background`, the opaque color the thread stands on.
+    pub fn fade(mut self, background: Hsla) -> Self { self.fade = Some(background); self }
     /// What a thread without entries shows.
     pub fn empty(mut self, element: impl IntoElement) -> Self { self.empty = Some(element.into_any_element()); self }
 }
@@ -171,7 +167,7 @@ impl RenderOnce for Conversation {
         let root = div().id(self.id).role(gpui::Role::Log).relative().flex_1().size_full().min_h_0().min_w_0().overflow_hidden();
         if count == 0 { return root.children(self.empty); }
 
-        let rows = list(scroll.clone(), entry_row(self.entry, self.joined, count, width)).size_full();
+        let rows = list(scroll.clone(), entry_row(self.entry, count, width)).size_full();
         let (follow, wheel) = (self.state.clone(), self.state.clone());
         let (press, release, release_out) = (self.state.clone(), self.state.clone(), self.state.clone());
         root.on_scroll_wheel(move |event, window, cx| {
@@ -182,6 +178,7 @@ impl RenderOnce for Conversation {
             .on_mouse_up(MouseButton::Left, move |_, _, cx| release.update(cx, |s, cx| { s.held = false; cx.notify(); }))
             .on_mouse_up_out(MouseButton::Left, move |_, _, cx| release_out.update(cx, |s, cx| if std::mem::take(&mut s.held) { cx.notify(); }))
             .child(rows)
+            .when_some(self.fade, |d, background| d.child(edges(self.state.clone(), background)))
             // After the list in paint order, so it sees this frame's layout.
             .child(canvas(move |bounds, window, cx| {
                 let now = cx.background_executor().now();
@@ -202,13 +199,25 @@ impl RenderOnce for Conversation {
     }
 }
 
-fn entry_row(entry: Entry, joined: Joined, count: usize, width: Width) -> impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static {
+/// The fades over the list, painted after it is laid out and before the scrollbar.
+fn edges(state: Entity<ConversationState>, background: Hsla) -> impl IntoElement {
+    canvas(|_, _, _| (), move |bounds, _, window, cx| {
+        let deepest = u(FADE).to_pixels(window.rem_size());
+        let state = state.read(cx);
+        let top = state.list.logical_scroll_top();
+        let above = if top.item_ix > 0 { deepest } else { top.offset_in_item };
+        let below = state.distance().unwrap_or(deepest);
+        paint_fades(window, bounds, background, fades(above, above + below, deepest));
+    }).absolute().inset_0()
+}
+
+fn entry_row(entry: Entry, count: usize, width: Width) -> impl FnMut(usize, &mut Window, &mut App) -> AnyElement + 'static {
     move |index, window, cx| {
         let child = entry(index, width, window, cx);
-        // `p-4` around the thread and `gap-6` between entries, inside each row so heights include them.
-        // The last one keeps 24 under it, the room a message's hover action hangs into.
+        // 10 above the thread, 20 under it, 16 at the sides and 14 between entries, inside each row
+        // so heights include them.
         let column = div().w_full().min_w_0().when(width == Width::Wide, |d| d.max_w(u(768.)).mx_auto()).child(child);
-        div().w_full().px(u(16. + GUTTER)).pt(u(if index == 0 { 16. } else if joined(index, cx) { 8. } else { 24. })).when(index + 1 == count, |d| d.pb(u(24.)))
+        div().w_full().px(u(16.)).pt(u(if index == 0 { 10. } else { 14. })).when(index + 1 == count, |d| d.pb(u(20.)))
             .child(column).into_any_element()
     }
 }
@@ -246,7 +255,7 @@ impl RenderOnce for ConversationEmptyState {
         let t = Tokens::of(cx);
         let line = |text: SharedString| div().w_full().min_w_0().text_center().child(text);
         div().size_full().flex().flex_col().items_center().justify_center().gap(u(12.)).p(u(32.))
-            .text_size(u(14.)).line_height(u(20.)).font_family(t.font_sans.clone())
+            .text_size(u(13.)).line_height(u(19.)).font_family(t.font_sans.clone())
             .children(self.icon.map(|name| Icon::new(name).size(48.).color(t.muted_foreground)))
             .child(div().w_full().flex().flex_col().gap(u(4.))
                 .child(line(self.title).font_weight(FontWeight::MEDIUM))

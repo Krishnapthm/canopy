@@ -702,7 +702,26 @@ impl TextLayout {
 
                 let mut line_wrapper = cx.text_system().line_wrapper(text_style.font(), font_size);
                 let (text, runs) = if let Some(truncate_width) = truncate_width {
-                    if let Some(max_lines) = text_style.line_clamp
+                    // The truncation decisions below sum per-character advances,
+                    // which overestimates the shaped width (no kerning), truncating
+                    // text that fits exactly in its measured width. Skip truncation
+                    // whenever the honestly-shaped text fits; the shaping result
+                    // comes from the line layout cache when the same text was
+                    // already measured untruncated this frame.
+                    // CANOPY: a clamp to one line (`line_clamp(1)`) takes this too.
+                    let max_lines = text_style.line_clamp.unwrap_or(usize::MAX);
+                    if (text_style.line_clamp.is_none() || max_lines <= 1)
+                        && let Some(unclipped) = window
+                            .text_system()
+                            .shape_text(text.clone(), font_size, &runs, None, None)
+                            .log_err()
+                        && unclipped.len() <= max_lines
+                        && unclipped
+                            .iter()
+                            .all(|line| line.size(line_height).width <= truncate_width)
+                    {
+                        (text.clone(), Cow::Borrowed(&*runs))
+                    } else if let Some(max_lines) = text_style.line_clamp
                         && let Some(wrap_width) = wrap_width
                     {
                         line_wrapper.truncate_wrapped_line(
@@ -713,21 +732,6 @@ impl TextLayout {
                             &runs,
                             truncate_from,
                         )
-                    } else if let Some(unclipped) = window
-                        .text_system()
-                        .shape_text(text.clone(), font_size, &runs, None, None)
-                        .log_err()
-                        && unclipped
-                            .iter()
-                            .all(|line| line.size(line_height).width <= truncate_width)
-                    {
-                        // The truncation decision below sums per-character advances,
-                        // which overestimates the shaped width (no kerning), truncating
-                        // text that fits exactly in its measured width. Skip truncation
-                        // whenever the honestly-shaped text fits; the shaping result
-                        // comes from the line layout cache when the same text was
-                        // already measured untruncated this frame.
-                        (text.clone(), Cow::Borrowed(&*runs))
                     } else {
                         line_wrapper.truncate_line(
                             text.clone(),

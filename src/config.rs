@@ -163,7 +163,7 @@ const HEADER: &str = "\
 
 const KEYS_HELP: &str = r#"
 # Shortcuts. A [keys.<section>] table overrides the shipped bindings of that section:
-# "global", "terminal", "canvas-mode", "layout:<name>" or "mod:<name>". A value is an
+# "global", "terminal", "canvas", "canvas-mode", "layout:<name>" or "mod:<name>". A value is an
 # action ("pane.split:right") or { command = "...", args = { ... } }; "" unbinds a
 # shipped key. The Shortcuts page in Settings writes here too.
 #
@@ -218,7 +218,7 @@ A new install lists every setting, commented out at its default. Uncomment a lin
 ```toml
 [tile]
 gap = 4
-corner_radius = 0
+toolbar = "tucked"
 
 [terminal]
 font_size = 14
@@ -245,8 +245,8 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("pane.helper", "panes"),
     ("pane.title", "panes"),
     ("canvas", "canvas"),
+    ("changes", "files"),
     ("tile", "canvas"),
-    ("status", "agents"),
     ("browser", "browser"),
     ("visuals", "visuals"),
     ("agents", "teach-agents"),
@@ -303,6 +303,9 @@ fn with_settings_tables(page: &str) -> String {
     out + rest
 }
 
+/// What the `canvas` key section was called while one layout had the canvas.
+const OLD_CANVAS_KEYS: &str = "layout:main";
+
 /// The shipped bindings (`defaults`, a keys.json object) with the file's `[keys.*]`
 /// overrides on top.
 pub fn keys(root: &Value, defaults: &Value) -> Result<Value, String> {
@@ -311,7 +314,8 @@ pub fn keys(root: &Value, defaults: &Value) -> Result<Value, String> {
     let keys = keys.as_object().ok_or(format!("{FILE}: `keys` must be a table of sections"))?;
     for (name, table) in keys {
         let table = table.as_object().ok_or_else(|| format!("{FILE}: `keys.{name}` must be a table"))?;
-        let section = out.entry(name.clone()).or_insert_with(|| json!({}));
+        let name = if name == OLD_CANVAS_KEYS { "canvas" } else { name };
+        let section = out.entry(name).or_insert_with(|| json!({}));
         let section = section.as_object_mut().ok_or_else(|| format!("{FILE}: shipped `{name}` is not a table"))?;
         for (key, action) in table {
             if action.as_str() == Some("") { section.remove(key); } else { section.insert(key.clone(), action.clone()); }
@@ -394,7 +398,10 @@ fn migrate(dir: &std::path::Path) -> Option<(String, &'static str)> {
         let result = if raw == crate::keys::DEFAULTS || crate::keys::originals().contains(&raw.as_str()) {
             Ok(text.clone())
         } else {
-            serde_json::from_str::<Value>(&raw).map_err(|e| e.to_string()).and_then(|mine| with_keys(&text, &mine, &defaults))
+            serde_json::from_str::<Value>(&raw).map_err(|e| e.to_string()).and_then(|mut mine| {
+                if let Some(sections) = mine.as_object_mut() && let Some(canvas) = sections.remove(OLD_CANVAS_KEYS) { sections.insert("canvas".into(), canvas); }
+                with_keys(&text, &mine, &defaults)
+            })
         };
         match result {
             Ok(next) => { text = next; moved.push(keys); }
@@ -482,6 +489,10 @@ mod tests {
         assert!(out.contains("# mine\n\"cmd-d\" = \"\" # off\n") && out.contains("\"cmd-e\" = \"tab.new\" # zoom"), "{out}");
         assert_eq!(keys(&root(&out), &defaults).unwrap(), next);
         assert!(keys(&root("keys = 1\n"), &defaults).is_err());
+        // The canvas's keys under their old name still apply, and move on the next change.
+        let old = "[keys.\"layout:main\"]\n\"cmd-w\" = \"tab.close\"\n";
+        let canvas = keys(&root(old), &json!({"canvas": {"cmd-w": "canvas.close_focused", "cmd-j": "canvas.mode"}})).unwrap();
+        assert_eq!(canvas, json!({"canvas": {"cmd-w": "tab.close", "cmd-j": "canvas.mode"}}));
     }
 
     /// The settings tables on the docs site are generated: `CANOPY_WRITE_DOCS=1 cargo test reference_page` rewrites them.
@@ -513,7 +524,10 @@ mod tests {
         std::fs::write(dir.join("settings.json"), r#"{"tile_gap":6,"zoom":1.0,"wire_limit":5}"#).unwrap();
         let mut mine: Value = serde_json::from_str(crate::keys::DEFAULTS).unwrap();
         mine["global"]["cmd-alt-y"] = json!("pane.zoom");
-        std::fs::write(dir.join("keys.json"), mine.to_string()).unwrap();
+        let mut old = mine.clone();
+        let canvas = old.as_object_mut().unwrap().remove("canvas").unwrap();
+        old[OLD_CANVAS_KEYS] = canvas;
+        std::fs::write(dir.join("keys.json"), old.to_string()).unwrap();
         let (note, level) = migrate(&dir).unwrap();
         assert_eq!(level, "info", "{note}");
         let text = std::fs::read_to_string(dir.join(FILE)).unwrap();

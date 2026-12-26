@@ -5,12 +5,14 @@
 //! terminal is a mod. Commands (commands.rs) are the one way to change
 //! anything: keys, mods, menus and agents all run them.
 
-use crate::{canophy, canvas, hc::Core, notice};
+use gpui_base::FocusTrapElement as _;
+use crate::{canvas, hc::Core, notice};
 mod floats;
 mod chat_pane;
 mod chat_previews;
 mod chat_view;
 mod canvas_view;
+pub(crate) use canvas_view::browser::available as browser_available;
 pub(crate) use canvas_view::browser::forget_browser_data_if_until_quit;
 mod ui;
 mod updates;
@@ -25,9 +27,10 @@ use crate::mods::{self, Found, Instance, Request};
 use crate::menu::{MenuAt, MenuRequest, MenuTab};
 use crate::settings;
 use crate::layout_sync;
-use crate::terminal::{TerminalEvent, TerminalView, scroll_target};
+use crate::terminal::{Reflow, TerminalEvent, TerminalView, scroll_target};
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
+use ai_elements::OnSurface as _;
 use gpui_shell::action::ShellAction;
 use gpui_shell::{ShellRoot, ShellRuntime, Watcher};
 use serde_json::{Value, json};
@@ -81,7 +84,7 @@ fn c(name: &str) -> Hsla {
     settings::color_or_literal(name)
 }
 
-/// How much of the window's bottom edge an overlay bar covers (the main layout's
+/// How much of the window's bottom edge an overlay bar covers (the shipped layouts'
 /// status bar), so bottom-anchored content can sit above it.
 // shortcut: reads only the root's last child, which is where layouts put a status bar; walk deeper if one nests it.
 fn bottom_overlay(root: &Node) -> Pixels {
@@ -163,9 +166,9 @@ fn launch_failure(record: &Value, output: &str) -> Option<String> {
 fn agent_alert_copy(alert: model::Alert, name: &str, report: &Value) -> (String, &'static str, Option<String>) {
     let (suffix, level, detail) = match alert {
         model::Alert::Blocked => match (report["state"].as_str(), report["kind"].as_str()) {
-            (Some("blocked"), Some("permission")) => ("needs your permission", "error", true),
-            (Some("blocked"), Some("question")) => ("has a question", "error", true),
-            _ => ("needs you", "error", false),
+            (Some("blocked"), Some("permission")) => ("needs your permission", "warning", true),
+            (Some("blocked"), Some("question")) => ("has a question", "warning", true),
+            _ => ("needs you", "warning", false),
         },
         model::Alert::Done => ("finished", "info", report["state"] == "done" && report["kind"].is_null()),
     };
@@ -175,17 +178,20 @@ fn agent_alert_copy(alert: model::Alert, name: &str, report: &Value) -> (String,
     (format!("{name} {suffix}"), level, body)
 }
 
-/// The shipped layouts (defaults/layouts): `main` is Canopy's window, the canvas and its status
-/// bar. Layouts Canopy no longer ships (classic, terminals) leave the app home on start unless
-/// edited (`mods::sync_layouts`), and a saved choice of one opens `main`.
+/// The shipped layouts (defaults/layouts), the default first: `docked` has its panels beside the
+/// canvas, `islands` floats them over it. Layouts Canopy no longer ships (main, classic,
+/// terminals) leave the app home on start unless edited (`mods::sync_layouts`).
 const LAYOUTS: &[(&str, &str)] = &[
-    ("main", include_str!("../defaults/layouts/main.json")),
+    ("docked", include_str!("../defaults/layouts/docked.json")),
+    ("islands", include_str!("../defaults/layouts/islands.json")),
 ];
 
 /// Pictures shipped layouts name as their `preview`, written beside them.
 const LAYOUT_PREVIEWS: &[(&str, &str)] = &[
-    ("main.svg", include_str!("../defaults/layouts/main.svg")),
-    ("main-light.svg", include_str!("../defaults/layouts/main-light.svg")),
+    ("docked.svg", include_str!("../defaults/layouts/docked.svg")),
+    ("docked-light.svg", include_str!("../defaults/layouts/docked-light.svg")),
+    ("islands.svg", include_str!("../defaults/layouts/islands.svg")),
+    ("islands-light.svg", include_str!("../defaults/layouts/islands-light.svg")),
 ];
 
 pub fn shipped_layouts() -> Vec<&'static str> {
@@ -196,7 +202,7 @@ fn shipped_layout(name: &str) -> &'static str {
     LAYOUTS.iter().find(|(n, _)| *n == name).unwrap_or(&LAYOUTS[0]).1
 }
 
-/// A layout as shipped (main for names Canopy doesn't ship).
+/// A layout as shipped (docked for names Canopy doesn't ship).
 fn default_layout(name: &str) -> Node {
     serde_json::from_str(shipped_layout(name)).expect("defaults/layouts are valid")
 }
@@ -205,7 +211,7 @@ fn layout_path(name: &str) -> PathBuf {
     file(&format!("layouts/{name}.json"))
 }
 
-/// Layout names on disk, in order: main first, then the rest alphabetically.
+/// Layout names on disk, in order: the shipped ones, then the user's own alphabetically.
 /// A layout whose mods are gone (Zen after the update) isn't offered;
 /// `layout.switch {name}` still reaches it.
 pub(crate) fn layout_names() -> Vec<String> {
@@ -216,7 +222,7 @@ pub(crate) fn layout_names() -> Vec<String> {
         .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json").map(str::to_owned))
         .filter(|n| missing_mods(n).is_empty())
         .collect();
-    names.sort_by_key(|n| (n != "main", n.clone()));
+    names.sort_by_key(|n| (LAYOUTS.iter().position(|(name, _)| name == n).unwrap_or(LAYOUTS.len()), n.clone()));
     names
 }
 
@@ -340,6 +346,8 @@ struct Copy {
     root: Option<Entity<ShellRoot>>,
     _watch: Option<Watcher>,
     error: Option<String>,
+    /// The `changes` mod's pane, drawn by the app.
+    changes: Option<Entity<canvas_view::ChangesView>>,
 }
 
 /// A notification (defaults/mods/toast): see AGENTS.md "Toasts" for when to raise one.
@@ -355,7 +363,7 @@ impl Level {
 }
 
 /// The overlay spec `open_overlay` takes for a toast; absent fields are left out.
-fn toast_json(t: &Toast) -> Value {
+pub(crate) fn toast_json(t: &Toast) -> Value {
     let mut note = json!({"title": t.title, "level": t.level.name()});
     if let Some(body) = &t.body { note["body"] = json!(body); }
     if let Some((name, args)) = &t.action {
@@ -365,6 +373,11 @@ fn toast_json(t: &Toast) -> Value {
         if name == "chat.apply_now" { note["action"]["label"] = json!("Apply now"); }
         if name == "voice.download" { note["action"]["label"] = json!("Download"); }
         if name == "voice.setup" { note["action"]["label"] = json!("Open voice settings"); }
+        // A button of its own, shown on the closed toast too: a click elsewhere only opens the chat.
+        if name == "chat.start_over" {
+            note["actions"] = json!([{"label": "Start over", "name": name, "args": args}]);
+            note["action"] = json!({"name": "canvas.pane_new", "args": {"kind": "chat"}});
+        }
     }
     json!({"kind": "toast", "notification": note})
 }
@@ -438,6 +451,8 @@ pub struct AppWindow {
     pane_rev: u64,
     /// Turns in the header of every working agent.
     spinner: Entity<canvas_view::Spinner>,
+    pulse: Entity<canvas_view::Pulse>,
+    header_fade: Entity<ai_elements::FadeIn>,
     canvas_state: canvas_view::State,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
@@ -537,6 +552,10 @@ pub struct AppWindow {
     notification_focus: Option<String>,
     /// Live folders by address (from the shell process).
     cwds: HashMap<String, String>,
+    /// What the Changes list and panes read (changes_view.rs).
+    changes_column: canvas_view::ChangesColumn,
+    /// The file a press in the Changes list asks the Changes tab to show.
+    changes_reveal: Option<String>,
     /// When each terminal's repo and branch were last read, and what it was doing.
     folders_checked: HashMap<String, FolderCheck>,
     /// When Canopy started each terminal: a listing already in flight can't know them yet.
@@ -587,13 +606,19 @@ pub struct AppWindow {
     chat_view: Option<chat_pane::ChatSlot>,
     /// The orchestrator's surface at the window's edge (window/canvas_view/surface.rs).
     surface: canvas_view::Surface,
+    /// Where the shell's regions go this frame.
+    shell: canvas_view::Regions,
+    sides: canvas_view::Sides,
+    fields: canvas_view::Fields,
     /// The window just came to front: repos are looked at again once (`track_folders`).
     folders_stale: bool,
     /// Wakes housekeeping on every redraw request (anything that changed what shows).
     _wake_on_notify: Option<Subscription>,
     focus: FocusHandle,
-    /// Held by the Files panel's empty file area, where a paste opens the copied file.
+    /// Held by the file column, where a paste opens the copied file.
     panel_paste_focus: FocusHandle,
+    /// Held by the toolbar and the two islands tile view tucks away with it.
+    tools_focus: [FocusHandle; 3],
     _tasks: Vec<Task<()>>,
     /// Gives the keyboard back when what had it leaves the screen (`restore_focus`).
     _focus_lost: Option<Subscription>,
@@ -617,7 +642,7 @@ struct PlanEditWait {
 
 impl AppWindow {
     pub fn new(core: Arc<Core>, requests: async_channel::Receiver<Request>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let runtime = ShellRuntime::new(cx).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
+        let runtime = ShellRuntime::new_with_components(cx, mods::components()).map_err(|e| tracing::error!("script runtime failed, mods are off: {e:#}")).ok();
         let (wake_tx, wake_rx) = async_channel::bounded(1);
         let file_events = crate::files::watch(&mods::app_dir(), #[cfg(test)] cx.background_executor().clone());
         if let (Some(runtime), Some(events)) = (&runtime, &file_events) {
@@ -630,11 +655,13 @@ impl AppWindow {
             renders: 0,
             pane_rev: 0,
             spinner: cx.new(|_| canvas_view::Spinner::default()),
+            pulse: cx.new(|_| canvas_view::Pulse::default()),
+            header_fade: cx.new(|_| ai_elements::FadeIn::new()),
             canvas_state: canvas_view::State::load(),
             core,
             runtime,
-            chrome: default_layout("main"),
-            layout_name: "main".into(),
+            chrome: default_layout(LAYOUTS[0].0),
+            layout_name: LAYOUTS[0].0.into(),
             agent: None,
             agent_focused: None,
             warned_build: false,
@@ -660,7 +687,7 @@ impl AppWindow {
             hidden_fit: Default::default(),
             drag: None,
             written_layout: String::new(),
-            file_chrome: default_layout("main"),
+            file_chrome: default_layout(LAYOUTS[0].0),
             written_state: String::new(),
             picked_theme: None,
             layout_file_ok: true,
@@ -690,6 +717,8 @@ impl AppWindow {
             #[cfg(target_os = "macos")]
             notification_focus: None,
             cwds: HashMap::new(),
+            changes_column: Default::default(),
+            changes_reveal: None,
             folders_checked: HashMap::new(),
             born: RefCell::new(HashMap::new()),
             spawn_size: None,
@@ -724,10 +753,14 @@ impl AppWindow {
             chat: crate::chat::Chat::new(crate::thread::Store::new(crate::thread::default_root()), true),
             chat_view: None,
             surface: canvas_view::Surface::new(cx),
+            shell: Default::default(),
+            sides: Default::default(),
+            fields: Default::default(),
             folders_stale: false,
             _wake_on_notify: None,
             focus: cx.focus_handle(),
             panel_paste_focus: cx.focus_handle(),
+            tools_focus: std::array::from_fn(|_| cx.focus_handle()),
             _tasks: Vec::new(),
             _focus_lost: None,
             _canvas_keys: None,
@@ -748,6 +781,15 @@ impl AppWindow {
             if swallowed { cx.stop_propagation(); }
         }));
         w._focus_lost = Some(cx.on_focus_lost(window, |this, window, cx| this.restore_focus(window, cx)));
+        // The keyboard in the tucked toolbar brings it up.
+        for handle in w.tools_focus.clone() {
+            fn check(this: &mut AppWindow, window: &mut Window, cx: &mut Context<AppWindow>) {
+                this.canvas_state.tools_focused = this.tools_focus.iter().any(|h| h.contains_focused(window, cx));
+                cx.notify();
+            }
+            cx.on_focus_in(&handle, window, check).detach();
+            cx.on_focus_out(&handle, window, |this, _, window, cx| check(this, window, cx)).detach();
+        }
         w._place = Some(cx.observe_window_bounds(window, |this, window, cx| {
             // A menu is anchored to window pixels, so a resize would leave it in the wrong place.
             this.close_menus(window, cx);
@@ -817,17 +859,22 @@ impl AppWindow {
         if w.person.updates_check {
             w.check_for_update(false, window, cx);
         }
+        // Homes from before `app.layout` keep their choice of a layout of their own.
+        if let Some(own) = mods::leave_main(&mods::app_dir(), mods::shared("layout").as_ref().and_then(Value::as_str)) {
+            w.write_person(|p| p.layout = own, window, cx);
+        }
         install_layouts();
-        let name = mods::shared("layout").and_then(|v| v.as_str().map(str::to_owned)).filter(|n| layout_path(n).exists());
+        let name = w.person.layout.clone();
+        if !layout_path(&name).exists() { w.no_layout(&name, window, cx); }
         // A layout whose mods are gone (Zen, T4, ADE after the update took
         // theirs) starts on Canopy's instead of a wall of "did not load".
-        let gone = name.as_deref().map(missing_mods).unwrap_or_default();
-        w.load_layout(if gone.is_empty() { name.as_deref().unwrap_or("main") } else { "main" });
+        let gone = missing_mods(&name);
+        w.load_layout(if gone.is_empty() && layout_path(&name).exists() { &name } else { LAYOUTS[0].0 });
         w.apply_look(window, cx);
         w.show_layout_notes(window, cx);
         if let Some(error)=w.canvas_state.error.take() {w.layout_notice("Canvas",&error,window,cx);}
-        if let (Some(n), false) = (&name, gone.is_empty()) {
-            let note = json!({ "title": format!("{n} needs mods that aren't here"), "body": format!("Showing Canopy instead. Missing: {}. Your {n} layout file is still there.", gone.join(", ")), "level": "info", "timeout": 12000 });
+        if !gone.is_empty() {
+            let note = json!({ "title": format!("{name} needs mods that aren't here"), "body": format!("Showing docked instead. Missing: {}. Your {name} layout file is still there.", gone.join(", ")), "level": "info", "timeout": 12000 });
             w.open_overlay(mods::new_overlay_id(), json!({ "kind": "toast", "notification": note }), window, cx);
         }
 
@@ -1062,7 +1109,7 @@ impl AppWindow {
         let name = if matches!(what, "settings" | "keys") { crate::config::FILE.to_owned() } else { format!("{what}.json") };
         tracing::warn!("{name} not applied: {message}");
         self.open_overlay(mods::new_overlay_id(), json!({"kind":"toast", "notification":{"title":format!("{name} was not applied"), "body":message, "level":"error", "action":{"name":"canvas.pane_new","args":{"kind":"file","path":crate::config::path()}}}}), window, cx);
-        let _ = std::fs::write(file(&format!("{what}.error")), format!("{name} was not applied: {message}\n"));
+        let _ = std::fs::write(file(&format!("{what}.error")), format!("{name} was not applied: {}\n", message.strip_prefix(&format!("{name}: ")).unwrap_or(&message)));
     }
 
     /// Says what is wrong with programs.json, as a toast and in `programs.error`, or clears that.
@@ -1132,6 +1179,8 @@ impl AppWindow {
         let s_time = mtime(&settings::path());
         if s_time.is_none() || s_time != self.watched.settings {
             let old_gap = self.person.canvas_gap;
+            // The first read is the start's, which picks the layout itself.
+            let old_layout = self.watched.settings.is_some().then(|| self.person.layout.clone());
             let loaded = settings::load_person();
             match loaded {
                 Ok(p) => {
@@ -1159,6 +1208,12 @@ impl AppWindow {
             }
             self.watched.settings = mtime(&settings::path());
             self.apply_look(window, cx);
+            // An open Settings page reads the file again, and why the app refused it.
+            mods::send_command("frame-settings", "config");
+            if old_layout.is_some_and(|old| old != self.person.layout) {
+                let name = self.person.layout.clone();
+                if layout_path(&name).exists() { self.show_layout(&name, window, cx); } else { self.no_layout(&name, window, cx); }
+            }
             if old_gap != self.person.canvas_gap && self.listed_once {
                 let pins: Vec<_> = self.canvas_state.doc.panes.iter().map(|c| c.id.clone()).collect();
                 for pin in pins { self.solve_layout(Some(&pin), None, cx); }
@@ -1258,7 +1313,14 @@ impl AppWindow {
         let _ = std::fs::write(file("layout.error"), format!("layouts/{name}.json was not applied: {message}\n"));
     }
 
-    /// Shows the layout `name`, or the next one after the current.
+    /// config.toml names a layout that is not in layouts/: the shown one stays.
+    fn no_layout(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.toast(Toast { title: format!("No layout called \"{name}\""), body: Some(format!("app.layout can be {}.", layout_names().join(", "))),
+            level: Level::Warning, action: Some(("canvas.pane_new".into(), json!({"kind":"file","path":crate::config::path()}))) }, window, cx);
+    }
+
+    /// Picks the layout `name`, or the next one after the current, and keeps the choice in
+    /// config.toml.
     fn switch_layout(&mut self, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let names = layout_names();
         let next = match name {
@@ -1275,6 +1337,11 @@ impl AppWindow {
                 }
             }
         };
+        self.show_layout(&next, window, cx);
+        self.write_person(|p| p.layout = next, window, cx);
+    }
+
+    fn show_layout(&mut self, next: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.save();
         self.float_drag = None;
         self.pane_drag = None;
@@ -1286,7 +1353,7 @@ impl AppWindow {
             self.close_windows(window, cx);
             self.drop_layout_copies(window, cx);
         }
-        self.load_layout(&next);
+        self.load_layout(next);
         self.apply_look(window, cx);
         // Whatever the new layout shows takes the keyboard.
         self.focused_pane = None;
@@ -1459,7 +1526,7 @@ impl AppWindow {
         if self.has_canvas() {
             let born = self.born.borrow();
             let selected = self.canvas_state.selected.last();
-            for card in self.canvas_state.doc.panes.iter().filter(|c| c.size().is_some()
+            for card in self.canvas_state.doc.panes.iter().filter(|c| c.terminal().is_some() && !self.canvas_state.popped.contains_key(&c.id)
                 && (self.live.contains_key(&c.id) || (selected == Some(&c.id) && born.contains_key(&c.id))))
             {
                 terms.push((canvas_view::cell_slot(&card.id), card.id.clone()));
@@ -2024,9 +2091,13 @@ impl AppWindow {
     }
 
     fn load(&self, inst: Instance, window: &mut Window, cx: &mut Context<Self>) -> Copy {
-        let mut copy = Copy { inst, id: 0, root: None, _watch: None, error: None };
-        // The app draws the chat itself (`render_slot`).
+        let mut copy = Copy { inst, id: 0, root: None, _watch: None, error: None, changes: None };
+        // The app draws the chat and the Changes pane itself (`render_slot`).
         if copy.inst.name == "chat" { return copy; }
+        if copy.inst.name == "changes" {
+            copy.changes = Some(self.new_changes_view(copy.inst.props.clone(), cx));
+            return copy;
+        }
         let (Some(runtime), Some(folder)) = (&self.runtime, self.folders.get(&copy.inst.name)) else {
             copy.error = Some(format!("no mod folder ~/.config/canopy/mods/{}", copy.inst.name));
             return copy;
@@ -2479,13 +2550,8 @@ impl AppWindow {
         // Place newly labeled terminals first: one that is blocked on its first
         // listing is ours, and must ring.
         let mut changed = self.reconcile(window, cx);
-        if listed { self.refresh_sub_hooks(); }
         self.sync_canvas(window,cx);
-        if listed {
-            if self.canvas_state.step(canophy::Intent::SyncSubs(canvas::sub_ids(&self.canvas_state.subs))).panes { self.canvas_changed(cx); }
-            self.watch_subs(cx);
-            cx.notify();
-        }
+        if listed { cx.notify(); }
         if let Some(error) = self.canvas_state.error.take() {
             self.toast(Toast { title: "Canvas".into(), body: Some(error), level: Level::Error, action: None }, window, cx);
         }
@@ -3450,7 +3516,7 @@ impl AppWindow {
         if !person && let Some(dialog) = self.dialog_named(name, &args) {
             let error = format!("only the user can open the {dialog:?} mod or set its props: it runs the commands its props name");
             if let Some(caller) = self.control_caller.clone() {
-                let title = format!("{} was refused {name}", self.pill_name(&caller));
+                let title = format!("{} was refused {name}", self.terminal_name(&caller));
                 self.toast(Toast { title, body: Some(error.clone()), level: Level::Warning, action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
             }
             return json!({ "error": error });
@@ -3472,7 +3538,8 @@ impl AppWindow {
         {
             return json!({ "error": "a terminal layout block is focused, not a pane; focus a pane or pass an explicit pane id" });
         }
-        if person && name == "space.rename" && args.get("name").is_none_or(Value::is_null) {
+        // On Home the space's card takes the name in place; inside a space the prompt asks for it.
+        if person && name == "space.rename" && self.canvas_state.doc.room.is_none() && args.get("name").is_none_or(Value::is_null) {
             if let Some(id) = Self::owned(&args, "id").filter(|id| self.canvas_state.doc.spaces.iter().any(|s| &s.space == id)) {
                 self.rename_canvas(canvas_view::Rename::Space(id), window, cx);
                 return json!({"asked":"name"});
@@ -3595,12 +3662,12 @@ impl AppWindow {
                 return self.fail("Save or discard the open Source draft first.");
             }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
-            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.home" | "canvas.select_all" | "canvas.collapse" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
+            "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
-            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.new_thread" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
+            "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
             "voice.toggle" | "voice.setup" | "voice.status" | "voice.key" | "voice.key_remove" | "voice.download" => {
@@ -3617,8 +3684,9 @@ impl AppWindow {
             "canvas.sync" => self.toggle_sync(window, cx),
             "canvas.front" | "canvas.back" => self.stack_panes(name == "canvas.front", a["terminal"].as_str(), window, cx),
             "wire.connect" | "wire.remove" => self.wire_command(name, a, cx),
-            "canvas.clear_finished" => self.clear_subs(a, window, cx),
             "usage.refresh" => self.refresh_usage_popup(window, cx),
+            "usage.open" => self.toggle_tool_popup(canvas_view::USAGE_POPUP, window, cx),
+            "quick_commands.open" => self.toggle_tool_popup(canvas_view::QUICK_POPUP, window, cx),
             "canvas.resume" => if person { self.resume_canvas_agent(a, window, cx) } else { self.fail("only the person can resume a session") },
             // The dialogs hand back lists of panes, notes among them: only the person may close those.
             "canvas.close" if !person && self.written_pane(&a["panes"]).is_some() => {
@@ -3632,7 +3700,7 @@ impl AppWindow {
                 if let Some(point) = a.get("point") { args["point"] = point.clone(); }
                 self.pane_command("canvas.pane_new", &args, person, window, cx);
             }
-            "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" => self.pane_command(name, a, person, window, cx),
+            "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self.pane_command(name, a, person, window, cx),
             "plan.decide" => self.plan_decide(a, person, window, cx),
             "quote.send" => self.quote_send(a, person, window, cx),
             "canvas.browser_annotate" | "canvas.sim_annotate" | "canvas.annotate_send" | "canvas.annotate_action" => self.annotation_command(name, a, window, cx),
@@ -3659,9 +3727,9 @@ impl AppWindow {
             "panel.open" => {
                 let Some(addr)=Self::arg(a,"terminal").filter(|a|self.live.contains_key(*a)) else {return self.fail("no running terminal")};
                 if self.canvas_state.popped.contains_key(addr) { self.pop_canvas(addr.to_owned(), false, window, cx); return; }
-                self.set_expanded(addr, true, window, cx);
+                self.expand_canvas_cell(a, person, window, cx);
             }
-            "canvas.expand" => self.expand_canvas_cell(a, window, cx),
+            "canvas.expand" => self.expand_canvas_cell(a, person, window, cx),
             "panel.pop_out" | "panel.bring_back" => {
                 let selected = self.canvas_state.selected.last().cloned();
                 if let Some(addr) = Self::owned(a, "terminal").or(selected) {
@@ -3677,6 +3745,19 @@ impl AppWindow {
                         return self.fail("Save or discard the open Source draft first.");
                     }
                     self.change_panel(canvas_view::PanelChange::SelectInSpace { space: id.to_owned(), path: path.to_owned() }, window, cx);
+                }
+            }
+            "panel.show" => {
+                if !person && self.canvas_state.file_path().is_some_and(|file| self.canvas_state.dirty.contains_key(file)) {
+                    return self.fail("Save or discard the open Source draft first.");
+                }
+                // `mod:<kind>` names a pane by what it is; anything else is a tab as canvas.json writes it.
+                match a["tab"].as_str() {
+                    Some(kind) if kind.starts_with("mod:") => self.show_dock(kind, window, cx),
+                    _ => match serde_json::from_value::<crate::canvas::PanelTab>(a["tab"].clone()) {
+                        Ok(tab) => self.select_panel_tab(tab, window, cx),
+                        Err(_) => self.fail("panel.show: tab must be a file path, pane:<id> or mod:<kind>"),
+                    },
                 }
             }
             "panel.close_tab" => {
@@ -3697,8 +3778,12 @@ impl AppWindow {
             "file.mode" => self.file_mode_command(a, window, cx),
             "panel.to_canvas" => self.panel_to_canvas(window, cx),
             "panel.tree" => {
+                let hidden = !a["on"].as_bool().unwrap_or(self.canvas_state.doc.panel.tree_hidden);
+                if person && !hidden && !self.files_fit(window) {
+                    return self.command_error("Files", "Make the window wider, or the orchestrator narrower, to show the files", window, cx);
+                }
                 let state = &mut self.canvas_state;
-                state.doc.panel.tree_hidden = !a["on"].as_bool().unwrap_or(state.doc.panel.tree_hidden);
+                state.doc.panel.tree_hidden = hidden;
                 self.canvas_changed(cx);
                 self.sync(window, cx);
                 cx.notify();
@@ -3955,8 +4040,9 @@ impl AppWindow {
                     if person { self.uncover_orchestrator(window, cx); }
                     self.go_room(space, window, cx);
                     self.canvas_state.selected = vec![id.clone()];
+                    if person && !self.canvas_state.doc.docked(&id) { self.show_canvas(window, cx); }
                     if self.canvas_state.doc.docked(&id) {
-                        self.select_panel_tab(Some(crate::canvas::PanelTab::Pane(id)), window, cx);
+                        self.select_panel_tab(crate::canvas::PanelTab::Pane(id), window, cx);
                     } else {
                         self.reveal_pane(&id, window, cx);
                     }
@@ -3966,8 +4052,8 @@ impl AppWindow {
                 // A terminal's canvas pane goes by its address, so `pane` may name either (a helper
                 // card, a toast): go to it as `agent.focus` does.
                 if let Some(id) = Self::owned(a, "pane") && self.model.pane_of(&id).is_some() && self.canvas_state.doc.panes.iter().any(|p| p.id == id) {
-                    // Asked by the user: not left under the orchestrator they clicked in.
-                    if person { self.uncover_orchestrator(window, cx); }
+                    // Asked by the user: not left under the orchestrator they clicked in, or behind a tab.
+                    if person { self.uncover_orchestrator(window, cx); self.show_canvas(window, cx); }
                     self.focus_agent(&id);
                     if self.has_canvas() { self.enter_canvas_agent(id, window, cx); }
                     return;
@@ -4142,8 +4228,8 @@ impl AppWindow {
                 if !self.live.contains_key(&t) {
                     return self.fail(format!("no running terminal {t:?}"));
                 }
-                // A toast's jump: not left under the orchestrator.
-                if person { self.uncover_orchestrator(window, cx); }
+                // A toast's jump: not left under the orchestrator, or behind a tab.
+                if person { self.uncover_orchestrator(window, cx); self.show_canvas(window, cx); }
                 self.focus_agent(&t);
                 if self.has_canvas() {
                     self.enter_canvas_agent(t, window, cx);
@@ -4757,8 +4843,8 @@ impl AppWindow {
         self.watched.keys = None;
         install_layouts();
         self.drop_layout_copies(window, cx);
-        self.load_layout("main");
-        self.apply_look(window, cx);
+        self.load_layout(LAYOUTS[0].0);
+        self.write_person(|p| p.layout = LAYOUTS[0].0.into(), window, cx);
         self.focused_pane = None;
         self.agent_focused = None;
         let ids: Vec<String> = self.overlays.iter().map(|o| o.id.clone()).collect();
@@ -5172,11 +5258,9 @@ impl AppWindow {
         el = el.child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         let canvas_color = self.person.canvas_color.as_deref().filter(|_| n.overlay);
         el = apply_look(el, n, focused.contains(&n.id), canvas_color);
-        if n.overlay && n.id == "status" && self.has_canvas() {
-            let background = if self.canvas_state.locked() { self.person.status_tile_background } else { self.person.status_background };
-            if background == settings::StatusBackground::Opaque {
-                el = el.bg(c(canvas_color.unwrap_or("canvas")));
-            }
+        // A layout's own bottom strip must not let tiles show through it.
+        if n.overlay && n.id == "status" && self.has_canvas() && self.canvas_state.locked() {
+            el = el.bg(c(canvas_color.unwrap_or("canvas")));
         }
         if n.window_drag {
             el = self.window_drag(el, cx);
@@ -5322,9 +5406,12 @@ impl AppWindow {
         // A mod that is a pane in a tab: a click makes it the focused pane, and the
         // keyboard is its own (an editor, a board), like a terminal's.
         let in_pane = self.model.tab_of(slot).is_some();
+        // A toast is as wide as its content, not as its overlay.
+        let hugs = self.overlays.iter().any(|o| o.kind == OverlayKind::Toast && o.slot == slot);
         match self.copies.get(slot) {
             // A layout block from when the chat was a mod; empty while the surface has the view.
             Some(Copy { inst, .. }) if inst.name == "chat" && !self.canvas_state.doc.orchestrator.open => self.chat_body(),
+            Some(Copy { changes: Some(view), .. }) => div().id(SharedString::from(format!("changes-{slot}"))).size_full().child(view.clone()).into_any_element(),
             Some(Copy { inst, .. }) if inst.name == "chat" => div().into_any_element(),
             Some(Copy { root: Some(root), inst, .. }) => div()
                 .size_full()
@@ -5354,6 +5441,7 @@ impl AppWindow {
                 // spinners over it, waking only itself (GPUI rebuilds all under a cached
                 // view that changed, so a spinner step would rebuild the mod).
                 .map(|d| if in_overlay { d.h_auto().min_h_0().flex().flex_col().child(root.clone()) } else { d.child(root.clone()) })
+                .when(hugs, |d| d.w_auto().min_w_0())
                 .into_any_element(),
             Some(Copy { error, inst, .. }) => div()
                 .id(SharedString::from(format!("err-{slot}")))
@@ -5483,9 +5571,12 @@ impl AppWindow {
         }
     }
 
-    fn render_overlays(&self, viewport: Size<Pixels>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_overlays(&self, viewport: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = Vec::new();
-        let mut toast_y = 16.0;
+        // Above the bar and beside the orchestrator, window px.
+        let [toast_x, toast_bottom] = self.shell.toast(canvas_view::scale()).filter(|_| self.has_canvas())
+            .unwrap_or([16., 16.].map(|n| n * settings::zoom()));
+        let mut toast_y = 0.;
         // Windows under dialogs, popups and toasts; each kind in the order opened
         // (a window pressed last is last: on top).
         let order = self.overlays.iter().filter(|o| o.kind == OverlayKind::Window).chain(self.overlays.iter().filter(|o| o.kind != OverlayKind::Window));
@@ -5499,6 +5590,9 @@ impl AppWindow {
                 (w, h) = (w.min(viewport.width - px(16.)), h.min(viewport.height - px(16.)));
             }
             let sized = |v: f32| v > 0.0 || o.kind != OverlayKind::Window;
+            // A toast is as wide as its content needs, and wears the raised surface.
+            let toast = o.kind == OverlayKind::Toast;
+            let raised = ai_elements::Tokens::of(cx).surfaces.raised;
             let content = match &o.layout {
                 Some(l) => self.render_node(l, &HashSet::new(), None, cx),
                 None => self.render_slot(&o.slot, cx),
@@ -5514,9 +5608,11 @@ impl AppWindow {
                 .track_focus(&o.focus)
                 // Esc stays with terminals (agents use it to interrupt) and windows.
                 .when(o.layout.is_none() && o.kind.modal_keys(), |d| d.key_context("Overlay"))
-                .when(sized(o.size.width), |d| d.w(w))
+                .when(sized(o.size.width), |d| if toast { d.max_w(w) } else { d.w(w) })
                 .when(sized(o.size.height), |d| if o.fit { d.max_h(h) } else { d.h(h) })
-                .when(!o.bare, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(8.0)).shadow_lg())
+                // Settings is a page of cards: it takes the corners of the raised surface.
+                .when(!o.bare && !toast, |d| d.bg(c("popover")).border_1().border_color(c("border")).rounded(settings::z(if o.id == "settings" { settings::get().shell.raised.radius } else { 8.0 })).shadow_lg())
+                .when(!o.bare && toast, |d| d.surface(&raised, window.rem_size()))
                 .overflow_hidden()
                 // A menu taller than the window scrolls instead of being cut off.
                 .when(o.kind == OverlayKind::Popup, |d| d.overflow_y_scroll())
@@ -5538,7 +5634,8 @@ impl AppWindow {
                         .items_center()
                         .justify_center()
                         .when(!o.modal, |d| d.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, w, cx| this.close_overlay(&id, w, cx))))
-                        .child(body)
+                        // Tab and Shift+Tab go round the dialog's controls and stay in it.
+                        .child(body.focus_trap(SharedString::from(format!("trap-{}", o.id)), &o.focus))
                         .into_any_element(),
                 ),
                 OverlayKind::Popup => {
@@ -5561,10 +5658,11 @@ impl AppWindow {
                     );
                 }
                 OverlayKind::Toast => {
-                    out.push(div().absolute().right(settings::z(16.0)).bottom(settings::z(toast_y)).child(body).into_any_element());
-                    // Its height as last drawn (an expanded toast is taller); 72 before the first frame.
-                    let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).map(|b| f32::from(b.size.height) / settings::zoom());
-                    toast_y += drawn.unwrap_or(72.0) + 8.0;
+                    let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).copied();
+                    let at = div().absolute().right(px(toast_x)).bottom(px(toast_bottom) + settings::z(toast_y)).child(body);
+                    out.push(canvas_view::pop(&o.id, drawn, at, window, cx).into_any_element());
+                    // Its height as last drawn (an expanded toast is taller); 48 before the first frame.
+                    toast_y += drawn.map_or(48.0, |b| f32::from(b.size.height) / settings::zoom()) + 8.0;
                 }
             }
         }
@@ -5967,8 +6065,10 @@ impl Render for AppWindow {
         { self.renders += 1; }
         self.sync_browser_inputs(window, cx);
         self.release_pdf_drops(window, cx);
-        self.sync_viewport(window);
-        self.place_orchestrator(window);
+        self.place_shell(window);
+        self.move_sides(window, cx);
+        self.sync_fields(window, cx);
+        self.sync_viewport(window, cx);
         // Window size and toolbar or status coverage determine the area the split tree fills.
         if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);
@@ -6018,7 +6118,7 @@ impl Render for AppWindow {
         // Inside the frame, so a system title bar or strip stays above both.
         let tree = self.with_orchestrator(tree, window, cx);
         let tree = self.window_frame(tree, window, cx);
-        let overlays = self.render_overlays(window.viewport_size(), cx);
+        let overlays = self.render_overlays(window.viewport_size(), window, cx);
         // Everything on screen is marked by now; the rest gives its drawing back.
         for t in self.terms.values() {
             if !t.view.read(cx).on_screen_this_frame() { t.view.update(cx, |v, cx| v.rest_soon(cx)); }
@@ -6038,13 +6138,21 @@ impl Render for AppWindow {
                     this.canvas_state.space_down = true;
                     cx.notify();
                 }
+                // Escape, once whatever is inside has had it, leaves an entered pane that has no
+                // use of its own for it (a terminal or a page does).
+                if k.key == "escape" && !k.modifiers.modified() && this.escape_leaves_pane() {
+                    this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx);
+                    cx.stop_propagation();
+                }
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, window, cx| {
                 if !e.modifiers.modified() { this.voice_release(cx); }
+                this.switch_modifiers(e.modifiers, window, cx);
                 this.canvas_modifiers(e.modifiers, window, cx)
             }))
             .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 this.hide_key_hints(window, cx);
+                if ev.keystroke.key == "escape" && this.end_switch(None, window, cx) { return cx.stop_propagation(); }
                 if this.pdf_selection_key(&ev.keystroke, window, cx) { cx.stop_propagation(); }
             }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
@@ -6055,8 +6163,9 @@ impl Render for AppWindow {
                 }
             }))
             .track_focus(&self.focus)
-            // `layout:<name>` key sections apply while that layout shows.
-            .key_context(format!("Canopy layout = {}", self.layout_name).as_str())
+            // `layout:<name>` key sections apply while that layout shows, `canvas` while one with a
+            // canvas does.
+            .key_context(format!("Canopy layout = {}{}", self.layout_name, if self.has_canvas() { " CanvasWindow" } else { "" }).as_str())
             .size_full()
             .relative()
             .bg(c("background"))
@@ -6113,9 +6222,9 @@ impl Render for AppWindow {
                     cx.stop_propagation();
                 }
             }))
-            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+            .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                 this.pointer = ev.position;
-                if ev.button == MouseButton::Left { this.quote_press(ev.position, window, cx); }
+                if ev.button == MouseButton::Left { this.selection_press(ev.position, cx); }
             }))
             .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
                 this.drag_window(ev, window);
@@ -6142,7 +6251,7 @@ impl Render for AppWindow {
             }))
             .child(tree)
             .children(overlays)
-            .children(self.quote_chip_element(cx))
+            .children(self.selection_bar(cx))
             .children(self.pdf_selection_bar(window, cx))
             .children(tracker)
             .children(win_tracker)
@@ -6757,7 +6866,7 @@ mod tests {
         let approval = json!({"state": "blocked", "kind": "permission", "msg": "approve Bash: pwd"});
         let alert = Model::alert(Some("working"), approval["state"].as_str(), false).unwrap();
         assert_eq!(agent_alert_copy(alert, name, &approval),
-            ("Claude Code needs your permission".into(), "error", Some("approve Bash: pwd".into())));
+            ("Claude Code needs your permission".into(), "warning", Some("approve Bash: pwd".into())));
 
         let completed = json!({"state": "done", "app": "claude-code", "title": "Claude needs your permission"});
         let alert = Model::alert(approval["state"].as_str(), completed["state"].as_str(), false).unwrap();
@@ -6765,9 +6874,9 @@ mod tests {
 
         let question = json!({"state": "blocked", "kind": "question", "msg": "Which folder?\x07"});
         assert_eq!(agent_alert_copy(Alert::Blocked, name, &question),
-            ("Claude Code has a question".into(), "error", Some("Which folder?".into())));
+            ("Claude Code has a question".into(), "warning", Some("Which folder?".into())));
         let unknown = json!({"state": "blocked", "msg": "Claude needs your permission"});
-        assert_eq!(agent_alert_copy(Alert::Blocked, name, &unknown), ("Claude Code needs you".into(), "error", None));
+        assert_eq!(agent_alert_copy(Alert::Blocked, name, &unknown), ("Claude Code needs you".into(), "warning", None));
     }
 
     #[test]
@@ -6894,7 +7003,7 @@ mod tests {
 
     #[test]
     fn terminal_menu_is_a_root_layout_choice_that_roundtrips() {
-        let mut root = super::default_layout("main");
+        let mut root = super::default_layout("docked");
         assert_eq!(root.terminal_menu, None);
         assert!(serde_json::to_value(&root).unwrap().get("terminal_menu").is_none());
         root.terminal_menu = Some("personal-menu".into());
@@ -6919,9 +7028,14 @@ mod tests {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let home = test_home(&format!("w{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&home);
+        // A user's home of its own: tests write files there, and other runs go on at the same time.
+        let user = home.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        let user = user.canonicalize().unwrap();
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", &if name.contains("::") { name.to_owned() } else { format!("window::tests::{name}") }, "--nocapture", "--test-threads=1"])
             .env("CANOPY_HOME", &home)
+            .envs([("HOME", &user), ("USERPROFILE", &user)])
             .env("HERDR_TEST_WINDOW", name)
             .output()
             .unwrap();
@@ -6960,6 +7074,9 @@ mod tests {
         std::fs::write(folder.join("main.js"), main_js).unwrap();
         std::fs::create_dir_all(home.join("layouts")).unwrap();
         std::fs::write(home.join("layouts/test.json"), layout.to_string()).unwrap();
+        // Chosen where a user chooses it. One set only in the shared values is moved into config.toml on start.
+        let config = home.join("config.toml");
+        if !config.exists() { std::fs::write(config, "[app]\nlayout = \"test\"\n").unwrap(); }
         crate::mods::set_shared("layout".into(), json!("test"));
         crate::mods::set_shared("frame.welcomed".into(), json!("test"));
     }
@@ -7110,12 +7227,12 @@ export default class Probe extends View {
         selected.sort();
         assert_eq!((selected, mode), (vec!["t1".to_owned(), "t2".to_owned()], true), "a box on empty canvas selects what it touches");
 
-        // Press near the pill's left edge: a selected pill shows its header buttons on the right.
+        // Press near the header's left edge: a selected pane shows its header buttons on the right.
         cx.simulate_mouse_down(at(110., 218.), MouseButton::Left, none);
         cx.simulate_mouse_move(at(140., 218.), MouseButton::Left, none);
         assert_eq!(state(cx).2, [[100., 200.], [500., 200.]], "input waits for a frame");
         cx.update(|window, cx| window.simulate_next_frame(cx));
-        assert_eq!(state(cx).2, [[130., 200.], [530., 200.]], "the drag follows the pointer over the pill itself");
+        assert_eq!(state(cx).2, [[130., 200.], [530., 200.]], "the drag follows the pointer over the header itself");
         for (x, y) in [(125., 238.), (180., 282.), (160., 268.)] {
             cx.simulate_mouse_move(at(x, y), MouseButton::Left, none);
         }
@@ -7185,9 +7302,8 @@ export default class Probe extends View {
         cx.run_until_parked();
 
         // The shipped keys: Shift+1 fits everything; the platform's leave key leaves an entered cell.
-        // This window's layout is "test", so the shipped `layout:main` keys apply to it here.
-        let keys = crate::keys::DEFAULTS.replace("\"layout:main\"", "\"layout:test\"");
-        cx.update(|_, cx| crate::keys::install(crate::keys::parse(&keys).unwrap(), cx));
+        let keys = crate::keys::DEFAULTS;
+        cx.update(|_, cx| crate::keys::install(crate::keys::parse(keys).unwrap(), cx));
         cx.simulate_keystrokes("shift-1");
         assert!(view.update(cx, |this, _| this.canvas_state.motion_target_for_test().zoom() > 0.), "Shift+1 starts a fit");
         cx.update(|window, cx| view.update(cx, |this, cx| {
@@ -7218,8 +7334,8 @@ export default class Probe extends View {
             this.live.insert("t1".into(), json!({"state":"live", "pid":1}));
             this.live.insert("t2".into(), json!({"state":"live", "pid":2}));
             this.canvas_state.doc.panes = serde_json::from_value(json!([
-                {"id":"t1","kind":"terminal","props":{}, "rect":[0,0,220,36], "z":0},
-                {"id":"t2","kind":"terminal","props":{}, "rect":[500,0,220,36], "z":1}
+                {"id":"t1","kind":"terminal","props":{"size":[220,36]}, "rect":[0,0,220,36], "z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[220,36]}, "rect":[500,0,220,36], "z":1}
             ])).unwrap();
             crate::keys::install(crate::keys::parse(r#"{"global":{"l":"canvas.close"},"canvas-mode":{"l":"canvas.go:right","escape":"canvas.leave"}}"#).unwrap(), cx);
             this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx);
@@ -7240,7 +7356,6 @@ export default class Probe extends View {
         cx.update(|window, cx| view.update(cx, |this, cx| {
             assert_eq!(this.canvas_state.selected, ["t2"]);
             assert!(!this.overlays.iter().any(|o| o.kind.modal_keys()), "global close did not take the mode key");
-            assert!(this.canvas_state.doc.panes.iter().all(|c| c.size().is_none()));
             this.canvas_keyboard("canvas.nudge", &json!({"direction":"right"}), true, window, cx);
             assert_eq!(this.canvas_state.doc.panes[1].rect.x, 500. + this.person.canvas_gap);
             this.undo_canvas(window, cx);
@@ -7271,16 +7386,15 @@ export default class Probe extends View {
             this.canvas_keyboard("canvas.leave", &json!({}), true, window, cx);
             this.sync(window, cx);
             assert!(this.focus.is_focused(window), "Escape keeps canvas focus across later syncs");
-            this.set_expanded("t1", false, window, cx);
         }));
-        // The panel takes layout width; focus fit uses that measured area, not the window.
+        // The file column takes layout width; focus fit uses that measured area, not the window.
         let home = crate::mods::app_dir();
         std::fs::create_dir_all(home.join("mods/files")).unwrap();
         std::fs::write(home.join("mods/files/mod.json"), r#"{"place":"none"}"#).unwrap();
         std::fs::write(home.join("mods/files/main.js"), "").unwrap();
         cx.update(|window, cx| view.update(cx, |this, cx| {
             this.model.spaces.push(crate::model::Space { id:"work".into(), name:"work".into(), folder:"/tmp".into(), machine:None, tabs:vec![], active:None, rest:Default::default() });
-            this.canvas_state.doc.panel.width = Some(400.);
+            this.canvas_state.doc.panel.tree_width = Some(400.);
             this.canvas_state.doc.spaces = serde_json::from_value(json!([
                 {"space":"work", "rect":[0,0,900,600], "color":"blue", "frame":true}
             ])).unwrap();
@@ -7288,7 +7402,6 @@ export default class Probe extends View {
             // Fit takes the selection: here the space's Home card.
             this.canvas_state.selected = vec!["work".into()];
             this.sync_active_dock();
-            this.canvas_state.files = true;
             this.sync(window, cx);
             cx.notify();
         }));
@@ -7660,14 +7773,14 @@ export default class Probe extends View {
     }
 
     #[test]
-    fn an_approved_classic_pane_close_keeps_its_target() {
-        in_own_process("classic_pane_close_is_pinned");
+    fn an_approved_tab_pane_close_keeps_its_target() {
+        in_own_process("tab_pane_close_is_pinned");
     }
 
     #[gpui::test]
-    fn classic_pane_close_is_pinned(cx: &mut gpui::TestAppContext) {
+    fn tab_pane_close_is_pinned(cx: &mut gpui::TestAppContext) {
         use serde_json::json;
-        if !running_alone("classic_pane_close_is_pinned") {
+        if !running_alone("tab_pane_close_is_pinned") {
             return;
         }
         let (view, cx) = open_window(cx, "unused", "", json!({
@@ -7891,18 +8004,17 @@ export default class Probe extends View {
         let (view, cx) = open_window(cx, "strip-probe", probe, json!({"id":"root","type":"column","children":[
             {"id":"canvas","type":"canvas"},{"id":"status","type":"block","content":{"mod":"strip-probe"}}
         ]}));
-        let keys = crate::keys::DEFAULTS.replace("\"layout:main\"", "\"layout:test\"");
+        let keys = crate::keys::DEFAULTS;
         let project = std::path::PathBuf::from(super::home()).join("one");
         cx.update(|window, cx| view.update(cx, |this, cx| {
             for (id, folder) in [("sp1", project.clone()), ("sp2", project.with_file_name("two")), ("sp3", project.with_file_name("three"))] {
                 this.model.add_space(id, id, folder.to_str().unwrap(), crate::model::Tab::new(id, "", id, id));
                 this.canvas_state.doc.cameras.insert(id.into(), Default::default());
             }
-            crate::keys::install(crate::keys::parse(&keys).unwrap(), cx);
+            crate::keys::install(crate::keys::parse(keys).unwrap(), cx);
             let legacy_file = project.with_file_name("two").join("readme.txt");
             this.canvas_state.doc.panel.tabs.push(crate::canvas::PanelTab::doc(legacy_file.to_str().unwrap()));
             this.go_room(Some("sp1".into()), window, cx);
-            this.canvas_state.files = true;
             this.sync(window, cx);
         }));
         cx.run_until_parked();
@@ -7911,7 +8023,7 @@ export default class Probe extends View {
         let key = |n| if cfg!(target_os = "macos") { format!("cmd-{n}") } else { format!("ctrl-{n}") };
         cx.simulate_keystrokes(&key(2));
         cx.update(|window, cx| view.update(cx, |this, cx| {
-            assert!(!this.canvas_state.files, "a new space cannot inherit the open tree");
+            assert!(this.canvas_state.file.is_none(), "a new space opens on its canvas");
             assert_eq!(this.canvas_state.active_dock_space(), Some("sp2"));
             assert_eq!(this.canvas_state.panel_tabs().next().and_then(crate::canvas::PanelTab::file)
                 .map(std::path::Path::new), Some(project.with_file_name("two").join("readme.txt").as_path()));
@@ -7923,7 +8035,8 @@ export default class Probe extends View {
             this.canvas_state.doc.dock("fixture-sim");
             this.canvas_state.file = Some(crate::canvas::PanelTab::Pane("fixture-sim".into()));
             this.canvas_command("panel.close", window, cx);
-            assert!(this.canvas_state.file.is_none(), "close stays closed in the current space");
+            assert!(this.canvas_state.file.is_none(), "back on the canvas in the current space");
+            this.canvas_state.file = Some(crate::canvas::PanelTab::Pane("fixture-sim".into()));
         }));
         cx.run_until_parked();
         assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp2")));
@@ -7933,7 +8046,6 @@ export default class Probe extends View {
             cx.simulate_click(tab.center(), gpui::Modifiers::default());
             cx.run_until_parked();
             view.read_with(cx, |this, _| {
-                assert!(this.canvas_state.files);
                 assert!(this.canvas_state.file.is_none());
                 assert!(this.canvas_state.panel_tabs().next().is_none());
                 let tree = this.panel_mods().into_iter().find(|(slot, _)| slot == "canvas-tree").unwrap().1;
@@ -7952,7 +8064,6 @@ export default class Probe extends View {
             cx.simulate_keystrokes(&key(3));
             cx.run_until_parked();
             view.read_with(cx, |this, _| {
-                assert!(!this.canvas_state.files);
                 assert!(this.canvas_state.file.is_none());
                 assert!(this.canvas_state.panel_tabs().next().is_none());
             });
@@ -8131,7 +8242,7 @@ export default class SystemToast extends View {
 
     #[test]
     fn toast_is_a_root_layout_choice_that_roundtrips() {
-        let mut root = super::default_layout("main");
+        let mut root = super::default_layout("docked");
         assert_eq!(root.toast, None);
         assert!(serde_json::to_value(&root).unwrap().get("toast").is_none());
         root.toast = Some("system-toast".into());
@@ -8298,15 +8409,44 @@ export default class SystemToast extends View {
 
     #[test]
     fn shipped_layouts_parse_and_show_what_they_promise() {
-        let main = super::default_layout("main");
-        assert_eq!(super::default_layout("missing-layout"), main);
-        assert!(main.walk().iter().any(|n| matches!(n.kind, super::Kind::Canvas)));
-        assert!(main.find("status").is_some());
-        assert!(main.find("sidebar").is_none());
-        assert_eq!(super::shipped_layouts(), ["main"]);
-        assert_eq!(super::default_layout("classic"), main, "a retired layout's name shows main");
-        // The status bar overlays the canvas, so bottom content is inset by its height.
-        assert_eq!(super::bottom_overlay(&main), crate::settings::z(24.));
+        use crate::layout::{Shadow, Shell};
+        assert_eq!(super::shipped_layouts(), ["docked", "islands"]);
+        let [docked, islands] = ["docked", "islands"].map(super::default_layout);
+        for layout in [&docked, &islands] {
+            assert!(layout.walk().iter().any(|n| matches!(n.kind, super::Kind::Canvas)) && layout.find("toolbar").is_none(), "one canvas, the toolbar floats on it");
+            let mut look = layout.look.clone();
+            let problems = |look: &crate::layout::Look| crate::settings::Settings::compose(&Default::default(), look, true).problems();
+            assert!(problems(&look).is_empty(), "{:?}", problems(&look));
+            look.colors.get_or_insert_default().insert("panel".into(), "no-such-color".into());
+            assert_eq!(problems(&look).len(), 1, "a name no theme has is reported");
+        }
+        for gone in ["missing-layout", "main", "classic"] { assert_eq!(super::default_layout(gone), docked, "{gone}"); }
+        // The two differ in values only, and a layout that says nothing is docked.
+        assert_eq!(docked.look.shell.clone().unwrap(), Shell::default());
+        let shell = islands.look.shell.clone().unwrap();
+        assert!(shell.floats() && !Shell::default().floats());
+        assert_eq!((shell.panel.radius, shell.bar.radius, shell.pane.radius, shell.pane.shadow), (16., 13., 16., Shadow::Glow));
+    }
+
+    #[test]
+    fn layouts_switch_in_an_open_window() { in_own_process("layout_switch"); }
+
+    /// From Settings and from an edit of config.toml, without a restart.
+    #[gpui::test]
+    fn layout_switch(cx: &mut TestAppContext) {
+        if !running_alone("layout_switch") { return; }
+        let (view, cx) = open_window(cx, "unused", "", serde_json::json!({"id":"root","type":"canvas"}));
+        view.update_in(cx, |this, window, cx| this.switch_layout(Some("islands"), window, cx));
+        cx.run_until_parked();
+        let canvas = |cx: &gpui::VisualTestContext| view.read_with(cx, |this, _| this.bounds.borrow()["canopy-canvas"]);
+        assert_eq!(canvas(cx).origin, gpui::Point::default(), "islands float over a canvas as big as the window");
+        assert_eq!(crate::settings::load_person().unwrap().layout, "islands", "the choice is kept");
+
+        std::fs::write(crate::settings::path(), "[app]\nlayout = \"docked\"\n").unwrap();
+        view.update_in(cx, |this, window, cx| { this.watched.settings = Some(std::time::UNIX_EPOCH); this.reload_config(window, cx); });
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |this, _| this.layout_name.clone()), "docked");
+        assert!(canvas(cx).left() > px(0.), "docked puts the panels beside it");
     }
 
     #[test]

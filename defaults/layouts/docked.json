@@ -1,0 +1,27 @@
+{
+  "id": "root",
+  "type": "column",
+  "preview": "layouts/docked.svg",
+  "titlebar": "none",
+  "traffic_lights": [7.5, 14.5],
+  "terminal_padding": [16, 4],
+  "shell": {
+    "top": 44,
+    "bottom": 32,
+    "canvas": {"background": "canvas"},
+    "panel": {"background": "panel"},
+    "bar": {"background": "panel"},
+    "pane": {"background": "pane", "radius": 12, "border": "border"},
+    "raised": {"background": "raised", "radius": 13, "border": "border", "shadow": "raised", "gap": 16}
+  },
+  "children": [
+    {
+      "id": "canvas",
+      "type": "canvas",
+      "floating": [
+        { "id": "toolbar", "content": { "mod": "toolbar" }, "edge": "bottom", "align": "center" },
+        { "id": "quick-commands", "content": { "mod": "quick-commands" }, "edge": "top", "align": "end" }
+      ]
+    }
+  ]
+}

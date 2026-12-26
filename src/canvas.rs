@@ -2,7 +2,7 @@
 //! Canvas geometry and document storage, independent of the window toolkit.
 use serde::{Deserialize, Serialize, ser::SerializeStruct};
 use crate::canophy::traits::PREVIEW;
-use crate::canophy::{Camera, Point, Rect, WorldRect, WorldSize, child_position, traits, union, visible};
+use crate::canophy::{Camera, Point, Rect, WorldRect, WorldSize, traits, union, visible};
 use std::{io, path::Path};
 
 #[derive(Default)]
@@ -28,12 +28,10 @@ impl SaveSchedule {
     }
 }
 
-/// The shared width of terminal and sub-agent cells at zoom 1.
-pub const PILL_WIDTH: f32 = 220.;
 /// A space's card on Home at zoom 1.
 pub const SPACE_CARD: Point = [260., 120.];
-/// The header strip of an expanded cell at zoom 1: the pill's one-line height.
-pub const HEADER: f32 = 36.;
+/// A pane's header strip at zoom 1.
+pub const HEADER: f32 = 40.;
 /// A browser pane's header: a row of tabs over a row of navigation and the address field.
 pub const BROWSER_HEADER: f32 = 66.;
 /// The header height of a pane of this kind, in screen px at every zoom (0 without one).
@@ -99,27 +97,6 @@ impl Rest {
             && self.spaces.iter().map(|(id, rect)| (id, *rect)).eq(doc.spaces.iter().map(|s| (&s.space, s.rect)))
     }
 
-    /// The entries of `later` whose geometry differs from this snapshot's.
-    pub fn changed(&self, later: &Rest) -> Rest {
-        let diff = |before: &[(String, Rect)], after: &[(String, Rect)]| -> Vec<(String, Rect)> {
-            after.iter().filter(|(id, r)| before.iter().any(|(b, was)| b == id && was != r)).cloned().collect()
-        };
-        Rest { panes: diff(&self.panes, &later.panes), spaces: diff(&self.spaces, &later.spaces) }
-    }
-    /// Put each object in `moved` back where this snapshot had it, unless it has been moved again since.
-    pub fn put_back(&self, moved: &Rest, doc: &mut Document) {
-        let back = |home: &[(String, Rect)], left: &[(String, Rect)], at: &mut Rect, id: &str| {
-            if left.iter().any(|(l, r)| l == id && r == at) && let Some((_, r)) = home.iter().find(|(h, _)| h == id) {
-                *at = *r;
-            }
-        };
-        for c in &mut doc.panes {
-            let mut at = c.rect.array();
-            back(&self.panes, &moved.panes, &mut at, &c.id);
-            c.rect = at.into();
-        }
-        for s in &mut doc.spaces { back(&self.spaces, &moved.spaces, &mut s.rect, &s.space); }
-    }
     /// Restore geometry of objects that still exist.
     pub fn restore(&self, doc: &mut Document) {
         for c in &mut doc.panes {
@@ -179,17 +156,11 @@ pub fn path_distance(path: &[Point], p: Point) -> f32 {
 }
 /// The action required before a selected canvas cell can close.
 #[derive(Debug, PartialEq)]
-pub enum CloseChoice { RefuseSub, ClearSub, ConfirmAgent, ConfirmTerminal, CloseTerminal }
+pub enum CloseChoice { ConfirmAgent, ConfirmTerminal, CloseTerminal }
 
-/// Sub-agents never terminate a process; agent confirmation cannot be silenced.
-pub fn close_choice(sub_done: Option<bool>, agent: bool, confirm_terminal: bool) -> CloseChoice {
-    match sub_done {
-        Some(false) => CloseChoice::RefuseSub,
-        Some(true) => CloseChoice::ClearSub,
-        None if agent => CloseChoice::ConfirmAgent,
-        None if confirm_terminal => CloseChoice::ConfirmTerminal,
-        None => CloseChoice::CloseTerminal,
-    }
+/// Agent confirmation cannot be silenced.
+pub fn close_choice(agent: bool, confirm_terminal: bool) -> CloseChoice {
+    if agent { CloseChoice::ConfirmAgent } else if confirm_terminal { CloseChoice::ConfirmTerminal } else { CloseChoice::CloseTerminal }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -282,13 +253,9 @@ pub struct Space {
 pub struct Card {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub terminal: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sub: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent: Option<String>,
     pub rect: Rect,
     pub z: u64,
-    /// Set while the cell is expanded into a live terminal: its size in world px at zoom 1, header included.
+    /// Its size in world px at zoom 1, header included; none when it was saved collapsed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<Point>,
     /// The space (room) the cell lives in; None for Home. The window keeps it in step with the core.
@@ -296,8 +263,7 @@ pub struct Card {
     pub space: Option<String>,
 }
 /// Anything on the canvas. `id` is stable and is the key wires, selection
-/// and undo use: a terminal's core address ("t3"), "sub:<parent>:<id>" for a
-/// sub-agent cell, "p<N>" for a file.
+/// and undo use: a terminal's core address ("t3"), "p<N>" for a file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pane {
     pub id: String,
@@ -329,10 +295,8 @@ pub struct SavedAgent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RawKind", into = "RawKind")]
 pub enum Kind {
-    /// A core terminal or agent. `size` is its last open size in world px at zoom 1, header included.
-    Terminal { size: Point, view: TermView, agent: Option<SavedAgent> },
-    /// A sub-agent cell under its parent terminal.
-    Sub { parent: String, sub: String },
+    /// A core terminal or agent. `size` is its size in world px at zoom 1, header included.
+    Terminal { size: Point, agent: Option<SavedAgent> },
     /// A text file preview, optionally opened as an agent plan.
     File { path: String, #[serde(default, skip_serializing_if = "FileRole::is_doc")] role: FileRole },
     /// An image file, drawn whole; a dragged region can be quoted.
@@ -341,8 +305,8 @@ pub enum Kind {
     Pdf { path: String, highlights: Vec<PdfMark> },
     /// A pane drawn by a mod. kind: "mod:<mod name>"; props: what the mod saved with canvas.pane_set.
     Mod { kind: String, props: serde_json::Map<String, serde_json::Value> },
-    /// Web pages in one pane. Home and the optional fixed CSS viewport belong to the pane.
-    Browser { tabs: Vec<Tab>, active: usize, home: String, viewport: Option<[f32; 2]>, source: Option<String> },
+    /// One web page. Home and the optional fixed CSS viewport belong to the pane.
+    Browser { page: Tab, home: String, viewport: Option<[f32; 2]>, source: Option<String> },
     /// An iOS Simulator's screen. udid: the simulator; empty until the person picks one.
     Sim { udid: String },
     /// A visual (src/visual.rs): `path` is the version shown, `.canopy/visuals/<name>/index.<ext>`
@@ -368,36 +332,18 @@ impl OrchestratorDock {
     fn is_default(&self) -> bool { *self == Self::default() }
 }
 
-/// Whether a terminal pane shows its grid or only its pill.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TermView { Open, Collapsed }
-
-/// The shipped 100 × 30 terminal grid at 100% used when migrating a collapsed pane with no
-/// saved open size. New terminals use the current font and terminal-size settings instead.
+/// The shipped 100 × 30 terminal grid at 100%, for a saved terminal with no size. New
+/// terminals use the current font and terminal-size settings instead.
 pub(crate) const MIGRATED_TERMINAL_SIZE: Point = [800., 500.];
 
-/// One tab of a browser pane. Its id is unique within that pane.
+/// The web page a browser pane or HTML visual holds. canvas.json saves a browser's under
+/// `tabs`, as older versions read it; its id is part of the name of the page's still.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tab {
     pub id: String,
     pub url: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
-}
-
-/// The next local browser tab id, after the highest numeric suffix.
-pub fn next_tab_id(tabs: &[Tab]) -> String {
-    let max = tabs.iter().filter_map(|tab| tab_number(&tab.id)).max().unwrap_or(0);
-    if let Some(next) = max.checked_add(1) { return format!("t{next}"); }
-    // An imported id can exhaust the counter. One of the first len+1 ids must be free.
-    (1..=tabs.len() + 1).map(|n| format!("t{n}")).find(|id| tabs.iter().all(|tab| &tab.id != id)).unwrap()
-}
-
-fn tab_number(id: &str) -> Option<u64> {
-    let n = id.strip_prefix('t')?;
-    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) { return None; }
-    n.parse().ok()
 }
 
 /// A highlight kept in canvas.json, never written into the PDF.
@@ -415,10 +361,8 @@ pub struct PdfMark {
 enum Builtin {
     Terminal {
         #[serde(default, skip_serializing_if = "Option::is_none")] size: Option<Point>,
-        #[serde(default, skip_serializing_if = "Option::is_none")] view: Option<TermView>,
         #[serde(default, skip_serializing_if = "Option::is_none")] agent: Option<SavedAgent>,
     },
-    Sub { parent: String, sub: String },
     File { path: String, #[serde(default, skip_serializing_if = "FileRole::is_doc")] role: FileRole },
     Browser {
         #[serde(default)]
@@ -470,25 +414,19 @@ impl TryFrom<RawKind> for Kind {
         }
         let builtin = serde_json::from_value::<Builtin>(serde_json::json!({"kind":kind,"props":props})).map_err(|e| e.to_string())?;
         Ok(match builtin {
-            Builtin::Terminal { size, view, agent } => match (size, view) {
-                (Some(size), Some(view)) => Self::Terminal { size, view, agent },
-                (Some(size), None) => Self::Terminal { size, view: TermView::Open, agent },
-                (None, None) => Self::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent },
-                (None, Some(_)) => return Err("terminal view requires a saved size".into()),
-            },
-            Builtin::Sub { parent, sub } => Self::Sub { parent, sub },
+            Builtin::Terminal { size, agent } => Self::Terminal { size: size.unwrap_or(MIGRATED_TERMINAL_SIZE), agent },
             Builtin::File { path, role } => Self::File { path, role },
+            // `Document::parse` has already given every further tab a pane of its own.
             Builtin::Browser { url, mut tabs, active, home, viewport, source } => {
-                if tabs.is_empty() {
-                    tabs.push(Tab { id: "t1".into(), url, title: String::new() });
+                let page = match tabs.len() {
+                    0 => Tab { id: "t1".into(), url, title: String::new() },
+                    n => tabs.swap_remove(active.min(n - 1)),
+                };
+                // The id names a file on disk.
+                if page.id.strip_prefix('t').is_none_or(|n| n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit())) {
+                    return Err("a browser page needs a numeric tab id".into());
                 }
-                let mut ids = std::collections::HashSet::new();
-                if tabs.iter().any(|tab| {
-                    tab_number(&tab.id).is_none() || !ids.insert(&tab.id)
-                }) {
-                    return Err("browser tabs need unique numeric tab ids".into());
-                }
-                Self::Browser { active: active.min(tabs.len() - 1), tabs, home, viewport, source }
+                Self::Browser { page, home, viewport, source }
             }
             Builtin::Image { path } => Self::Image { path },
             Builtin::Pdf { path, highlights } => Self::Pdf { path, highlights },
@@ -507,14 +445,9 @@ impl From<Kind> for RawKind {
     fn from(kind: Kind) -> Self {
         let builtin = match kind {
             Kind::Mod { kind, props } => return Self { kind, props: serde_json::Value::Object(props) },
-            Kind::Terminal { size, view, agent } => Builtin::Terminal { size: Some(size), view: Some(view), agent },
-            Kind::Sub { parent, sub } => Builtin::Sub { parent, sub },
+            Kind::Terminal { size, agent } => Builtin::Terminal { size: Some(size), agent },
             Kind::File { path, role } => Builtin::File { path, role },
-            Kind::Browser { tabs, active, home, viewport, source } => {
-                let active = active.min(tabs.len() - 1);
-                let url = tabs[active].url.clone();
-                Builtin::Browser { url, tabs, active, home, viewport, source }
-            }
+            Kind::Browser { page, home, viewport, source } => Builtin::Browser { url: page.url.clone(), tabs: vec![page], active: 0, home, viewport, source },
             Kind::Image { path } => Builtin::Image { path },
             Kind::Pdf { path, highlights } => Builtin::Pdf { path, highlights },
             Kind::Sim { udid } => Builtin::Sim { udid },
@@ -609,11 +542,11 @@ pub fn envelope(id: &str, kind: &str, attrs: &[(&str, &str)], text: &str) -> Str
 
 impl Pane {
     /// The kind's name as canvas.json saves it.
-    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::Sub { .. } => "sub", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser", Kind::Visual { .. } => "visual" } }
-    /// The `canopy pane` verbs this pane answers (none for terminals and sub-agent cells).
+    pub fn kind_name(&self) -> &str { match &self.kind { Kind::Terminal { .. } => "terminal", Kind::File { .. } => "file", Kind::Mod { kind, .. } => kind, Kind::Image { .. } => "image", Kind::Pdf { .. } => "pdf", Kind::Sim { .. } => "sim", Kind::Browser { .. } => "browser", Kind::Visual { .. } => "visual" } }
+    /// The `canopy pane` verbs this pane answers (none for terminals).
     pub fn verbs(&self) -> &'static [&'static str] { if matches!(self.kind, Kind::Mod { .. }) { return MOD_VERBS; } PANE_KINDS.iter().find(|(k, _)| *k == self.kind_name()).map_or(&[], |(_, v)| v) }
 
-    /// Drawn at its own saved rect: every kind but terminals and sub-agent cells.
+    /// Drawn at its own saved rect: every kind but terminals.
     pub fn boxed(&self) -> bool { matches!(self.kind, Kind::File { .. } | Kind::Mod { .. } | Kind::Image { .. } | Kind::Pdf { .. } | Kind::Sim { .. } | Kind::Browser { .. } | Kind::Visual { .. }) }
     /// A mod pane's non-blank saved text (props.text): what closing it would delete.
     pub fn text(&self) -> Option<&str> {
@@ -640,35 +573,27 @@ impl Pane {
     pub fn file(&self) -> Option<&str> {
         if let Kind::File { path, .. } = &self.kind { Some(path) } else { None }
     }
-    /// The web pages a pane holds: a browser pane's tabs, or an HTML visual's one page.
-    /// Browser machinery (live views, stills, annotation) addresses pages through this.
-    pub fn tabs(&self) -> &[Tab] {
+    /// The web page a browser pane or HTML visual holds. Browser machinery (live views, stills,
+    /// annotation) addresses pages through this.
+    pub fn page(&self) -> Option<&Tab> {
         match &self.kind {
-            Kind::Browser { tabs, .. } => tabs,
-            Kind::Visual { page, .. } => page.as_slice(),
-            _ => &[],
-        }
-    }
-    /// Mutable [`Pane::tabs`], for titles a page reports.
-    pub fn tabs_mut(&mut self) -> &mut [Tab] {
-        match &mut self.kind {
-            Kind::Browser { tabs, .. } => tabs,
-            Kind::Visual { page, .. } => page.as_mut_slice(),
-            _ => &mut [],
-        }
-    }
-    /// The page a browser pane or HTML visual shows.
-    pub fn active_tab(&self) -> Option<&Tab> {
-        match &self.kind {
-            Kind::Browser { tabs, active, .. } => Some(&tabs[(*active).min(tabs.len() - 1)]),
+            Kind::Browser { page, .. } => Some(page),
             Kind::Visual { page, .. } => page.as_ref(),
+            _ => None,
+        }
+    }
+    /// Mutable [`Pane::page`], for the title a page reports.
+    pub fn page_mut(&mut self) -> Option<&mut Tab> {
+        match &mut self.kind {
+            Kind::Browser { page, .. } => Some(page),
+            Kind::Visual { page, .. } => page.as_mut(),
             _ => None,
         }
     }
 
     /// The address a browser pane shows.
     pub fn url(&self) -> Option<&str> {
-        self.active_tab().map(|tab| tab.url.as_str())
+        self.page().map(|page| page.url.as_str())
     }
 
     /// Whether this is a browser pane. An HTML visual has a page and an address but is not one.
@@ -676,43 +601,31 @@ impl Pane {
         matches!(self.kind, Kind::Browser { .. })
     }
 
-    /// Saves the active browser tab's address.
+    /// Saves a browser pane's address.
     pub fn set_url(&mut self, url: String) {
-        if let Kind::Browser { tabs, active, .. } = &mut self.kind {
-            let index = (*active).min(tabs.len() - 1);
-            tabs[index].url = url;
-        }
+        if let Kind::Browser { page, .. } = &mut self.kind { page.url = url; }
     }
     /// The simulator udid for a sim pane (empty: none picked yet).
     pub fn sim(&self) -> Option<&str> {
         if let Kind::Sim { udid } = &self.kind { Some(udid) } else { None }
     }
-    /// The terminal's saved open size, regardless of its current view.
-    pub fn saved_size(&self) -> Option<Point> {
+    /// A terminal's size.
+    pub fn size(&self) -> Option<Point> {
         if let Kind::Terminal { size, .. } = self.kind { Some(size) } else { None }
     }
-    /// Mutable terminal size, including while collapsed.
-    pub fn saved_size_mut(&mut self) -> Option<&mut Point> {
+    pub fn size_mut(&mut self) -> Option<&mut Point> {
         if let Kind::Terminal { size, .. } = &mut self.kind { Some(size) } else { None }
     }
-    /// The terminal's saved open size, if currently open.
-    pub fn size(&self) -> Option<Point> {
-        if let Kind::Terminal { size, view: TermView::Open, .. } = self.kind { Some(size) } else { None }
-    }
-    /// The terminal's saved open size, if currently open.
-    pub fn size_mut(&mut self) -> Option<&mut Point> {
-        if let Kind::Terminal { size, view: TermView::Open, .. } = &mut self.kind { Some(size) } else { None }
-    }
-    /// Changes whether a terminal shows its grid while preserving its open size.
-    pub fn set_term_view(&mut self, next: TermView) -> bool {
-        let Kind::Terminal { view, .. } = &mut self.kind else { return false };
-        if *view == next { return false; }
-        *view = next;
-        true
+    /// The box the pane takes on the canvas: its rect, or a terminal's size at that corner.
+    /// A resize sets the size first; push then writes it into the rect.
+    pub fn footprint(&self) -> Rect {
+        let [x, y, w, h] = self.rect.array();
+        let [w, h] = self.size().unwrap_or([w, h]);
+        [x, y, w, h]
     }
 }
 
-/// A tab in the Files panel: a file, or a pane docked there. Ordinary files keep their legacy
+/// A tab beside the canvas's own: a file, or a pane docked there. Ordinary files keep their legacy
 /// absolute-path string; plan files save their role, opener, and hidden pane id.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -805,17 +718,25 @@ pub struct Panel {
     /// Spaces where an unlinked file tab was opened. Pane tabs use their pane's space.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub file_spaces: std::collections::BTreeMap<String, Vec<Option<SpaceId>>>,
+    /// The file column is hidden, in every space.
     #[serde(default)]
     pub tree_hidden: bool,
+    /// Its width, once dragged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_width: Option<f32>,
+    /// The spaces strip shows whole names.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_open: bool,
     #[serde(default)]
     pub editor: Option<String>,
     /// The previous format's last file-tree space, used to place legacy file tabs.
     #[serde(default)]
     pub space: Option<String>,
+    /// The width of the panel files used to open in. Unused; kept so an older Canopy finds it.
     pub width: Option<f32>,
 }
 
-/// The model's space identifier as stored by the Files panel.
+/// The model's space identifier as stored with its tabs.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SpaceId(pub String);
@@ -935,6 +856,10 @@ pub struct Document {
     /// A terminal's group is its core label `canopy.group` instead, so every client sees it.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub groups: std::collections::BTreeMap<String, String>,
+    /// Each pane's number, by pane id: the smallest free in its space when the pane appeared, kept
+    /// until it closes (in a tab and across restarts too). A closed pane's number is free again.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub numbers: std::collections::BTreeMap<String, usize>,
     #[serde(default, skip_serializing_if = "OrchestratorDock::is_default")]
     pub orchestrator: OrchestratorDock,
 }
@@ -957,9 +882,87 @@ impl Default for Document {
             room: None,
             cameras: Default::default(),
             groups: Default::default(),
+            numbers: Default::default(),
             orchestrator: OrchestratorDock::default(),
         }
     }
+}
+
+/// A pane made from one tab of a browser pane that had several.
+struct Split {
+    id: String,
+    from: String,
+    /// The pane whose tab its own follows. `None`: it came before the tab in front.
+    follows: Option<String>,
+}
+
+/// Browser panes once held several tabs. Each saved tab becomes a pane of its own: the one in
+/// front keeps the pane (its id, place and pin), and every other one gets a new id and a copy of
+/// the rest. Runs before the typed parse, whose browser pane holds one page.
+fn split_browser_tabs(doc: &mut serde_json::Value) -> Vec<Split> {
+    use serde_json::{Value, json};
+    let mut last = doc["file_ids"].as_u64().unwrap_or(0);
+    let Some(panes) = doc.get_mut("panes").and_then(Value::as_array_mut) else { return vec![] };
+    last = panes.iter().filter_map(|p| p["id"].as_str()?.strip_prefix('p')?.parse().ok()).fold(last, u64::max);
+    let (mut split, mut added) = (vec![], vec![]);
+    for pane in panes.iter_mut().filter(|p| p["kind"] == "browser") {
+        let Some(from) = pane["id"].as_str().map(str::to_owned) else { continue };
+        let Some(tabs) = pane["props"]["tabs"].as_array().filter(|tabs| tabs.len() > 1).cloned() else { continue };
+        let front = (pane["props"]["active"].as_u64().unwrap_or(0) as usize).min(tabs.len() - 1);
+        let hold = |pane: &mut Value, tab: &Value| {
+            pane["props"]["url"] = tab["url"].clone();
+            pane["props"]["tabs"] = json!([tab]);
+            pane["props"]["active"] = json!(0);
+        };
+        let mut previous = from.clone();
+        for (i, tab) in tabs.iter().enumerate().filter(|(i, _)| *i != front) {
+            let Some(next) = last.checked_add(1) else { return vec![] };
+            last = next;
+            let mut own = pane.clone();
+            let id = format!("p{last}");
+            own["id"] = json!(id);
+            if let Some(own) = own.as_object_mut() { own.remove("pinned"); }
+            // A file's preview follows its file; a web address does not.
+            if !tab["url"].as_str().is_some_and(|url| url.starts_with("file:"))
+                && let Some(props) = own["props"].as_object_mut() { props.remove("source"); }
+            hold(&mut own, tab);
+            let follows = (i > front).then(|| std::mem::replace(&mut previous, id.clone()));
+            split.push(Split { id, from: from.clone(), follows });
+            added.push(own);
+        }
+        hold(pane, &tabs[front]);
+    }
+    if !split.is_empty() {
+        panes.extend(added);
+        doc["file_ids"] = json!(last);
+    }
+    split
+}
+
+/// Saved canvases from before pills went: sub-agent cells, their wires and transcript tabs are
+/// dropped, and the terminals that were collapsed are returned, for `seat_collapsed`.
+fn retire_pills(doc: &mut serde_json::Value) -> Vec<String> {
+    use serde_json::Value;
+    let gone = |v: &Value| v.as_str().is_some_and(|id| id.starts_with("sub:"));
+    let mut collapsed = Vec::new();
+    if let Some(panes) = doc.get_mut("panes").and_then(Value::as_array_mut) {
+        panes.retain(|p| p["kind"] != "sub");
+        collapsed.extend(panes.iter()
+            .filter(|p| p["kind"] == "terminal" && (p["props"]["view"] == "collapsed" || p["props"]["size"].is_null()))
+            .filter_map(|p| p["id"].as_str().map(str::to_owned)));
+    }
+    // Versions 1 and 2 kept cards, and a collapsed one had no size.
+    if let Some(cards) = doc.get_mut("cards").and_then(Value::as_array_mut) {
+        cards.retain(|c| c["sub"].is_null());
+        collapsed.extend(cards.iter().filter(|c| c["size"].is_null()).filter_map(|c| c["terminal"].as_str().map(str::to_owned)));
+    }
+    if let Some(wires) = doc.get_mut("wires").and_then(Value::as_array_mut) {
+        wires.retain(|w| !gone(&w["a"]) && !gone(&w["b"]));
+    }
+    if let Some(tabs) = doc.pointer_mut("/panel/tabs").and_then(Value::as_array_mut) {
+        tabs.retain(|t| !t.as_str().is_some_and(|p| p.contains("/subagents/agent-") && p.ends_with(".jsonl")));
+    }
+    collapsed
 }
 
 /// Canvas records owned by paused remote spaces. The live layout never sees them.
@@ -979,7 +982,6 @@ impl PausedRemote {
         let spaces = doc.spaces.extract_if(.., |s| remote(&s.space)).collect();
         let panes: Vec<_> = doc.panes.extract_if(.., |p| {
             p.space.as_deref().is_some_and(remote) || p.terminal().is_some_and(remote)
-                || matches!(&p.kind, Kind::Sub { parent, .. } if remote(parent))
         }).collect();
         let hidden: std::collections::HashSet<_> = panes.iter().map(|p| p.id.as_str()).collect();
         let wires = doc.wires.extract_if(.., |w| hidden.contains(w.a.as_str()) || hidden.contains(w.b.as_str())).collect();
@@ -1058,7 +1060,7 @@ impl Document {
         let id = self.panes.iter().find(|c| c.id == key)?.space.as_ref()?;
         self.spaces.iter().find(|s| &s.space == id)
     }
-    /// Whether a pane is docked in the Files panel (it has no place on the canvas).
+    /// Whether a pane is docked as a tab (it has no place on the canvas).
     pub fn docked(&self, id: &str) -> bool {
         self.panel.tabs.iter().any(|t| t.pane_id().is_some_and(|p| p == id))
     }
@@ -1088,6 +1090,12 @@ impl Document {
     pub fn shows(&self, space: Option<&String>) -> bool {
         space == self.room.as_ref()
     }
+    /// How many panes of the space in view are on the canvas and how many are in tabs.
+    pub fn seen(&self) -> [usize; 2] {
+        let mut seen = [0; 2];
+        for pane in self.panes.iter().filter(|pane| self.shows(pane.space.as_ref())) { seen[usize::from(self.docked(&pane.id))] += 1; }
+        seen
+    }
     /// Shows another place, keeping the camera of the one left: `room` None is Home.
     pub fn go(&mut self, room: Option<String>) {
         if room == self.room { return; }
@@ -1101,7 +1109,7 @@ impl Document {
         has(a) && has(b) && self.space_of(a).map(|s| &s.space) == self.space_of(b).map(|s| &s.space)
     }
     /// Draws an edge between two panes of one space, at least one of
-    /// them a terminal or sub-agent cell. The start `a` supplies the color.
+    /// them a terminal. The start `a` supplies the color.
     /// Returns false when the edge exists or is refused.
     pub fn connect(&mut self, a: &str, b: &str) -> bool {
         if a == b || !self.same_space(a, b) || self.wires.iter().any(|w| w.joins(a, b)) { return false; }
@@ -1159,7 +1167,7 @@ impl Document {
         } else {
             self.panes.push(Pane {
                 id: terminal.into(),
-                kind: Kind::Terminal { size, view: TermView::Open, agent: None },
+                kind: Kind::Terminal { size, agent: None },
                 rect: WorldRect::new(point[0], point[1], size[0], size[1]),
                 z,
                 space: self.room.clone(),
@@ -1168,31 +1176,6 @@ impl Document {
             });
         }
     }
-    /// Adds labelled children once and drops cells whose labels were cleared.
-    /// `subs`: each parent terminal with its sub-agent ids (see `sub_ids`).
-    pub fn sync_subs(&mut self, subs: &[(String, Vec<String>)]) -> bool {
-        let before = self.panes.len();
-        let has = |parent: &str, sub: &str| subs.iter().any(|(p, ids)| p == parent && ids.iter().any(|id| id == sub));
-        self.panes.retain(|c| match &c.kind {
-            Kind::Sub { parent, sub } => has(parent, sub),
-            _ => true,
-        });
-        let mut changed = before != self.panes.len();
-        for (parent, children) in subs {
-            let Some((rect, space)) = self.panes.iter().find(|c| c.terminal() == Some(parent.as_str())).map(|c| (c.rect.array(), c.space.clone())) else { continue };
-            for sub in children {
-                if self.panes.iter().any(|c| matches!(&c.kind, Kind::Sub { parent: p, sub: id } if p == parent && id == sub)) { continue; }
-                let siblings: Vec<_> = self.panes.iter().filter(|c| matches!(&c.kind, Kind::Sub { parent: p, .. } if p == parent)).map(|c| c.rect.array()).collect();
-                let z = self.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
-                let child = child_position(rect, &siblings, [PILL_WIDTH, 36.]);
-                // The cell belongs to its parent's space.
-                self.panes.push(Pane { id: format!("sub:{parent}:{sub}"), kind: Kind::Sub { parent: parent.clone(), sub: sub.clone() }, rect: child.into(), z, space: space.clone(), color: None, pinned: None });
-                changed = true;
-            }
-        }
-        changed
-    }
-
     pub fn load(path: &Path) -> io::Result<(Self, bool)> {
         let bytes = match std::fs::read(path) {
             Ok(b) => b,
@@ -1213,7 +1196,10 @@ impl Document {
     /// Parses, migrates to version 3 and validates saved bytes, touching no file: None when
     /// they are not a valid canvas, an error for a version this build cannot read.
     pub fn parse(bytes: &[u8]) -> io::Result<Option<Self>> {
-        let Ok(mut doc) = serde_json::from_slice::<Self>(bytes) else { return Ok(None) };
+        let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(bytes) else { return Ok(None) };
+        let split = split_browser_tabs(&mut value);
+        let collapsed = retire_pills(&mut value);
+        let Ok(mut doc) = serde_json::from_value::<Self>(value) else { return Ok(None) };
         let valid_rect = |r: Rect| r.iter().all(|n| n.is_finite()) && r[2] > 0. && r[3] > 0.;
         if doc.version != 1 && doc.version != 2 && doc.version != 3 {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "unsupported canvas version"));
@@ -1222,13 +1208,76 @@ impl Document {
         if doc.version == 2 { doc.into_panes(); }
         doc.lift_chat();
         let valid = doc.camera.is_finite()
-            && doc.panes.iter().all(|c| valid_rect(c.rect.array()) && c.saved_size().is_none_or(|s| valid_rect([0., 0., s[0], s[1]])))
+            && doc.panes.iter().all(|c| valid_rect(c.rect.array()) && c.size().is_none_or(|s| valid_rect([0., 0., s[0], s[1]])))
             && doc.spaces.iter().all(|s| valid_rect(s.rect))
-            && [doc.panel.width, doc.orchestrator.width].iter().all(|w| w.is_none_or(|w| w.is_finite() && w > 0.));
+            && [doc.panel.width, doc.panel.tree_width, doc.orchestrator.width].iter().all(|w| w.is_none_or(|w| w.is_finite() && w > 0.));
         doc.camera = doc.camera.clamped();
+        if valid {
+            doc.seat_split(split);
+            doc.seat_collapsed(&collapsed);
+        }
         Ok(valid.then_some(doc))
     }
-    /// The chat used to be a canvas pane or a Files panel tab; it has its own surface now. Takes
+    /// Gives the panes `split_browser_tabs` made their place: tabs beside a docked pane's tab, or
+    /// free spots beside it on the canvas, with its wires and group.
+    fn seat_split(&mut self, split: Vec<Split>) {
+        for Split { id, from, follows } in split {
+            let anchor = follows.as_ref().unwrap_or(&from);
+            if let Some(at) = self.panel.tabs.iter().position(|t| t.pane() == Some(anchor)) {
+                self.panel.tabs.insert(at + usize::from(follows.is_some()), PanelTab::Pane(id.clone()));
+            } else if let Some([x, y]) = self.beside(&from, &id) && let Some(pane) = self.panes.iter_mut().find(|p| p.id == id) {
+                (pane.rect.x, pane.rect.y) = (x, y);
+            }
+            self.copy_links(&from, &id);
+        }
+    }
+    /// A free spot for the pane `id` beside `from`, clear of everything on the canvas of its place.
+    pub fn beside(&self, from: &str, id: &str) -> Option<Point> {
+        let near = self.panes.iter().find(|p| p.id == from)?;
+        let [_, _, w, h] = self.panes.iter().find(|p| p.id == id)?.footprint();
+        let [x, y, width, _] = near.footprint();
+        Some(self.clear_spot([x + width + 24., y], [w, h], near.space.as_deref(), 24., |other| other == id))
+    }
+    /// A spot for `size` in the place `space`, `gap` clear of everything there, so nothing has to
+    /// give way: `at` itself when it is free, else the next free one to the right or below.
+    /// `skip` names panes that do not count.
+    pub fn clear_spot(&self, at: Point, size: Point, space: Option<&str>, gap: f32, skip: impl Fn(&str) -> bool) -> Point {
+        let occupied: Vec<Rect> = self.panes.iter()
+            .filter(|p| p.space.as_deref() == space && p.pinned.is_none() && !self.docked(&p.id) && !skip(&p.id))
+            .map(Pane::footprint)
+            // Home also holds the space cards.
+            .chain(self.spaces.iter().filter(|_| space.is_none()).map(|s| s.rect))
+            .map(|[x, y, w, h]| [x - gap, y - gap, w + 2. * gap, h + 2. * gap])
+            .collect();
+        let area = [at[0] - 24., at[1] - 24., 4. * (size[0] + 48.) + 48., 0.];
+        let spot = crate::canophy::free_spot(area, &occupied, size);
+        [spot[0], spot[1]]
+    }
+    /// Terminals saved collapsed open where they were when nothing lies there, else on a free spot.
+    fn seat_collapsed(&mut self, collapsed: &[String]) {
+        let mut waiting: std::collections::HashSet<&str> = collapsed.iter().map(String::as_str).collect();
+        for id in collapsed {
+            waiting.remove(id.as_str());
+            let Some(pane) = self.panes.iter().find(|p| &p.id == id) else { continue };
+            let Some(size) = pane.size() else { continue };
+            let [x, y] = self.clear_spot([pane.rect.x, pane.rect.y], size, pane.space.as_deref(), 24., |other| other == id || waiting.contains(other));
+            if let Some(pane) = self.panes.iter_mut().find(|p| &p.id == id) {
+                pane.rect = WorldRect::new(x, y, size[0], size[1]);
+                pane.pinned = None;
+            }
+        }
+    }
+    /// Gives `to` the wires and the group of `from`: the pages were one pane's, so whoever could
+    /// read them still can.
+    pub fn copy_links(&mut self, from: &str, to: &str) {
+        let wires: Vec<Wire> = self.wires.iter().filter(|w| w.a == from || w.b == from).map(|w| {
+            let end = |k: &String| if k == from { to.to_owned() } else { k.clone() };
+            Wire { a: end(&w.a), b: end(&w.b), born: w.born }
+        }).collect();
+        self.wires.extend(wires);
+        if let Some(group) = self.groups.get(from).cloned() { self.groups.insert(to.to_owned(), group); }
+    }
+    /// The chat used to be a canvas pane or a tab; it has its own surface now. Takes
     /// those off, and opens the surface if one was showing. Threads live elsewhere (thread.rs).
     fn lift_chat(&mut self) {
         let old: Vec<String> = self.panes.iter().filter(|p| matches!(&p.kind, Kind::Mod { kind, .. } if kind == OLD_CHAT))
@@ -1254,13 +1303,9 @@ impl Document {
     /// Version 2 to 3: cards and previews become panes. Ids keep the old card keys so saved
     /// wires stay valid.
     fn into_panes(&mut self) {
-        for Card { terminal, sub, parent, rect, z, size, space } in self.old_cards.drain(..) {
-            let (id, kind) = match (sub, parent) {
-                (Some(sub), Some(parent)) => (format!("sub:{parent}:{sub}"), Kind::Sub { parent, sub }),
-                (None, _) => (terminal, Kind::Terminal { size: size.unwrap_or(MIGRATED_TERMINAL_SIZE), view: if size.is_some() { TermView::Open } else { TermView::Collapsed }, agent: None }),
-                _ => continue,
-            };
-            self.panes.push(Pane { id, kind, rect: rect.into(), z, space, color: None, pinned: None });
+        for Card { terminal, rect, z, size, space } in self.old_cards.drain(..) {
+            let kind = Kind::Terminal { size: size.unwrap_or(MIGRATED_TERMINAL_SIZE), agent: None };
+            self.panes.push(Pane { id: terminal, kind, rect: rect.into(), z, space, color: None, pinned: None });
         }
         let max_z = self.panes.iter().map(|p| p.z).max().unwrap_or(0);
         self.file_ids = self.old_previews.len() as u64;
@@ -1288,7 +1333,13 @@ pub fn edge_visible(camera: Camera, path: &[Point], viewport: Point) -> bool {
     let rects: Vec<Rect> = path.iter().map(|p| [p[0] - 3., p[1] - 3., 6., 6.]).collect();
     union(&rects).is_some_and(|r| visible(camera, r, viewport))
 }
-pub fn unused_color(spaces: &[Space], seed: usize) -> Hue {
+/// The color of a space that joins `spaces`, however it was made: gray, or with `random`
+/// (`canvas.random_pane_colors`) one no other space has.
+pub fn new_space_color(spaces: &[Space], random: bool) -> Hue {
+    if random { unused_color(spaces, spaces.len()) } else { Hue::Gray }
+}
+
+fn unused_color(spaces: &[Space], seed: usize) -> Hue {
     let unused: Vec<_> = Hue::ALL
         .into_iter()
         .filter(|c| !spaces.iter().any(|s| s.color == *c))
@@ -1301,17 +1352,6 @@ pub fn unused_color(spaces: &[Space], seed: usize) -> Hue {
 }
 
 
-/// Each parent terminal with its sub-agent ids, both sorted, as `Document::sync_subs` takes them.
-pub fn sub_ids(subs: &std::collections::HashMap<String, Vec<crate::subs::Sub>>) -> Vec<(String, Vec<String>)> {
-    let mut out: Vec<_> = subs.iter().map(|(p, s)| {
-        let mut ids: Vec<_> = s.iter().map(|s| s.id.clone()).collect();
-        ids.sort();
-        (p.clone(), ids)
-    }).collect();
-    out.sort();
-    out
-}
-
 pub fn view_allows(view: &View, agent: bool) -> bool {
     match view {
         View::All => true,
@@ -1323,10 +1363,9 @@ pub fn view_allows(view: &View, agent: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::canophy::{check, intersects, solve};
+    use crate::canophy::intersects;
 
-    /// The gap the layout tests leave between panes.
-    const GAP: f32 = 24.;
+    fn blank_page() -> Tab { Tab { id: "t1".into(), url: String::new(), title: String::new() } }
 
     #[test]
     fn resume_agent_round_trips_and_old_terminal_props_load() {
@@ -1339,7 +1378,7 @@ mod tests {
         json["panes"][0]["props"]["agent"] = serde_json::json!({"program":"codex","session":"session-123"});
         let saved = Document::parse(&serde_json::to_vec(&json).unwrap()).unwrap().unwrap();
         assert_eq!(saved.panes[0].kind, Kind::Terminal {
-            size: [400., 250.], view: TermView::Open,
+            size: [400., 250.],
             agent: Some(SavedAgent { program: crate::programs::ProgramKey("codex".into()),
                 session: Some(crate::programs::SessionId("session-123".into())) }),
         });
@@ -1377,7 +1416,7 @@ mod tests {
 
     #[test]
     fn browser_panes_have_the_taller_header() {
-        let browser = Kind::Browser { tabs: vec![], active: 0, home: String::new(), viewport: None, source: None };
+        let browser = Kind::Browser { page: blank_page(), home: String::new(), viewport: None, source: None };
         assert_eq!(header_height(&browser), BROWSER_HEADER);
         assert_eq!(header_height(&Kind::File { path: "/a.md".into(), role: FileRole::Doc }), HEADER);
     }
@@ -1387,20 +1426,70 @@ mod tests {
         let legacy = serde_json::json!({"id":"p2","kind":"browser","props":{"url":"http://a","home":"http://a"},"rect":[0.,0.,960.,640.],"z":1});
         let pane: Pane = serde_json::from_value(legacy).unwrap();
         assert_eq!((pane.url(), pane.kind_name(), pane.boxed(), pane.verbs()), (Some("http://a"), "browser", true, &["read", "shot", "open", "close"][..]));
-        assert!(matches!(&pane.kind, Kind::Browser { tabs, active: 0, viewport: None, source: None, .. } if tabs.len() == 1));
-        assert_eq!(pane.active_tab().unwrap().id, "t1");
+        assert!(matches!(&pane.kind, Kind::Browser { viewport: None, source: None, .. }));
+        assert_eq!(pane.page().unwrap().id, "t1");
 
         let mut saved = serde_json::to_value(pane).unwrap();
-        saved["props"]["tabs"].as_array_mut().unwrap().push(serde_json::json!({"id":"t2","url":"http://b","title":"Second"}));
-        saved["props"]["active"] = 99.into();
         saved["props"]["viewport"] = serde_json::json!([1280., 800.]);
         let pane: Pane = serde_json::from_value(saved.clone()).unwrap();
-        assert!(matches!(&pane.kind, Kind::Browser { active: 1, viewport: Some([1280., 800.]), .. }));
-        assert_eq!((pane.url(), pane.active_tab().unwrap().title.as_str()), (Some("http://b"), "Second"));
-        saved["props"]["active"] = 1.into();
-        saved["props"]["url"] = "http://b".into();
+        assert!(matches!(&pane.kind, Kind::Browser { viewport: Some([1280., 800.]), .. }));
+        // Saved as older versions read it: one tab, in front.
         assert_eq!(serde_json::to_value(&pane).unwrap(), saved);
-        assert_eq!(serde_json::from_value::<Pane>(saved).unwrap().kind, pane.kind);
+        assert_eq!((&saved["props"]["active"], saved["props"]["tabs"].as_array().unwrap().len()), (&0.into(), 1));
+    }
+
+    /// A document as released versions saved it: browser panes with several tabs, the one in
+    /// front not first, on the canvas (pinned, colored, wired, grouped, one tab empty) and docked,
+    /// and a visual with a page.
+    #[test]
+    fn a_saved_browser_with_tabs_opens_as_one_pane_per_tab() {
+        let tab = |id: &str, url: &str, title: &str| serde_json::json!({"id":id,"url":url,"title":title});
+        let browser = |id: &str, rect: [f32; 4], active: usize, tabs: Vec<serde_json::Value>| serde_json::json!({
+            "id":id,"kind":"browser","rect":rect,"z":3,"space":"s","color":"#ff0000",
+            "props":{"url":tabs[active]["url"],"tabs":tabs,"active":active,"home":"http://home","viewport":[390.,844.]}});
+        let mut pinned = browser("p2", [1000., 0., 960., 680.], 1,
+            vec![tab("t1", "http://one", "One"), tab("t4", "http://two", "Two"), tab("t5", "", ""), tab("t7", "http://four", "")]);
+        pinned["pinned"] = serde_json::json!([10., 10., 300., 200.]);
+        let saved = serde_json::json!({"version":3,"camera":{"x":0.,"y":0.,"zoom":1.},"view":"all","spaces":[],"file_ids":6,
+            "panes":[
+                {"id":"t1","kind":"terminal","props":{"size":[800.,500.],"view":"open"},"rect":[0.,0.,800.,500.],"z":0,"space":"s"},
+                pinned,
+                browser("p3", [0., 900., 960., 680.], 2, vec![tab("t1", "http://a", "A"), tab("t2", "http://b", "B"), tab("t3", "http://c", "C"), tab("t4", "http://d", "D")]),
+                {"id":"p6","kind":"visual","props":{"path":"/w/.canopy/visuals/v/index.html","page":{"id":"t1","url":"file:///w/.canopy/visuals/v/index.html"}},"rect":[0.,-900.,480.,360.],"z":1,"space":"s"}],
+            "panel":{"tabs":["/w/a.md","pane:p3"],"width":null},
+            "wires":[{"a":"t1","b":"p2"},{"a":"p3","b":"t1"}],"groups":{"p2":"web"}});
+        let doc = Document::parse(&serde_json::to_vec(&saved).unwrap()).unwrap().unwrap();
+        let pane = |url: &str| doc.panes.iter().find(|p| p.url() == Some(url)).unwrap_or_else(|| panic!("{url} is lost"));
+        // Every page, one pane each, the visual's untouched.
+        assert_eq!(doc.panes.len(), 1 + 4 + 4 + 1);
+        assert_eq!(doc.panes.iter().filter(|p| p.is_browser()).count(), 8);
+        assert_eq!(doc.panes.iter().filter(|p| p.url() == Some("")).count(), 1);
+        // The tab in front keeps the pane, its place and its pin.
+        let two = pane("http://two");
+        assert_eq!((two.id.as_str(), two.rect.array(), two.pinned.is_some()), ("p2", [1000., 0., 960., 680.], true));
+        assert_eq!((two.page().unwrap().id.as_str(), two.page().unwrap().title.as_str()), ("t4", "Two"));
+        // The others are beside it, not pinned, with its color, space, size, wire and group.
+        let others = [pane("http://one"), pane(""), pane("http://four")];
+        for p in others {
+            assert!(p.pinned.is_none() && p.color == two.color && p.space == two.space && p.id != "p6", "{p:?}");
+            assert!(matches!(&p.kind, Kind::Browser { home, viewport: Some([390., 844.]), .. } if home == "http://home"));
+            assert!(doc.wires.iter().any(|w| w.joins("t1", &p.id)) && doc.groups[&p.id] == "web");
+            assert!(p.rect.x >= two.rect.x + two.rect.w, "{p:?}");
+        }
+        assert!(doc.panes.iter().filter(|p| !doc.docked(&p.id) && p.pinned.is_none())
+            .all(|a| doc.panes.iter().filter(|b| b.id > a.id && !doc.docked(&b.id) && b.pinned.is_none()).all(|b| !intersects(a.rect.array(), b.rect.array()))));
+        // A docked pane's tabs are docked tabs, in their old order, with the front one in place.
+        let tabs: Vec<_> = doc.panel.tabs.iter().map(|t| match t { PanelTab::Pane(id) => doc.panes.iter().find(|p| &p.id == id).unwrap().url().unwrap().to_owned(), PanelTab::File { path, .. } => path.clone() }).collect();
+        assert_eq!(tabs, ["/w/a.md", "http://a", "http://b", "http://c", "http://d"]);
+        assert_eq!(pane("http://c").id, "p3");
+        for url in ["http://a", "http://b", "http://d"] { assert!(doc.wires.iter().any(|w| w.joins("t1", &pane(url).id))); }
+        // New ids never reuse an old one, and a saved file opens again unchanged.
+        assert!(doc.file_ids >= 12);
+        let mut in_space = doc.clone();
+        in_space.room = Some("s".into());
+        assert_eq!(in_space.seen(), [6, 4]);
+        let again = serde_json::to_vec(&doc).unwrap();
+        assert_eq!(Document::parse(&again).unwrap().unwrap().panes, doc.panes);
     }
 
     /// A canvas saved while the chat was a pane: the tab and the panes go, the surface opens only
@@ -1454,7 +1543,7 @@ mod tests {
     fn stack_raises_one_pane_to_the_front() {
         let mut doc = Document::default();
         for (i, id) in ["a", "b", "c"].into_iter().enumerate() {
-            doc.panes.push(Pane { id: id.into(), kind: Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent: None }, rect: [0.; 4].into(), z: i as u64, space: None, color: None, pinned: None });
+            doc.panes.push(Pane { id: id.into(), kind: Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, agent: None }, rect: [0.; 4].into(), z: i as u64, space: None, color: None, pinned: None });
         }
         assert!(doc.stack(&["a".into()], true));
         assert_eq!(doc.panes.iter().find(|p| p.id == "a").unwrap().z, 2);
@@ -1483,11 +1572,8 @@ mod tests {
         let mut pane = Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into(), role: FileRole::Doc }, rect: [0.; 4].into(), z: 0, space: None, color: None, pinned: None };
         assert_eq!(pane.kind_name(), "file");
         assert_eq!(pane.verbs(), ["read", "shot", "close"]);
-        pane.kind = Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent: None };
+        pane.kind = Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, agent: None };
         assert_eq!(pane.kind_name(), "terminal");
-        assert!(pane.verbs().is_empty());
-        pane.kind = Kind::Sub { parent: "t1".into(), sub: "a".into() };
-        assert_eq!(pane.kind_name(), "sub");
         assert!(pane.verbs().is_empty());
         pane.kind = Kind::Sim { udid: "U1".into() };
         assert_eq!((pane.kind_name(), pane.verbs(), pane.sim(), pane.boxed()), ("sim", &["read", "shot", "open", "tap", "swipe", "type", "press", "close"][..], Some("U1"), true));
@@ -1522,15 +1608,14 @@ mod tests {
     fn version_2_canvas_loads_as_panes() {
         let doc = version_2_fixture("pane-migration");
         assert_eq!(doc.version, 3);
-        assert_eq!(doc.panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["t1", "sub:t1:a", "p1", "p2"]);
-        assert_eq!(doc.panes[0].kind, Kind::Terminal { size: [800., 500.], view: TermView::Open, agent: None });
-        assert_eq!(doc.panes[1].kind, Kind::Sub { parent: "t1".into(), sub: "a".into() });
-        assert_eq!(doc.panes[2].kind, Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc });
-        assert_eq!(doc.panes[3].kind, Kind::File { path: "/tmp/b.md".into(), role: FileRole::Doc });
-        assert_eq!((doc.panes[2].z, doc.panes[3].z), (5, 6));
-        assert_eq!(doc.panes.iter().map(|p| p.space.as_deref()).collect::<Vec<_>>(), [Some("s"), None, Some("s"), None]);
+        assert_eq!(doc.panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["t1", "p1", "p2"], "the sub-agent cell is gone");
+        assert_eq!(doc.panes[0].kind, Kind::Terminal { size: [800., 500.], agent: None });
+        assert_eq!(doc.panes[1].kind, Kind::File { path: "/tmp/a.md".into(), role: FileRole::Doc });
+        assert_eq!(doc.panes[2].kind, Kind::File { path: "/tmp/b.md".into(), role: FileRole::Doc });
+        assert_eq!((doc.panes[1].z, doc.panes[2].z), (2, 3));
+        assert_eq!(doc.panes.iter().map(|p| p.space.as_deref()).collect::<Vec<_>>(), [Some("s"), Some("s"), None]);
         assert_eq!(doc.spaces[0].rect, [0., 0., 260., 120.]);
-        assert_eq!(doc.wires, [Wire { a: "t1".into(), b: "sub:t1:a".into(), born: false }]);
+        assert!(doc.wires.is_empty(), "its wire goes with it");
         assert!(doc.old_cards.is_empty());
         assert!(doc.old_previews.is_empty());
         assert_eq!(doc.file_ids, 2);
@@ -1543,7 +1628,7 @@ mod tests {
         doc.save(&path).unwrap();
         let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(raw["version"], 3);
-        assert_eq!(raw["panes"].as_array().unwrap().len(), 4);
+        assert_eq!(raw["panes"].as_array().unwrap().len(), 3);
         assert!(raw.get("cards").is_none());
         assert!(raw.get("previews").is_none());
         assert_eq!(Document::load(&path).unwrap().0.panes, doc.panes);
@@ -1556,10 +1641,10 @@ mod tests {
         let before = doc.panes.clone();
         let rest = Rest::capture(&doc);
         doc.panes[0].rect.x += 100.;
-        doc.panes[2].rect.y += 100.;
+        doc.panes[1].rect.y += 100.;
         rest.restore(&mut doc);
         assert_eq!(doc.panes[0].rect, before[0].rect);
-        assert_eq!(doc.panes[2].rect, before[2].rect);
+        assert_eq!(doc.panes[1].rect, before[1].rect);
     }
 
     #[test]
@@ -1635,61 +1720,33 @@ mod tests {
     }
 
     #[test]
-    fn expanding_pins_the_cell_and_collapsing_puts_neighbours_back() {
-        let pill = |x, y| [x, y, 220., 36.];
-        let mut doc = Document::default();
-        for (name, r) in [("a", pill(0., 0.)), ("b", pill(244., 0.)), ("c", pill(0., 60.))] {
-            doc.place(name, [r[0], r[1]], [r[2], r[3]]);
+    fn a_canvas_with_pills_opens_every_terminal_clear_of_the_rest() {
+        let collapsed = |id: &str, x: f32, space: &str| serde_json::json!({"id":id,"kind":"terminal","props":{"size":[600.,400.],"view":"collapsed"},"rect":[x,0.,220.,36.],"z":1,"space":space});
+        let saved = serde_json::json!({
+            "version":3,"camera":{"x":0,"y":0,"zoom":1},"view":"all","spaces":[],
+            "panes":[
+                collapsed("t1", 0., "s"), collapsed("t2", 244., "s"),
+                {"id":"t3","kind":"terminal","props":{"size":[600.,400.],"view":"open"},"rect":[300.,0.,600.,400.],"z":2,"space":"s"},
+                {"id":"t4","kind":"terminal","props":{"size":null},"rect":[0.,0.,220.,36.],"z":3},
+                {"id":"sub:t1:a","kind":"sub","props":{"parent":"t1","sub":"a"},"rect":[0.,100.,220.,36.],"z":4,"space":"s"}
+            ],
+            "wires":[{"a":"t1","b":"sub:t1:a"},{"a":"t1","b":"t2"}],
+            "panel":{"width":null,"tabs":["/h/x/subagents/agent-a.jsonl","/w/notes.md"]}
+        });
+        let doc = Document::parse(&serde_json::to_vec(&saved).unwrap()).unwrap().unwrap();
+        assert_eq!(doc.panes.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["t1", "t2", "t3", "t4"]);
+        assert_eq!(doc.panes.iter().filter_map(Pane::size).collect::<Vec<_>>(), [[600., 400.], [600., 400.], [600., 400.], MIGRATED_TERMINAL_SIZE]);
+        let room: Vec<_> = doc.panes.iter().filter(|p| p.space.is_some()).map(Pane::footprint).collect();
+        for (i, a) in room.iter().enumerate() {
+            for b in &room[i + 1..] { assert!(!intersects(*a, *b), "{a:?} {b:?}"); }
         }
-        let rects = |doc: &Document| doc.panes.iter().map(|c| c.rect.array()).collect::<Vec<_>>();
-        let base = Rest::capture(&doc);
-        // What solving with "a" expanded to 600 x 400 does to its neighbours.
-        let expanded = [0., 0., 600., 400.];
-        let mut rest = rects(&doc);
-        rest[0] = expanded;
-        let solved = solve(&rest, 0, expanded, GAP, |_| false);
-        assert_eq!(solved[0], expanded);
-        for (card, r) in doc.panes.iter_mut().zip(&solved) { card.rect = (*r).into(); }
-        *doc.panes[0].size_mut().unwrap() = [600., 400.];
-        for i in 1..3 { assert!(check::apart(&[solved[0], solved[i]], GAP).is_ok()); }
-        let moved = base.changed(&Rest::capture(&doc));
-        // A neighbour dragged since is left where the person put it.
-        doc.panes[2].rect.x += 500.;
-        let dragged = doc.panes[2].rect;
-        doc.panes[0].set_term_view(TermView::Collapsed);
-        base.put_back(&moved, &mut doc);
-        assert_eq!(doc.panes[1].rect.array(), pill(244., 0.));
-        assert_eq!(doc.panes[2].rect, dragged);
-        assert_eq!(doc.panes[0].rect.array()[..2], [0., 0.]);
+        assert_eq!(doc.panes[2].rect.array(), [300., 0., 600., 400.], "an open pane does not move");
+        assert_eq!(doc.panes[3].rect.array()[..2], [0., 0.], "a free spot keeps its place");
+        assert_eq!(doc.wires, [Wire { a: "t1".into(), b: "t2".into(), born: false }]);
+        assert_eq!(doc.panel.tabs.iter().filter_map(PanelTab::file).collect::<Vec<_>>(), ["/w/notes.md"]);
+        // Saving and loading again changes nothing.
+        assert_eq!(Document::parse(&serde_json::to_vec(&doc).unwrap()).unwrap().unwrap().panes, doc.panes);
     }
-
-    #[test]
-    fn terminal_view_migrates_and_round_trips_its_last_open_size() {
-        let old_open: Kind = serde_json::from_value(serde_json::json!({"kind":"terminal","props":{"size":[600.,400.]}})).unwrap();
-        assert_eq!(old_open, Kind::Terminal { size: [600., 400.], view: TermView::Open, agent: None });
-        let old_collapsed: Kind = serde_json::from_value(serde_json::json!({"kind":"terminal","props":{"size":null}})).unwrap();
-        assert_eq!(old_collapsed, Kind::Terminal { size: MIGRATED_TERMINAL_SIZE, view: TermView::Collapsed, agent: None });
-
-        let mut pane = Pane { id: "t1".into(), kind: old_open, rect: [0., 0., 600., 400.].into(), z: 0, space: None, color: None, pinned: None };
-        pane.set_term_view(TermView::Collapsed);
-        assert_eq!(pane.saved_size(), Some([600., 400.]));
-        assert_eq!(pane.size(), None);
-        pane.set_term_view(TermView::Open);
-        let saved = serde_json::to_string(&pane).unwrap();
-        assert_eq!(serde_json::from_str::<Pane>(&saved).unwrap().size(), Some([600., 400.]));
-    }
-
-    #[test]
-    fn undo_keeps_each_sub_agent_cell_apart() {
-        let sub = |id: &str, x| Pane { id: format!("sub:t1:{id}"), kind: Kind::Sub { parent: "t1".into(), sub: id.into() }, rect: [x, 0., 100., 36.].into(), z: 0, space: None, color: None, pinned: None };
-        let mut doc = Document { panes: vec![sub("a", 0.), sub("b", 200.)], ..Document::default() };
-        let rest = Rest::capture(&doc);
-        doc.panes[0].rect.x = 50.;
-        doc.panes[1].rect.x = 400.;
-        rest.restore(&mut doc);
-        assert_eq!((doc.panes[0].rect.x, doc.panes[1].rect.x), (0., 200.));
-    }
-
 
     #[test]
     fn space_at_picks_the_topmost_space_holding_the_point() {
@@ -2097,44 +2154,12 @@ mod motion_tests {
 #[cfg(test)]
 mod cell_tests {
     use super::*;
-    use std::collections::HashMap;
     #[test]
-    fn old_cards_load_and_sub_cards_keep_their_position_until_labels_clear() {
-        let mut doc: Document = serde_json::from_value(serde_json::json!({
-            "version":1,"camera":{"x":0,"y":0,"zoom":1},"view":"all","spaces":[],
-            "cards":[{"terminal":"t1","rect":[0,0,320,36],"z":1}],"panel":{"width":null}
-        })).unwrap();
-        doc.into_rooms();
-        doc.into_panes();
-        assert_eq!(doc.panes[0].id, "t1");
-        let mut subs = HashMap::from([("t1".into(), vec![crate::subs::Sub { id:"a".into(), name:"task".into(), program:serde_json::Value::Null, transcript:None, done:false }])]);
-        doc.spaces.push(Space { space: "s".into(), rect: [-24., -24., 368., 84.], color: Hue::Gray, frame: true });
-        assert!(doc.sync_subs(&sub_ids(&subs)));
-        assert_eq!(doc.panes.len(), 2);
-        assert_eq!(doc.panes[1].space, doc.panes[0].space, "a sub cell lives in its parent's space");
-        let key = doc.panes[1].id.clone();
-        doc.place(&key, [600., 200.], [320., 36.]);
-        subs.get_mut("t1").unwrap()[0].done = true;
-        assert!(!doc.sync_subs(&sub_ids(&subs)));
-        assert_eq!(&doc.panes[1].rect.array()[..2], &[600., 200.]);
-        let saved = serde_json::to_value(&doc).unwrap();
-        assert_eq!(saved["panes"][1]["props"]["sub"], "a");
-        assert_eq!(saved["panes"][1]["props"]["parent"], "t1");
-        assert!(saved["panes"][1].get("terminal").is_none());
-        let mut loaded: Document = serde_json::from_value(saved).unwrap();
-        assert_eq!(loaded.panes[1].id.clone(), key);
-        subs.clear();
-        assert!(loaded.sync_subs(&sub_ids(&subs)));
-        assert_eq!(loaded.panes.len(), 1);
-    }
-    #[test]
-    fn closing_distinguishes_processes_from_observations() {
-        assert_eq!(close_choice(Some(false), true, false), CloseChoice::RefuseSub);
-        assert_eq!(close_choice(Some(true), true, true), CloseChoice::ClearSub);
-        assert_eq!(close_choice(None, true, false), CloseChoice::ConfirmAgent);
-        assert_eq!(close_choice(None, true, true), CloseChoice::ConfirmAgent);
-        assert_eq!(close_choice(None, false, true), CloseChoice::ConfirmTerminal);
-        assert_eq!(close_choice(None, false, false), CloseChoice::CloseTerminal);
+    fn closing_an_agent_always_asks() {
+        assert_eq!(close_choice(true, false), CloseChoice::ConfirmAgent);
+        assert_eq!(close_choice(true, true), CloseChoice::ConfirmAgent);
+        assert_eq!(close_choice(false, true), CloseChoice::ConfirmTerminal);
+        assert_eq!(close_choice(false, false), CloseChoice::CloseTerminal);
         let person: crate::settings::Person = serde_json::from_str("{}").unwrap();
         assert!(person.confirm_close_terminal);
         let person: crate::settings::Person = serde_json::from_str(r#"{"confirm_close_terminal":false}"#).unwrap();

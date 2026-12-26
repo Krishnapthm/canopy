@@ -10,12 +10,56 @@ fn direction(value: &str) -> Option<canophy::Point> {
 }
 
 impl AppWindow {
+    /// Laws 10 and 11: every pane is entered the same way, and `canophy::Enter` says what that
+    /// gives. Terminals go through `canvas.enter`.
+    pub(super) fn enter_pane(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id).cloned() else { return };
+        self.canvas_state.selected = vec![id.to_owned()];
+        self.canvas_state.wire.selected = None;
+        if pane.terminal().is_some() { return self.canvas_keyboard("canvas.enter", &json!({}), person, window, cx); }
+        self.focus.focus(window, cx);
+        match canophy::traits(&pane.kind).enter {
+            canophy::Enter::Program | canophy::Enter::Content => {
+                self.canvas_state.mode = false;
+                self.enter_zoom(id, person, window, cx);
+                match &pane.kind {
+                    // An empty tab waits for an address; a page wakes.
+                    canvas::Kind::Browser { .. } => {
+                        let woke = match self.browser_url(id) {
+                            Ok(url) if url.is_empty() => self.focus_browser_url(id, cx),
+                            Ok(_) => self.wake_browser_result(id, window, cx),
+                            Err(error) => Err(error),
+                        };
+                        if let Err(error) = woke { self.toast(Toast { title: "Page not opened".into(), body: Some(error), level: Level::Error, action: None }, window, cx); }
+                    }
+                    canvas::Kind::Visual { .. } => self.go_live(id, window, cx),
+                    canvas::Kind::Sim { .. } => self.focus_sim(id, window, cx),
+                    canvas::Kind::Terminal { .. } | canvas::Kind::File { .. }
+                    | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } => {}
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether Escape would leave the pane entered now.
+    pub(in crate::window) fn escape_leaves_pane(&self) -> bool {
+        self.has_canvas() && self.canvas_state.entered().is_some_and(|id| {
+            !self.canvas_state.doc.docked(id) && self.canvas_state.doc.panes.iter().any(|p| p.id == id && canophy::escape_leaves(&canophy::traits(&p.kind)))
+        })
+    }
+
+    /// Whether marks are being made on a pane, which takes presses then without being entered.
+    pub(super) fn annotating(&self, id: &str) -> bool {
+        self.canvas_state.annotation_starts.contains_key(id) || self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating())
+    }
+
     /// Intercept mode keys before GPUI actions or terminal input can consume them. Unbound keys
     /// are swallowed unless they carry ctrl, alt or cmd: those go on to the normal keymap (quit,
     /// the reset key), and the canvas holds the focus, so no terminal sees them.
     pub(in crate::window) fn canvas_key(&mut self, key: &gpui::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.canvas_state.mode || !self.has_canvas() || self.overlays.iter().any(|o| o.kind.modal_keys()) { return false; }
-        // Something else on the canvas has the keyboard (a rename, the thread input, the files panel).
+        // Something else on the canvas has the keyboard (a rename, the thread input, the file column).
         if !self.focus.is_focused(window) { return false; }
         if key.key == "escape" && self.wire_cancel(window, cx) { return true; }
         if key.key == "escape" && self.canvas_state.browser_tab.is_some() { self.collapse_browser(window, cx); return true; }
@@ -58,8 +102,8 @@ impl AppWindow {
         let state = &self.canvas_state;
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         let camera = state.doc.camera;
-        doc.panes.iter().filter(|c| doc.shown(c) && (c.boxed() || canvas::view_allows(&state.doc.view, matches!(c.kind, canvas::Kind::Sub { .. }) || self.live.get(&c.id).is_some_and(canvas_agent))))
-            .map(|c| (c.id.clone(), canophy::layout::screen(camera, c, self.drawn_rect(c))))
+        doc.panes.iter().filter(|c| doc.shown(c) && (c.boxed() || canvas::view_allows(&state.doc.view, self.live.get(&c.id).is_some_and(canvas_agent))))
+            .map(|c| (c.id.clone(), canophy::layout::screen(camera, c, c.rect.array())))
             .chain(doc.spaces.iter().filter(|_| doc.room.is_none()).map(|s| (s.space.clone(), camera.rect_to_screen(s.rect)))).collect()
     }
 
@@ -84,6 +128,8 @@ impl AppWindow {
         match name {
             "canvas.mode" => {
                 // Leaves the entered cell (it stays selected), or gives the canvas the keyboard.
+                // A live page left behind would keep taking the pointer, so it rests.
+                if let Some(id) = self.canvas_state.entered().map(str::to_owned) { self.rest_live_browser(&id, cx); }
                 if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.space_down = false;
@@ -96,12 +142,17 @@ impl AppWindow {
                 self.focus.focus(window, cx);
             }
             "canvas.leave" => {
+                // With Ctrl held, Escape can be a bound key: it still only closes the switcher.
+                if self.end_switch(None, window, cx) { return; }
                 if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 // Esc ends sync input first. Then, like Figma: cancel a connection, else clear the selection, else go Home.
                 if !self.canvas_state.synced.borrow().is_empty() {
                     self.canvas_state.synced.borrow_mut().clear();
                 } else if self.canvas_state.connecting.take().is_none() {
-                    if !self.canvas_state.selected.is_empty() || self.canvas_state.wire.selected.is_some() {
+                    if self.fitted().is_some() {
+                        self.leave_fit(window, cx);
+                        self.canvas_state.selected.clear();
+                    } else if !self.canvas_state.selected.is_empty() || self.canvas_state.wire.selected.is_some() {
                         self.canvas_state.selected.clear();
                         self.canvas_state.wire.selected = None;
                     } else if self.canvas_state.doc.room.is_some() {
@@ -118,7 +169,7 @@ impl AppWindow {
             }
             "canvas.enter" => {
                 if let Some(from) = self.canvas_state.connecting.clone() {
-                    let Some(to) = selected else { return self.fail("select the other cell first"); };
+                    let Some(to) = selected else { return self.fail("select the other pane first"); };
                     let result = self.run_as("wire.connect", json!({"a":from,"b":to}), true, window, cx);
                     if let Some(error) = result["error"].as_str() { return self.fail(error); }
                     self.canvas_state.connecting = None;
@@ -129,25 +180,34 @@ impl AppWindow {
                         self.go_room(Some(key), window, cx);
                         return;
                     }
-                    if let Some((parent, id)) = crate::wire::sub_parts(&key) {
-                        let path = self.canvas_state.subs.get(parent).into_iter().flatten().find(|s| s.id == id).and_then(|s| s.transcript.clone());
-                        let Some(path) = path else { return self.fail("sub-agent transcript is not available yet"); };
-                        self.open_preview(json!({"path":path}), true, window, cx);
-                    } else if self.canvas_state.doc.panes.iter().any(|c| c.id == key && c.terminal().is_some()) {
+                    let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == key);
+                    let terminal = pane.is_some_and(|p| p.terminal().is_some());
+                    let file = pane.and_then(|p| p.file()).map(str::to_owned);
+                    if terminal {
                         if !self.live.contains_key(&key) { return self.fail("no running terminal"); }
                         if self.canvas_state.popped.contains_key(&key) {
                             self.pop_canvas(key.clone(), true, window, cx);
-                        } else { self.set_expanded(&key, true, window, cx); }
+                        }
                         if let Some(pane) = self.model.pane_of(&key) { self.model.focus_pane(&pane); }
                         if let Some(t) = self.focused_cell() { t.focus.focus(window, cx); }
-                    } else if let Some(path) = self.canvas_state.doc.panes.iter().find(|p| p.id == key).and_then(|p| p.file()).map(str::to_owned) {
-                        self.open_preview(json!({"path":path}), true, window, cx);
-                    }
-                    self.canvas_state.mode = false;
-                    if self.canvas_state.doc.panes.iter().any(|pane| pane.id == key && canophy::traits(&pane.kind).scrolls) {
+                        self.canvas_state.mode = false;
                         self.enter_zoom(&key, person, window, cx);
+                    } else if let Some(path) = file {
+                        // The keyboard opens a file as a tab; a double-click works in it on the canvas.
+                        self.open_preview(json!({"path":path}), true, window, cx);
+                        self.canvas_state.mode = false;
+                        self.enter_zoom(&key, person, window, cx);
+                    } else {
+                        self.enter_pane(&key, person, window, cx);
                     }
                 } else { self.canvas_state.mode = false; }
+            }
+            "canvas.switch" => {
+                // Only a person holds a key down; the switcher has no use without one.
+                if !person { return self.fail("only the person can switch panes; use pane.focus"); }
+                let by = match args["direction"].as_str() { Some("next") => 1, Some("prev") => -1, _ => return self.fail("direction is next or prev") };
+                self.switch_pane(by, window, cx);
+                return;
             }
             "canvas.go" => {
                 let Some(d) = args["direction"].as_str().and_then(direction) else { return self.fail("use left, right, up or down"); };
@@ -158,7 +218,7 @@ impl AppWindow {
                 if let Some((key, _)) = next.and_then(|i| cells.get(i)) { self.keyboard_select(key.clone(), window, cx); }
             }
             "canvas.space" => {
-                // In top strip tab order: next / prev step, a number goes into that space,
+                // In the spaces strip's order: next / prev step, a number goes into that space,
                 // recent / oldest walk the spaces by when they were last entered.
                 let ids = super::strip_spaces(&self.model);
                 let n = ids.len();
@@ -186,16 +246,15 @@ impl AppWindow {
                 self.go_room(None, window, cx);
                 return;
             }
-            "canvas.collapse" => if let Some(key) = selected { self.set_expanded(&key, false, window, cx); },
             "canvas.connect" => {
-                let Some(key) = selected.filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k)) else { return self.fail("select a cell first"); };
+                let Some(key) = selected.filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k)) else { return self.fail("select a pane first"); };
                 if !self.canvas_state.mode { self.leave_zoom(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.connecting = Some(key);
             }
             "canvas.nudge" => {
                 let Some(d) = args["direction"].as_str().and_then(direction) else { return self.fail("use left, right, up or down"); };
-                let Some(key) = selected else { return self.fail("select a cell first"); };
+                let Some(key) = selected else { return self.fail("select a pane first"); };
                 self.end_canvas_drag(cx);
                 self.begin_layout();
                 // Tile view locks the canvas, so `nudge` moves nothing there.
@@ -209,17 +268,9 @@ impl AppWindow {
                 let space = self.canvas_state.doc.room.clone();
                 let mut at = json!({});
                 if name == "canvas.new" {
-                    // Cascade: a fixed step down and right of the last new pane, within the view.
-                    let [w, h] = self.bounds.borrow().get("canopy-canvas").map_or([1200., 800.], |b| [f32::from(b.size.width), f32::from(b.size.height)]);
-                    let camera = self.canvas_state.doc.camera;
-                    let (a, b) = (camera.to_world([0., 0.]), camera.to_world([w, h]));
-                    let doc = &self.canvas_state.doc;
-                    let taken: Vec<_> = doc.panes.iter().filter(|c| !c.boxed() && doc.shown(c)).map(|c| [c.rect.x, c.rect.y]).collect();
-                    let last = self.canvas_state.cascade.as_ref().filter(|(room, _)| *room == space).map(|(_, p)| *p);
-                    let point = canophy::cascade(last, [a[0], a[1], b[0] - a[0], b[1] - a[1]], self.default_pane_size(window), &taken, CASCADE_STEP);
-                    self.canvas_state.cascade = Some((space.clone(), point));
-                    at["point"] = json!(point);
-                    at["cascade"] = json!(true);
+                    // Near the view's top left; `create_canvas` moves it on to a free spot.
+                    let [x, y] = self.canvas_state.doc.camera.to_world([0., 0.]);
+                    at["point"] = json!([x + NEW_PANE_INSET, y + NEW_PANE_INSET]);
                 }
                 if let Some(id) = space { at["space"] = json!(id); }
                 if name == "canvas.agents" {
@@ -245,7 +296,7 @@ impl AppWindow {
 }
 
 /// How far each ⌘T pane steps down and right from the last (world px).
-const CASCADE_STEP: f32 = 32.;
+const NEW_PANE_INSET: f32 = 32.;
 
 impl State {
     /// Moves one pane a gap in `direction`: world px on the canvas, the same screen px when pinned.

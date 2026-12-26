@@ -99,14 +99,14 @@ pub fn scenes() -> Vec<Scene> {
             update(w, cx, |i, _, cx| i.add_attachments(files(), cx));
             view
         }, None),
-        // The picker in a row under the box, and its menu in both places.
-        scene("prompt-model-below", std, plain, Some(|w: &mut Window, cx: &mut App| update(w, cx, |i, _, cx| i.set_placement(Placement::Below, cx)))),
-        scene("prompt-model-menu-inside", std, plain, Some(|w: &mut Window, cx: &mut App| open_model(w, cx))),
-        scene("prompt-model-menu-below", std, |w, cx| {
+        // The picker under the box, and its menu.
+        scene("prompt-model-menu", std, plain, Some(|w: &mut Window, cx: &mut App| open_model(w, cx))),
+        // What the host says it can see, beside "+".
+        scene("prompt-sees", std, |w, cx| {
             let view = plain(w, cx);
-            update(w, cx, |i, _, cx| i.set_placement(Placement::Below, cx));
+            update(w, cx, |i, _, cx| i.set_sees("4 on canvas, 2 in tabs", "It can read every pane.", cx));
             view
-        }, Some(|w: &mut Window, cx: &mut App| open_model(w, cx))),
+        }, None),
         // Not in the reference: the hovered chip shows its remove button.
         scene("prompt-chip-hover", std, |w, cx| {
             let view = plain(w, cx);
@@ -119,9 +119,9 @@ pub fn scenes() -> Vec<Scene> {
         scene("prompt-submitted", std, |w, cx| status(w, cx, PromptStatus::Submitted), None),
         scene("prompt-error", std, |w, cx| status(w, cx, PromptStatus::Error), None),
         scene("prompt-disabled", std, |w, cx| input(w, cx, |i, _, cx| i.set_disabled(true, cx)), None),
-        scene("prompt-menu-open", std, plain, Some(|w: &mut Window, cx: &mut App| click(point(px(45.), px(121.)), w, cx))),
+        scene("prompt-menu-open", std, plain, Some(|w: &mut Window, cx: &mut App| click(point(px(40.), px(86.)), w, cx))),
         // Not in the reference: no room below, so the menu opens above its trigger.
-        scene("prompt-menu-above", (560., 160.), plain, Some(|w: &mut Window, cx: &mut App| click(point(px(45.), px(121.)), w, cx))),
+        scene("prompt-menu-above", (560., 160.), plain, Some(|w: &mut Window, cx: &mut App| click(point(px(40.), px(86.)), w, cx))),
         scene("prompt-narrow", (300., 260.), plain, None),
         // Not in the reference: long names at the narrowest pane.
         scene("prompt-crowded", (280., 320.), plain, Some(|w: &mut Window, cx: &mut App| update(w, cx, |i, _, cx| {

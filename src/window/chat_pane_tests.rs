@@ -428,17 +428,17 @@ fn header_picks_during_a_turn_headless(cx: &mut TestAppContext) {
         let toast = |this: &AppWindow| this.copies[&this.overlays.last().unwrap().slot].inst.props.to_string();
         let shown = |this: &mut AppWindow| this.chat.history().to_string();
         say(this, "first question", window, cx);
-        this.chat_command("chat.new_thread", &json!({}), window, cx);
+        this.chat_command("chat.project", &json!({"slug": "general"}), window, cx);
         assert!(this.chat.running() && shown(this).contains("first question"), "the turn goes on in view");
-        assert!(toast(this).contains("Switching to a new thread after this turn") && toast(this).contains("chat.apply_now"), "{}", toast(this));
+        assert!(toast(this).contains("Switching to General after this turn") && toast(this).contains("chat.apply_now"), "{}", toast(this));
         // A brain change waits beside it: both happen when the turn ends.
         this.chat_command("chat.brain", &json!({"name": "claude", "model": "opus"}), window, cx);
         done(this, window, cx);
-        assert!(!shown(this).contains("first question"), "the new thread");
+        assert!(!shown(this).contains("first question"), "the picked thread");
         assert_eq!(this.chat.resolve(&crate::brain::profile::Profiles::load().unwrap(), &this.person).unwrap().model, "opus");
         // Apply now stops the turn and moves at once.
         say(this, "second question", window, cx);
-        this.chat_command("chat.new_thread", &json!({}), window, cx);
+        this.chat_command("chat.project", &json!({"follow": true}), window, cx);
         this.chat_command("chat.apply_now", &json!({}), window, cx);
         assert!(!this.chat.running() && this.chat.waiting_pick().is_none() && !shown(this).contains("second question"));
         assert!(thread(&home.old).iter().any(|e| matches!(e, Entry::User { text } if text == "first question")));
@@ -633,7 +633,7 @@ fn names_colors_pins_and_spaces_headless(cx: &mut TestAppContext) {
             {"do": "pane", "pane": "$3", "change": "pin"}
         ]), window, cx);
         assert_eq!(this.model.space(&space).unwrap().name, "site");
-        assert_eq!(this.pill_name(&terminal), "build");
+        assert_eq!(this.terminal_name(&terminal), "build");
         let note = this.canvas_state.doc.panes.iter().find(|p| p.kind_name() == "mod:note").unwrap();
         assert_eq!((note.color, note.pinned.is_some()), (Some(crate::canvas::Hue::Orange), true));
         let note = note.id.clone();

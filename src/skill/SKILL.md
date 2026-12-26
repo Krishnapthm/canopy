@@ -14,7 +14,7 @@ programs share the work:
 - `hc` (herdr-core) runs the terminals and agents and keeps them alive when the
   window closes: start, read, wait on and message them. `hc --skill` explains it.
 
-Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `p3`.
+Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `p3`. A header's "pane 3" is a `number` in `canopy pane list`, not an id.
 
 ## Ground rules
 
@@ -34,7 +34,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 
 ## Arrange splits on the canvas
 
-When the user asks to arrange their panes in tile view, `canvas.tile` toggles the view.
+`canvas.tile` toggles tile view: a grid of the selected panes (two or more), else of all.
 The `pane.split`, `pane.close`, `pane.zoom`, `pane.go`, and `pane.swap` actions use canvas
 pane IDs when the canvas layout is shown. Resize a selected tiled pane with
 `canopy do pane.resize --direction right --px 40`. Use `canopy do pane.equalize` to
@@ -91,7 +91,7 @@ More: [references/browser.md](references/browser.md),
 
 ## Plans and comments
 
-Canopy opens a Claude Code or Codex proposal in the Files panel of the originating
+Canopy opens a Claude Code or Codex proposal in a tab of the originating
 terminal's space. Review comments go to the agent that wrote the plan. To open
 an existing Markdown plan in a rendered pane, run:
 

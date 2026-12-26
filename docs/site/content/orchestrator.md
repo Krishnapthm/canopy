@@ -9,7 +9,7 @@ Canopy's orchestrator is an AI chat beside your canvas, the space where your ter
 
 ## open
 
-Press `Cmd+Shift+O`, or click **Orchestrator** in the canvas's top strip. It runs on an agent you already have. To pick another, see [models](models).
+Press `Cmd+Shift+O`, or choose **Orchestrator** from the arrow at the end of the tab row. It runs on an agent you already have. To pick another, see [models](models).
 
 ## ask
 
@@ -45,28 +45,31 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 
 ## panel
 
-- Drag its edge to resize it.
-- **Expand orchestrator** fills the window.
-- Set `orchestrator.side = "left"` to move it across.
-- **+** adds [attachments](attachments) to a message.
+- Drag its edge to resize it. The **x** in its header hides it.
+- **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory**, **Edit instructions** and **Expand orchestrator**, which fills the window.
+- **+** in the input adds [attachments](attachments) to a message.
+- Beside it, the input says how many panes of the space you are in are on the canvas and in tabs. The orchestrator can read every pane in every space.
 - The microphone button [dictates](voice) a message: your speech becomes text in the input.
 - `Up` in the input brings back your earlier messages.
+- Under the input, pick the model and effort at the left. The right shows how full the context is, with tokens and cost on hover.
+- Point at a message to copy it.
 - Click the quiet line above a reply to read its reasoning and steps.
-- **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory** and **Edit instructions**.
 
 A message sent while it works joins the current turn.
 
 ## threads
 
-Each project folder has its own thread, and the chat follows the space you are in. Pick a project in the header to pin it, or **Follow the active space** to let go. **New thread** starts fresh. The project list also has every other saved thread, named by its first message, so you can go back to one.
+Each project folder has its own thread, and the chat follows the space you are in. Pick a project in the header to pin it, or **Follow the active space** to let go. The project list also has every other saved thread, named by its first message, so you can go back to one.
+
+A thread too long for its model, even after its older turns are summarized, says so in a toast. Send a shorter message, pick a model with a larger window, or press **Start over**: the thread is emptied, and what was said stays in the project list.
 
 You can switch spaces while it works. The turn goes on in the same chat, with its cards and Stop button, and files and helpers it starts still use its own project folder. When the turn ends, the chat moves to the space you are in then.
 
-A project or **New thread** picked in the header during a turn waits the same way, so no turn is cut short. A toast says so, and **Apply now** on it stops the turn and moves at once. Only your last pick counts, and picking the thread you are on drops it. When the chat follows spaces, the new thread is one of the space it is in by then.
+A project picked in the header during a turn waits the same way, so no turn is cut short. A toast says so, and **Apply now** on it stops the turn and moves at once. Only your last pick counts, and picking the thread you are on drops it.
 
 ## terminal agent
 
-Any agent in a terminal can take the role. Click **Make orchestrator** (the crown) on its helper bar. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role at a time.
+Any agent in a terminal can take the role. Right-click it and choose **Make orchestrator**. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role at a time.
 
 Its risky actions [ask you first](actions-and-approvals#approvals).
 
@@ -89,8 +92,7 @@ It has two tools: one to look at your canvas, one to act on it. No shell and no 
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
 | `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
-| `side` | `"right"` | The window edge the orchestrator stands at: right or left. |
-| `width` | `420.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
+| `width` | `356.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
 | `notify` | `"away"` | When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never. |
 | `after_action` | `"quiet"` | What happens after the orchestrator changes the canvas: quiet (the turn ends and the chat shows one line) or reply (the model says something too, which costs one more model call). It always replies when something failed. |
 | `warm` | `"chat"` | When the orchestrator's agent process runs: chat (from the time the chat opens until a few minutes after it closes), app (as long as Canopy runs) or message (started by your first message). No tokens are used before you write. |

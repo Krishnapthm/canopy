@@ -35,7 +35,7 @@ impl AppWindow {
         let agent = self.lease_agent();
         let error = self.leases.check(&pane, agent_who(&agent), Instant::now()).err()?;
         if let Some((caller, _)) = agent {
-            let who = self.pill_name(&caller);
+            let who = self.terminal_name(&caller);
             self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
                 action: Some(("pane.focus".into(), json!({"pane": pane}))) }, window, cx);
         }
@@ -91,7 +91,7 @@ impl AppWindow {
         self.chat_send(events, cx);
         self.device_helpers.reported(&helper);
         if !r.pass {
-            let who = self.pill_name(&helper);
+            let who = self.terminal_name(&helper);
             self.toast(Toast { title: format!("{who} reported a failing check"), body: Some(r.check), level: Level::Warning,
                 action: Some(("canvas.pane_new".into(), json!({"kind": "chat"}))) }, window, cx);
         }
@@ -125,7 +125,7 @@ impl AppWindow {
     fn lease_ended(&mut self, ended: Vec<(String, String)>, why: &str, window: &mut Window, cx: &mut Context<Self>) {
         for (pane, holder) in ended {
             if !self.canvas_state.doc.panes.iter().any(|p| p.id == pane) { continue; }
-            let who = self.pill_name(&holder);
+            let who = self.terminal_name(&holder);
             self.toast(Toast { title: format!("{who} no longer holds {pane}"), body: Some(format!("The lease {why}.")), level: Level::Info,
                 action: Some(("pane.focus".into(), json!({"pane": pane}))) }, window, cx);
         }
@@ -156,7 +156,7 @@ impl AppWindow {
             match leased {
                 Ok(()) => self.arm_lease_clock(window, cx),
                 Err(e) => {
-                    let who = self.pill_name(&helper);
+                    let who = self.terminal_name(&helper);
                     self.toast(Toast { title: format!("{who} has no device"), body: Some(e), level: Level::Warning,
                         action: Some(("agent.focus".into(), json!({"terminal": helper}))) }, window, cx);
                 }
@@ -165,7 +165,7 @@ impl AppWindow {
         for helper in self.device_helpers.terminals() {
             let word = running(&self.live, &helper).then(|| self.model.status(&helper)).flatten();
             if !self.device_helpers.observe(&helper, word) { continue; }
-            let who = self.pill_name(&helper);
+            let who = self.terminal_name(&helper);
             match self.chat.add_for_helper(&helper, Entry::Unverified { helper: who.clone() }) {
                 Ok(events) => self.chat_send(events, cx),
                 Err(e) => tracing::warn!("{e}"),

@@ -3,7 +3,7 @@
 ## Pane kinds
 
 Everything on the canvas is a pane. Kinds: terminal and agent panes (ids are core
-addresses like `t7`), sub-agent cells (`sub:<parent>:<id>`), and panes opened with
+addresses like `t7`), and panes opened with
 `canopy pane new`: `file` (text, DOCX, images, PDFs), `browser`, `sim`, and mod panes
 such as `mod:note` (ids `p<N>`, never reused).
 
@@ -17,7 +17,7 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 
 - `read` on a PDF gives its page text. On an image it gives the path and pixel
   size, and on a DOCX it gives the body text.
-- The canvas and Files panel refresh open previews when the file changes, including
+- The canvas and open tabs refresh open previews when the file changes, including
   after an atomic save.
 - A note's text is what `read` returns; mods save it with `canvas.pane_set`.
 - To write in a note: `canopy do canvas.pane_set '{"pane":"<id>","props":{"text":"..."}}'`.
@@ -30,8 +30,8 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 
 ## Where a pane goes
 
-`--place canvas` (the default for `canopy pane new`), `--place panel` (a tab in the
-Files panel: browsers, sims and dockable mod panes such as `mod:changes`) or `--place pinned` (the screen's top right,
+`--place canvas` (the default for `canopy pane new`), `--place panel` (a tab in front of
+the canvas: browsers, sims and dockable mod panes such as `mod:changes`) or `--place pinned` (the screen's top right,
 fixed while the canvas moves). Later: `canvas.pane_pin {pane, pinned?}`,
 `canvas.pane_dock {pane, docked?}`. `canvas.pane_color {pane, color}` takes a
 palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
@@ -41,7 +41,7 @@ palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 
 A wire introduces two panes in the same space so their agents can find each
 other. With no window open, `canopy send` reaches only your parent. Canopy carries no messages; agents use `canopy send`, and a message arrives as
-`<hc from="tN name">...</hc>`. Spawned helpers and sub-agents are wired to their
+`<hc from="tN name">...</hc>`. Spawned helpers are wired to their
 parent already. The person draws a wire by dragging a pane's side "+" onto another.
 
 ```sh
@@ -79,7 +79,7 @@ A terminal you start with `hc` shows in the window only with the label
 `herdr.space=<id>` (and optionally `herdr.tab=<id>`). Leave background workers
 unlabeled.
 
-Expanded terminal and agent panes show their program, folder and branch in the
+Terminal and agent panes show their program, folder and branch in the
 header. The split, zoom and close buttons call the same `pane.*` commands.
 In tile view, drop the grip over another tiled pane to swap their positions.
 
@@ -95,7 +95,8 @@ A successful launch reply means the terminal was created, not that its program
 works. If it exits within two seconds, the window shows a toast with the exit
 code and last lines.
 
-Useful canvas commands: `canvas.fit` (fit the space in view, or back),
+Useful canvas commands: `canvas.fit` (fit the space in view, or back; one selected pane fills the
+middle with the others in a row beside it, only on screen: their saved places do not change),
 `canvas.arrange {layout?: "tidy" | "row" | "column" | "wires"}`,
 `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.expand {terminal?}`,
 `canvas.close {pane}` (running agents ask the person first), `canvas.note_new {point?}`,
@@ -148,7 +149,7 @@ canopy do quick-commands.show '{"name":"compose up"}'            # show it to th
   the last run failed; the person got an error toast.
 - Treat `{"ok":true}` as receipt only. Check `hc ls --json` within a second
   for the terminal. If it is missing, starting failed and the person got a toast.
-- Use these commands while the main (canvas) layout is shown.
+- Use these commands while a canvas layout is shown.
 
 ## Visuals
 

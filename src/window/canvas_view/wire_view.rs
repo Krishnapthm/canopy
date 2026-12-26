@@ -4,8 +4,8 @@ use super::*;
 use crate::menu::MenuTab;
 use crate::wire;
 
-/// Diameter of the round "+" shown at the middle of each side of a hovered cell.
-const HANDLE: f32 = 10.;
+/// How far (screen px) outside a pane its "+" dots reach.
+const REACH: f32 = PORT_OUT + PORT / 2.;
 /// How long an edge glows after it is pulsed.
 const PULSE: Duration = Duration::from_millis(700);
 /// How near (screen px) a click must be to an edge to take it.
@@ -67,30 +67,16 @@ impl AppWindow {
 
     pub(super) fn wire_cell_rect(&self, card: &canvas::Pane) -> Option<canophy::Rect> {
         let state = &self.canvas_state;
+        if state.off_row(card) { return None; }
         match &card.kind {
             canvas::Kind::File { path, .. } => return state.previews.contains_key(path).then_some(card.rect.array()),
             canvas::Kind::Pdf { .. } => return state.pdfs.contains_key(&card.id).then_some(card.rect.array()),
-            canvas::Kind::Sub { parent, sub } => return (state.doc.view != canvas::View::Terminals
-                && state.subs.get(parent).is_some_and(|subs| subs.iter().any(|item| &item.id == sub)))
-                .then_some(card.rect.array()),
             canvas::Kind::Image { .. } | canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. }
             | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => return Some(card.rect.array()),
             canvas::Kind::Terminal { .. } => {}
         }
         if !canvas::view_allows(&state.doc.view, self.live.get(&card.id).is_some_and(canvas_agent)) { return None; }
-        Some(self.drawn_rect(card))
-    }
-
-    /// The world rect used to draw this pane, before the camera and pin are applied.
-    pub(super) fn drawn_rect(&self, card: &canvas::Pane) -> canophy::Rect {
-        if card.terminal().is_none() { return card.rect.array(); }
-        let state = &self.canvas_state;
-        if state.tile.as_ref().is_some_and(|tile| tile.contains(&card.id)) { return card.rect.array(); }
-        let size = match card.size() {
-            Some(_) => [card.rect.w.max(canvas::PILL_WIDTH), card.rect.h.max(canvas::HEADER)],
-            None => state.pill_sizes.borrow().get(&card.id).map(|v| v.3).unwrap_or([canvas::PILL_WIDTH, canvas::HEADER]),
-        };
-        [card.rect.x, card.rect.y, size[0], size[1]]
+        Some(card.rect.array())
     }
 
     /// A child's status word changed: glow its born edge to `parent` if both cells are on the canvas.
@@ -105,8 +91,10 @@ impl AppWindow {
         }
     }
 
-    /// Every edge between shown cells: drawn wires, and born ones (sub-agents, `hc run` children).
+    /// Every edge between shown cells: drawn wires, and born ones (`hc run` children).
     pub(super) fn wire_edges(&self) -> Vec<Edge> {
+        // A grid draws no wires.
+        if self.canvas_state.locked() { return vec![]; }
         let doc = self.canvas_state.shown.as_ref().unwrap_or(&self.canvas_state.doc);
         let mut out: Vec<Edge> = vec![];
         let all = wire::all(doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
@@ -132,9 +120,21 @@ impl AppWindow {
         let camera = self.canvas_state.doc.camera;
         let p = camera.to_world(self.wire_local(position));
         let s = camera.len_to_world(slop);
-        doc.panes.iter().filter(|c| doc.shown(c) && !self.canvas_state.tile.as_ref().is_some_and(|tile| tile.hides(&c.id))).filter(|c| {
+        doc.panes.iter().filter(|c| doc.shown(c) && !self.canvas_state.hides(c)).filter(|c| {
             self.wire_cell_rect(c).is_some_and(|r| p[0] >= r[0] - s && p[0] <= r[0] + r[2] + s && p[1] >= r[1] - s && p[1] <= r[1] + r[3] + s)
         }).max_by_key(|c| super::canvas_paint_order(&self.canvas_state, c)).map(|c| c.id.clone())
+    }
+
+    /// The cell a wire dropped here would end at: the one under the pointer, else one whose dots
+    /// are.
+    fn wire_drop_at(&self, position: Point<Pixels>, from: &str) -> Option<String> {
+        self.wire_cell_at(position, 0.).or_else(|| self.wire_cell_at(position, REACH)).filter(|to| to != from)
+    }
+
+    /// The cell the wire being drawn points at.
+    pub(super) fn wire_target(&self) -> Option<String> {
+        let (from, _, pointer) = self.canvas_state.wire.drag.as_ref()?;
+        self.wire_drop_at(*pointer, from)
     }
 
     fn wire_edge_at(&self, position: Point<Pixels>) -> Option<Edge> {
@@ -175,10 +175,14 @@ impl AppWindow {
         } else {
             control.filter(|c| c.port).map(|c| c.pane.clone())
                 .or_else(|| pane.clone()).or_else(|| near(true))
-                .or_else(|| self.wire_cell_at(e.position, HANDLE))
+                .or_else(|| self.wire_cell_at(e.position, REACH))
         };
         drop(placed);
         if bar_hover != self.canvas_state.bar_hover {
+            if bar_hover.is_some() {
+                let background = Tokens::of(cx).surfaces.pane.background;
+                self.header_fade.update(cx, |fade, cx| fade.restart(background, cx));
+            }
             self.canvas_state.bar_hover = bar_hover;
             cx.notify();
         }
@@ -224,7 +228,7 @@ impl AppWindow {
             return true;
         }
         let Some((from, ..)) = self.canvas_state.wire.drag.take() else { return false };
-        if let Some(to) = self.wire_cell_at(position, 0.).filter(|to| *to != from) {
+        if let Some(to) = self.wire_drop_at(position, &from) {
             if let Err(why) = self.wire_connect(&from, &to, cx) { self.wire_toast(why, window, cx); }
         }
         cx.notify();
@@ -237,7 +241,7 @@ impl AppWindow {
         if !self.canvas_state.wire.sticky { return false; }
         let drag = self.canvas_state.wire.drag.take();
         self.canvas_state.wire.sticky = false;
-        if let Some(to) = drag.and_then(|(from, ..)| self.wire_cell_at(position, 0.).filter(|to| *to != from).map(|to| (from, to))) {
+        if let Some(to) = drag.and_then(|(from, ..)| self.wire_drop_at(position, &from).map(|to| (from, to))) {
             if let Err(why) = self.wire_connect(&to.0, &to.1, cx) { self.wire_toast(why, window, cx); }
         }
         self.sync(window, cx);
@@ -314,46 +318,45 @@ impl AppWindow {
         if let Err(why) = result { self.fail(why); }
     }
 
-    /// Candidate "+" handles for the central canvas chrome placement pass.
+    /// Candidate "+" dots for the central canvas chrome placement pass: on the pane under the
+    /// pointer or the one a wire starts at, and on every pane while Connect is on.
     pub(super) fn wire_handles(&self, cx: &mut Context<Self>) -> Vec<chrome::Control> {
         let state = &self.canvas_state;
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
-        if self.bars_hidden() { return vec![]; }
-        let Some(id) = state.wire.drag.as_ref().map(|d| &d.0).or(state.wire.hover.as_ref()) else { return vec![] };
-        let Some(pane) = doc.panes.iter().find(|p| &p.id == id && doc.shown(p)) else { return vec![] };
-        if self.is_quick_command(id) {
-            return vec![];
-        }
-        let Some(host) = self.pane_screen_bounds(pane) else { return vec![] };
-        let half = px(HANDLE / 2.);
-        let outward = half + px(1.);
-        let middle = host.center();
-        [
-            (point(middle.x, host.top()), point(px(0.), -outward)),
-            (point(host.right(), middle.y), point(outward, px(0.))),
-            (point(middle.x, host.bottom()), point(px(0.), outward)),
-            (point(host.left(), middle.y), point(-outward, px(0.))),
-        ].into_iter().enumerate().map(|(i, (side, offset))| {
-            let key = id.clone();
-            let start = state.doc.camera.to_world([side.x.into(), side.y.into()]);
-            let line = |w: f32, h: f32| div().absolute().left(px((HANDLE - w) / 2. - 1.)).top(px((HANDLE - h) / 2. - 1.)).w(px(w)).h(px(h)).bg(c("foreground"));
-            let element = div().id(SharedString::from(format!("wire-handle-{key}-{i}"))).relative()
-                .size(px(HANDLE)).rounded_full().bg(c("surface")).border_1().border_color(c("muted-foreground")).cursor_pointer()
-                .occlude().hover(|d| d.border_color(c("foreground")))
-                .child(line(6., 1.)).child(line(1., 6.))
-                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    this.canvas_state.selected.clear();
-                    // Focus the canvas so Escape can cancel a wire that ends up following the pointer.
-                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
-                    this.canvas_state.mode = true;
-                    this.focus.focus(window, cx);
-                    this.canvas_state.wire.drag = Some((key.clone(), start, e.position));
-                    this.canvas_state.wire.down = e.position;
-                    cx.stop_propagation();
-                    cx.notify();
-                })).into_any_element();
-            chrome::Control { pane: id.clone(), host, placement: chrome::Placement::Port(side + offset - point(half, half)), element }
+        if self.bars_hidden() || state.locked() { return vec![]; }
+        let one = state.wire.drag.as_ref().map(|d| &d.0).or(state.wire.hover.as_ref());
+        let connecting = state.wire.sticky || state.connecting.is_some();
+        let panes: Vec<_> = doc.panes.iter()
+            .filter(|p| doc.shown(p) && (connecting || one == Some(&p.id)) && !self.is_quick_command(&p.id))
+            .filter_map(|p| Some((p.id.clone(), self.pane_screen_bounds(p)?)))
+            .collect();
+        let half = px(PORT / 2.);
+        let outward = px(PORT_OUT);
+        panes.into_iter().flat_map(|(id, host)| {
+            let middle = host.center();
+            [
+                (point(middle.x, host.top()), point(px(0.), -outward)),
+                (point(host.right(), middle.y), point(outward, px(0.))),
+                (point(middle.x, host.bottom()), point(px(0.), outward)),
+                (point(host.left(), middle.y), point(-outward, px(0.))),
+            ].into_iter().enumerate().map(|(i, (side, offset))| {
+                let key = id.clone();
+                let start = state.doc.camera.to_world([side.x.into(), side.y.into()]);
+                let element = wire_port(SharedString::from(format!("wire-handle-{key}-{i}")), cx).occlude()
+                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                        this.canvas_state.selected.clear();
+                        // Focus the canvas so Escape can cancel a wire that ends up following the pointer.
+                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
+                        this.canvas_state.mode = true;
+                        this.focus.focus(window, cx);
+                        this.canvas_state.wire.drag = Some((key.clone(), start, e.position));
+                        this.canvas_state.wire.down = e.position;
+                        cx.stop_propagation();
+                        cx.notify();
+                    })).into_any_element();
+                chrome::Control { pane: id.clone(), host, placement: chrome::Placement::Port(side + offset - point(half, half)), element }
+            }).collect::<Vec<_>>()
         }).collect()
     }
 
@@ -378,8 +381,6 @@ impl AppWindow {
             let color = state.doc.effective_color(from).map_or_else(|| c("ring"), |hue| c(&hue.tint_token()));
             (*start, camera.to_world(self.wire_local(*pointer)), color)
         });
-        let target = drag.and_then(|(from, _, pointer)| self.wire_cell_at(*pointer, 0.).filter(|k| k != from))
-            .and_then(|k| self.wire_cell(state.shown.as_ref().unwrap_or(&state.doc), &k));
         canvas(|_, _, _| {}, move |b, _, window, cx| {
             let p = |v: [f32; 2]| point(b.origin.x + px(v[0]), b.origin.y + px(v[1]));
             let mut animating = false;
@@ -406,10 +407,6 @@ impl AppWindow {
                 let [c1, c2] = bezier(sa, sz);
                 path.cubic_bezier_to(p(sz), p(c1), p(c2));
                 if let Ok(path) = path.build() { window.paint_path(path, color); }
-            }
-            if let Some(r) = target {
-                let [x, y, w, h] = camera.rect_to_screen(r);
-                window.paint_quad(outline(Bounds::new(p([x, y]), size(px(w), px(h))), c("ring"), BorderStyle::Solid).corner_radii(px(camera.len_to_screen(8.))));
             }
             if animating && !cx.reduce_motion() { window.request_animation_frame(); }
         }).absolute().top_0().left_0().size_full().into_any_element()
@@ -453,7 +450,7 @@ mod sticky_tests {
         cx.simulate_mouse_move(at(230., 190.), None, none);
         let handle = view.read_with(cx, |this, _| {
             this.canvas_state.chrome.borrow().iter()
-                .find(|control| control.port && control.pane == "t1" && control.bounds.left() > at(360., 200.).x)
+                .find(|control| control.port && control.pane == "t1" && control.bounds.center().x > at(360., 200.).x)
                 .expect("right port clears the pane").bounds.center()
         });
         cx.simulate_click(handle, none);

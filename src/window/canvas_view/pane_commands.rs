@@ -28,7 +28,9 @@ fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target
     let neighbors = crate::wire::neighbors(&doc.wires, &caller.0);
     let candidates: Vec<_> = doc.panes.iter().filter(|pane| neighbors.contains(&pane.id) && !skip(&pane.id)).filter_map(|pane| {
         let priority = match (&target, &pane.kind) {
-            (ReuseTarget::Browser(url), canvas::Kind::Browser { tabs, .. }) => u8::from(tabs.iter().any(|tab| same_browser_address(&tab.url, url))),
+            // The pane already showing the address, else an empty one; each other page has its own.
+            (ReuseTarget::Browser(url), canvas::Kind::Browser { page, .. }) if same_browser_address(&page.url, url) => 2,
+            (ReuseTarget::Browser(url), canvas::Kind::Browser { page, .. }) if url.is_empty() || page.url.is_empty() => 1,
             (ReuseTarget::Sim(None | Some(crate::sim::Target::Booted)), canvas::Kind::Sim { udid }) => u8::from(!udid.is_empty()),
             (ReuseTarget::Sim(Some(crate::sim::Target::Udid(wanted))), canvas::Kind::Sim { udid }) if udid == wanted || udid.is_empty() => u8::from(udid == wanted),
             _ => return None,
@@ -53,7 +55,7 @@ impl AppWindow {
     pub(in crate::window) fn pane_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut r = match name {
             "canvas.pane_new" => self.pane_new(a, person, window, cx),
-            "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" => self
+            "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self
                 .pane_comment_command(name, a, person, window, cx)
                 .map(|()| json!({})),
             "canvas.pane_pin" => {
@@ -133,7 +135,7 @@ impl AppWindow {
                 self.browser_opened(id, reply, window, cx)?;
                 Ok(true)
             }
-            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => Ok(false),
+            canvas::Kind::Browser { .. } | canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => Ok(false),
         }
     }
 
@@ -175,7 +177,9 @@ impl AppWindow {
         }
         use super::dock::Home;
         let dockable = matches!(kind, "browser" | "sim") || crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock);
-        let home = Home::parse(a, dockable)?;
+        // `canvas.new_browser` is about browsers and simulators; a mod's pane always opens as a tab.
+        let tab_first = !matches!(kind, "browser" | "sim") || self.person.canvas_new_browser == settings::NewBrowser::Tab;
+        let home = Home::parse(a, dockable, tab_first)?;
         let wire: Option<crate::comments::AgentAddr> = serde_json::from_value(a["wire"].clone())
             .map_err(|_| "canvas.pane_new: wire must be a terminal address")?;
         let reuse: Option<bool> = serde_json::from_value(a["reuse"].clone())
@@ -225,21 +229,15 @@ impl AppWindow {
             if let Some(url) = &url && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Browser(url), device, &leased)? {
                 let id = pane.id.clone();
                 let mut reply = json!({"pane":id,"kind":"browser","url":url,"wired":true,"reused":true});
-                if !url.is_empty() && !pane.url().is_some_and(|current| same_browser_address(current, url)) {
-                    let canvas::Kind::Browser { tabs, .. } = &pane.kind else { unreachable!() };
-                    let existing = tabs.iter().find(|tab| same_browser_address(&tab.url, url)).map(|tab| tab.id.clone());
+                // An empty pane takes the page.
+                if !url.is_empty() && pane.url() == Some("") {
                     if self.canvas_state.annotations.get(&id).is_some_and(|a| a.annotating()) {
                         return Err(format!("{id} is being annotated; finish annotating before switching pages"));
                     }
-                    if let Some(tab) = existing {
-                        self.select_tab(&id, &tab, window, cx)?;
-                    } else {
-                        let tab = if pane.url() == Some("") { Value::Null } else { json!("new") };
-                        reply = self.browser_open(&id, url, &tab, window, cx)?;
-                        reply["kind"] = json!("browser");
-                        reply["wired"] = json!(true);
-                        reply["reused"] = json!(true);
-                    }
+                    reply = self.browser_open(&id, url, &Value::Null, window, cx)?;
+                    reply["kind"] = json!("browser");
+                    reply["wired"] = json!(true);
+                    reply["reused"] = json!(true);
                 }
                 return Ok(reply);
             }
@@ -298,7 +296,7 @@ impl AppWindow {
         Ok(reply)
     }
 
-    /// Docks a dockable pane (`Traits::dockable`) in the Files panel, or (`dock` false) puts it
+    /// Docks a dockable pane (`Traits::dockable`) as a tab, or (`dock` false) puts it
     /// back on the canvas; None toggles. Returns whether it is docked.
     pub(super) fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
@@ -336,7 +334,7 @@ impl AppWindow {
             let screen = if corner { [size[0] - w - MARGIN - stacked, MARGIN + stacked, w, h] } else { [x, y, w, h] };
             self.canvas_state.step(canophy::Intent::Pin { id: id.to_owned(), screen: Some(screen) });
         }
-        self.raise_pane(id, cx);
+        if self.canvas_state.doc.stack(&[id.to_owned()], true) { self.canvas_changed(cx); }
         if !pin { self.solve_layout(Some(id), None, cx); }
         self.canvas_changed(cx);
         cx.notify();
@@ -404,7 +402,6 @@ impl AppWindow {
             canvas::Kind::Mod { kind, props } => Ok(json!({"text":canvas::envelope(id, kind, &[], props.get("text").and_then(Value::as_str).unwrap_or(""))})),
             canvas::Kind::Sim { udid } => Ok(json!({"text":self.sim_read(id, udid, cx)})),
             canvas::Kind::Terminal { .. } => Err(format!("pane {id} is a terminal: read it with hc read {id}")),
-            canvas::Kind::Sub { parent, .. } => Err(format!("pane {id} is a sub-agent cell: read its parent with hc read {parent}")),
             canvas::Kind::Browser { .. } => Err(format!("pane {id} is a browser pane: its page answers only `canopy pane read`")),
         }
     }
@@ -417,7 +414,7 @@ impl AppWindow {
         let doc = &self.canvas_state.doc;
         let pane = doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         let (bounds, [x, y, w, h]) = if doc.docked(id) {
-            let bounds = self.docked_bounds(id).ok_or_else(|| format!("pane {id} is in a background Files panel tab: bring its tab forward first"))?;
+            let bounds = self.docked_bounds(id).ok_or_else(|| format!("pane {id} is in a background tab: bring its tab forward first"))?;
             (bounds, [0., 0., f32::from(bounds.size.width), f32::from(bounds.size.height)])
         } else {
             if !doc.shows(pane.space.as_ref()) { return Err(format!("pane {id} is in another space: go there first")); }
@@ -487,12 +484,13 @@ mod tests {
                 z: 0, space: None, color: None, pinned: None });
             assert!(doc.connect("t1", id));
         };
-        let browser = |urls: &[&str]| canvas::Kind::Browser {
-            tabs: urls.iter().enumerate().map(|(i, url)| canvas::Tab { id: i.to_string(), url: (*url).into(), title: String::new() }).collect(),
-            active: 0, home: String::new(), viewport: None, source: None,
+        let browser = |url: &str| canvas::Kind::Browser {
+            page: canvas::Tab { id: "t1".into(), url: url.into(), title: String::new() },
+            home: String::new(), viewport: None, source: None,
         };
-        add("p1", browser(&["https://example.test/", "http://localhost:3000/"]));
-        add("p2", browser(&["https://example.test/"]));
+        add("p1", browser("http://localhost:3000/"));
+        add("p2", browser("https://example.test/"));
+        add("p5", browser("https://example.test/"));
         add("p3", canvas::Kind::Sim { udid: "my-device".into() });
         add("p4", canvas::Kind::Sim { udid: String::new() });
         let caller = AgentAddr("t1".into());
@@ -501,7 +499,9 @@ mod tests {
         assert!(resolve(ReuseTarget::Browser("https://example.test/")).is_err());
         // A helper's device takes the first of two equally good panes instead of refusing.
         let any = wired_pane(&doc, &caller, ReuseTarget::Browser("https://example.test/"), true, &|_| false).unwrap();
-        assert_eq!(any.map(|p| p.id.as_str()), Some("p1"));
+        assert_eq!(any.map(|p| p.id.as_str()), Some("p2"));
+        // No wired pane shows it and none is empty: the address gets a pane of its own.
+        assert_eq!(resolve(ReuseTarget::Browser("https://other.test/")).unwrap(), None);
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Booted))).unwrap(), Some("p3"));
         assert_eq!(resolve(ReuseTarget::Sim(Some(&Target::Udid("other-device".into())))).unwrap(), Some("p4"));
         assert!(wired_pane(&doc, &AgentAddr("t2".into()), ReuseTarget::Sim(None), false, &|_| false).unwrap().is_none());
@@ -686,6 +686,8 @@ mod tests {
         if !running_alone(CHAT_TEST) { return; }
         let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
         cx.simulate_resize(size(px(1400.), px(900.)));
+        // The surface slides in; what it holds is checked where it comes to rest.
+        cx.update(|_, cx| cx.set_reduce_motion(true));
         let chat = view.update_in(cx, |this, window, cx| {
             // The view is in place before the pane, so no `chat.hello` looks for installed CLIs.
             let app = cx.weak_entity();
@@ -733,6 +735,18 @@ mod tests {
         view.update_in(cx, |this, window, cx| this.open_orchestrator(true, window, cx));
         cx.run_until_parked();
         assert_eq!(view.read_with(cx, |this, _| this.chat_view.as_ref().map(|s| s.view.entity_id())), Some(chat.entity_id()), "closing keeps the view and its draft");
+        // A rename reaches the header at once: the thread is the same, only its name moved.
+        let folder = crate::mods::app_dir().to_string_lossy().into_owned();
+        for name in ["harbor", "quay"] {
+            view.update_in(cx, |this, window, cx| {
+                if this.model.spaces.is_empty() { this.model.add_space("sp1", name, &folder, crate::model::Tab::new("tab-1", "", "pane-1", "t1")); }
+                this.model.spaces[0].name = name.into();
+                this.canvas_state.doc.room = Some("sp1".into());
+                this.chat_follow_space(window, cx);
+            });
+            cx.run_until_parked();
+            assert_eq!(chat.read_with(cx, |chat, _| chat.state.as_ref().unwrap().project.name.clone()), name);
+        }
     }
 
     #[cfg(unix)]
@@ -768,6 +782,7 @@ mod tests {
         let (view, cx) = open_window(cx, "chat-test", "", json!({"id":"root","type":"canvas"}));
         cx.executor().allow_parking();
         cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.update(|_, cx| cx.set_reduce_motion(true));
         let chat = view.update_in(cx, |this, window, cx| {
             let app = cx.weak_entity();
             let chat = cx.new(|cx| ChatPane::new(app, true, window, cx));
@@ -916,7 +931,10 @@ mod tests {
             }
             assert_eq!(bounds(cx, "menu"), None);
             click(cx, "model-trigger");
-            click(cx, "chat-header");
+            // The header's own left edge, where no button reaches.
+            let edge = cx.debug_bounds("chat-header").unwrap();
+            cx.simulate_click(gpui::point(edge.left() + px(2.), edge.center().y), Modifiers::default());
+            settle(cx);
             assert_eq!(bounds(cx, "menu"), None, "a press outside closes it");
         }
         chat.update(cx, |chat, cx| {
@@ -950,36 +968,35 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.overlays.len(), overlay_count);
             this.canvas_state.selected.clear();
             let active = |this: &crate::window::AppWindow, id: &str| {
-                this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap().active_tab().unwrap().clone()
+                this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap().page().unwrap().clone()
             };
             assert_eq!(active(this, "p1").url, "");
             let (new, select, close) = ("canvas.browser_tab_new", "canvas.browser_tab_select", "canvas.browser_tab_close");
-            assert_eq!(this.run_as(new, json!({"pane":"p1"}), false, window, cx), json!({"pane":"p1","tab":"t2"}));
-            assert_eq!(active(this, "p1").id, "t2");
-            assert_eq!(this.run_as(select, json!({"pane":"p1","tab":"t1"}), false, window, cx), json!({"ok":true}));
-            assert_eq!(active(this, "p1").id, "t1");
+            // A "new tab" is a pane of its own, next to the one it was asked of.
+            assert_eq!(this.run_as(new, json!({"pane":"p1"}), false, window, cx), json!({"pane":"p2","tab":"t1"}));
+            assert_eq!(this.run_as(select, json!({"pane":"p2","tab":"t1"}), false, window, cx), json!({"ok":true}));
             assert_eq!(this.run_as(select, json!({"pane":"p1","tab":"missing"}), false, window, cx)["error"], "no tab missing in browser pane p1");
             assert!(this.run_as(new, json!({"pane":"p1","url":"file:///tmp/page.html"}), false, window, cx)["error"].is_string());
-            assert_eq!(active(this, "p1").id, "t1");
+            assert_eq!(this.canvas_state.doc.panes.iter().filter(|p| p.is_browser()).count(), 2);
             assert_eq!(this.run_as(close, json!({"pane":"p1","tab":"t1"}), false, window, cx), json!({"ok":true}));
-            assert_eq!(active(this, "p1").id, "t2");
-            assert_eq!(this.run_as(close, json!({"pane":"p1"}), false, window, cx), json!({"ok":true}));
             assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == "p1"));
+            assert_eq!(this.run_as(close, json!({"pane":"p2"}), false, window, cx), json!({"ok":true}));
+            assert!(!this.canvas_state.doc.panes.iter().any(|p| p.id == "p2"));
             assert_eq!(this.run_as("canvas.pane_new", json!({"kind":"browser","url":null,"place":"canvas"}), false, window, cx)["url"], "");
             assert!(this.pane_new(&json!({"kind":"browser","url":"file:///etc"}), false, window, cx).is_err());
             // Dispatch above resyncs the canvas, which drops this test's stand-in terminal.
             this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
             let web = this.pane_new(&json!({"kind":"browser","url":"localhost:3000","wire":"t1","place":"canvas"}), false, window, cx).unwrap();
-            assert_eq!(web, json!({"pane":"p3","kind":"browser","wired":true,"url":"http://localhost:3000"}));
-            assert_eq!(active(this, "p3").url, "http://localhost:3000");
+            assert_eq!(web, json!({"pane":"p4","kind":"browser","wired":true,"url":"http://localhost:3000"}));
+            assert_eq!(active(this, "p4").url, "http://localhost:3000");
             let url = "http://localhost:3000/pricing";
-            assert_eq!(this.run_as("canvas.pane_open", json!({"pane":"p3","target":url,"tab":"new"}), false, window, cx), json!({"pane":"p3","url":url,"tab":"t2"}));
-            assert_eq!(active(this, "p3").url, url);
-            assert_eq!(this.run_as(new, json!({"pane":"p3"}), false, window, cx)["tab"], "t3");
+            assert_eq!(this.run_as("canvas.pane_open", json!({"pane":"p4","target":url,"tab":"new"}), false, window, cx), json!({"pane":"p5","url":url,"tab":"t1"}));
+            assert_eq!((active(this, "p4").url.as_str(), active(this, "p5").url.as_str()), ("http://localhost:3000", url));
+            assert_eq!(this.run_as(new, json!({"pane":"p4"}), false, window, cx)["pane"], "p6");
             let (tx, rx) = std::sync::mpsc::channel();
             this.held_reply = Some(tx);
-            this.pane_command("canvas.pane_read", &json!({"pane":"p3"}), false, window, cx);
-            assert_eq!(rx.try_recv().unwrap()["text"], canvas::envelope("p3", "browser", &[("url", "")], "New tab"));
+            this.pane_command("canvas.pane_read", &json!({"pane":"p6"}), false, window, cx);
+            assert_eq!(rx.try_recv().unwrap()["text"], canvas::envelope("p6", "browser", &[("url", "")], "New tab"));
             // Pinned: it opens in the top right corner, and nothing on the canvas moves for it.
             let rects = |this: &crate::window::AppWindow| this.canvas_state.doc.panes.iter().filter(|p| p.pinned.is_none()).map(|p| (p.id.clone(), p.rect)).collect::<Vec<_>>();
             let before = rects(this);
@@ -1013,8 +1030,8 @@ export default class extends View { render() { return div(); } }
             let kept = rect_of(this);
             let other = this.canvas_state.doc.panes.iter().find(|p| p.id != did && p.pinned.is_none()).unwrap().id.clone();
             this.canvas_state.doc.panes.iter_mut().find(|p| p.id == other).unwrap().rect = kept;
-            this.solve_layout_now(Some(&other), None, cx);
-            this.solve_layout_now(Some(&did), None, cx);
+            this.solve_layout_now(Some(&other), None);
+            this.solve_layout_now(Some(&did), None);
             assert_eq!(rect_of(this), kept);
             this.canvas_state.doc.place("t3", [5., 5.], [220., 36.]);
             this.canvas_state.doc.place("t4", [5., 5.], [220., 36.]);

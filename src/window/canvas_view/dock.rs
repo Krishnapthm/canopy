@@ -1,4 +1,4 @@
-//! Browser, simulator and dockable mod panes docked in the Files panel. docs/site/content/files.md explains them.
+//! Browser, simulator and dockable mod panes docked as tabs in front of the canvas. docs/site/content/files.md explains them.
 //!
 //! A pane is docked exactly when a `PanelTab::Pane` names it (`Document::docked`). A docked pane
 //! keeps its rect for the trip back to the canvas but is skipped by drawing, layout and wires. The
@@ -6,19 +6,13 @@
 use super::*;
 use crate::canvas::{PanelTab, SpaceId};
 
-#[derive(Clone, PartialEq)]
-pub(super) enum Content {
-    Tree,
-    Tab { tab: PanelTab, return_to_tree: bool },
-}
-
-/// One active space for the Files panel and the bottom strip. A space keeps its
-/// last dock content when it leaves the foreground, even if the panel was closed.
+/// One active space for the file column, the tabs and the bottom bar. A space keeps the tab it had
+/// open while another one shows; one that had none, or was never shown, opens on its canvas.
 #[derive(Default)]
 pub(super) struct ActiveDock {
     space: Option<SpaceId>,
     home: Option<SpaceId>,
-    remembered: HashMap<Option<SpaceId>, (Content, bool)>,
+    remembered: HashMap<Option<SpaceId>, PanelTab>,
     initialized: bool,
 }
 
@@ -71,27 +65,13 @@ impl State {
         true
     }
 
-    pub(super) fn dock_content(&self) -> Option<Content> {
-        self.file.clone().map(|tab| Content::Tab { tab, return_to_tree: self.files })
-            .or_else(|| self.files.then_some(Content::Tree))
-    }
-
     /// Whether `target` has a comment, counting one being written.
     pub(super) fn has_comments(&self, target: &crate::comments::Target) -> bool {
         self.comment_drafts.contains_key(target) || self.comment_sets.get(target).is_some_and(|set| !set.comments.is_empty())
     }
 
     pub(super) fn show_dock_tab(&mut self, tab: PanelTab, owner: Option<SpaceId>) {
-        if owner == self.active_dock.space {
-            self.file = Some(tab);
-            self.closed = None;
-        } else {
-            let entry = self.active_dock.remembered.entry(owner).or_insert_with(|| {
-                (Content::Tab { tab: tab.clone(), return_to_tree: false }, false)
-            });
-            let return_to_tree = matches!(&entry.0, Content::Tree | Content::Tab { return_to_tree: true, .. });
-            entry.0 = Content::Tab { tab, return_to_tree };
-        }
+        if owner == self.active_dock.space { self.file = Some(tab); } else { self.active_dock.remembered.insert(owner, tab); }
     }
 }
 
@@ -135,8 +115,8 @@ impl AppWindow {
             }
             return;
         }
-        if let Some(content) = state.dock_content().or_else(|| state.closed.take()) {
-            state.active_dock.remembered.insert(state.active_dock.space.take(), (content, state.doc.panel.tree_hidden));
+        if let Some(tab) = state.file.take() {
+            state.active_dock.remembered.insert(state.active_dock.space.take(), tab);
         }
         state.active_dock.initialized = true;
 
@@ -155,27 +135,7 @@ impl AppWindow {
 
         let remembered = state.active_dock.remembered.remove(&space);
         state.active_dock.space = space;
-        let fallback = || state.panel_tabs().find(|tab| tab.pane_id().is_some()).cloned()
-            .map(|tab| Content::Tab { tab, return_to_tree: false });
-        let (content, tree_hidden) = match remembered {
-            Some((Content::Tab { tab, return_to_tree }, hidden)) => {
-                let tab = state.panel_tabs().find(|saved| **saved == tab).cloned();
-                let content = tab.or_else(|| state.panel_tabs().next_back().cloned())
-                    .map(|tab| Content::Tab { tab, return_to_tree })
-                    .or_else(|| return_to_tree.then_some(Content::Tree));
-                (content, hidden)
-            }
-            Some((Content::Tree, hidden)) => (Some(Content::Tree), hidden),
-            None => (fallback(), false),
-        };
-        (state.file, state.files) = match content {
-            Some(Content::Tab { tab, return_to_tree }) => (Some(tab), return_to_tree),
-            Some(Content::Tree) => (None, true),
-            None => (None, false),
-        };
-        state.closed = None;
-        state.doc.panel.tree_hidden = tree_hidden;
-        state.panel_expanded = false;
+        state.file = remembered.and_then(|tab| state.panel_tabs().find(|saved| **saved == tab).or_else(|| state.panel_tabs().next_back()).cloned());
         state.close_panel_focus = false;
     }
 }
@@ -190,11 +150,12 @@ pub(super) enum Home {
 
 impl Home {
     /// Reads `place` (and the older `pinned: true`). A dockable kind (`Traits::dockable`) opens
-    /// docked unless told otherwise; every other kind opens on the canvas and cannot be docked.
-    pub(super) fn parse(a: &Value, dockable: bool) -> Result<Self, String> {
+    /// docked unless told otherwise, or `tab_first` says it opens on the canvas; every other kind
+    /// opens on the canvas and cannot be docked.
+    pub(super) fn parse(a: &Value, dockable: bool, tab_first: bool) -> Result<Self, String> {
         let home = match &a["place"] {
             Value::Null if a["pinned"].as_bool() == Some(true) => Home::Pinned,
-            Value::Null if dockable => Home::Panel,
+            Value::Null if dockable && tab_first => Home::Panel,
             Value::Null => Home::Canvas,
             Value::String(place) => match place.as_str() {
                 "panel" => Home::Panel,
@@ -228,7 +189,7 @@ impl AppWindow {
             .filter(|b| b.size.width > px(0.) && b.size.height > px(0.))
     }
 
-    /// Docks a pane in the Files panel and shows it there when the editor has no unsaved changes.
+    /// Docks a pane as a tab and shows it there when the editor has no unsaved changes.
     pub(super) fn dock_pane(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         // A live page rests first, so it wakes again at its new place.
         if self.canvas_state.browser_tab.as_deref() == Some(id) {
@@ -261,12 +222,11 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         let was_active = state.active_panel_pane() == Some(id);
         state.step(canophy::Intent::Undock { id: id.to_owned(), center });
-        state.panel_expanded = false;
         if was_active {
             let next = state.panel_tabs().next_back().cloned();
             state.file = next;
         }
-        self.raise_pane(id, cx);
+        self.raise_pane(id, window, cx);
         self.solve_layout(Some(id), None, cx);
         self.canvas_changed(cx);
         self.sync(window, cx);
@@ -289,12 +249,17 @@ impl AppWindow {
                 "accept":"Discard changes","command":{"name":"panel.close_tab","args":{"path":path,"confirmed":true,"generation":generation}}}}), window, cx);
             return;
         }
-        let comment_target = match tab {
-            PanelTab::File { path, role: canvas::FileRole::Plan, .. } =>
-                Some(crate::comments::Target::Plan(Path::new(path).to_owned())),
-            _ => None,
+        // What is being written is saved before the tab goes. A plan's comments go with its tab;
+        // a file's stay loaded, for the diff that shows them.
+        let (written_on, comment_target) = match tab {
+            PanelTab::File { path, role: canvas::FileRole::Plan, .. } => {
+                let target = crate::comments::Target::Plan(Path::new(path).to_owned());
+                (Some(target.clone()), Some(target))
+            }
+            PanelTab::File { path, role: canvas::FileRole::Doc, .. } => (Some(crate::comments::Target::File(Path::new(path).to_owned())), None),
+            PanelTab::Pane(_) => (None, None),
         };
-        if let Some(target) = &comment_target
+        if let Some(target) = &written_on
             && !self.finish_text_comment_for(target, window, cx)
         {
             return;
@@ -359,7 +324,7 @@ impl AppWindow {
                 ("icons/file-text.svg".into(), file_name(path)),
             canvas::Kind::Visual { path, .. } => ("icons/layers.svg".into(),
                 crate::visual::Visual::parse(Path::new(path)).map_or_else(|| file_name(path), |v| v.name.as_str().to_owned())),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => {
+            canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } => {
                 return ("icons/x.svg".into(), id.to_owned(), None);
             }
         };
@@ -374,6 +339,21 @@ impl AppWindow {
         self.folders.get(pane.mod_name()?)?.hint.pane.as_ref()
     }
 
+    /// The row under the tabs that holds a docked page's or device's controls.
+    pub(super) fn page_row_height() -> f32 { if crate::settings::get().shell.floats() { 44. } else { 38. } }
+
+    /// The button that puts a docked page or device on the canvas.
+    pub(super) fn add_to_canvas(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = id.to_owned();
+        div().id("add-to-canvas").debug_selector(|| "add-to-canvas".into()).role(gpui::Role::Button).aria_label("Add to canvas")
+            .flex().flex_none().items_center().gap(px(6.)).h(px(28.)).px(px(10.)).rounded(px(ui::RADIUS)).border_1().border_color(c("border"))
+            .text_size(px(13.)).text_color(c("foreground")).cursor_pointer().hover(|d| d.bg(c("hover")))
+            .child(svg().path("icons/layout-grid.svg").size(px(16.)).text_color(c("muted-foreground")))
+            .child("Add to canvas")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_dock", json!({"pane": id, "docked": false}), window, cx)))
+    }
+
     /// The docked pane's navigation or helper bar sits above the same body the canvas card draws.
     /// The body's bounds are recorded as `panel-body:<id>`.
     pub(super) fn docked_panel(&self, id: &str, cx: &mut Context<Self>) -> Option<(AnyElement, AnyElement)> {
@@ -381,8 +361,9 @@ impl AppWindow {
         let measured = self.bounds.borrow().get(&format!("panel-body:{id}")).map_or([400., 500.], |b| [f32::from(b.size.width), f32::from(b.size.height)]);
         let layout = canophy::Layout::docked(measured);
         let mut comments = None;
+        // A browser's row under the tabs is its navigation; every other kind has a title row.
         let (chrome, body, title) = match &pane.kind {
-            canvas::Kind::Browser { .. } => (Some(self.browser_navigation(id, browser::Host::Pane, cx)), self.browser_body(pane, layout, cx), self.browser_title(pane).0),
+            canvas::Kind::Browser { .. } => (Some(self.browser_navigation(id, browser::Host::Pane, cx)), self.browser_body(pane, layout, cx), String::new()),
             canvas::Kind::Sim { .. } => (None, self.sim_card_body(pane, layout, cx), self.sim_title(pane, cx).0),
             canvas::Kind::Mod { .. } => {
                 let label = self.mod_pane_hint(pane)?.label.clone();
@@ -397,23 +378,33 @@ impl AppWindow {
                 comments = visual_pane::target(path);
                 (None, self.visual_body(pane, path, layout, cx), file_name(path))
             }
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => return None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } => return None,
         };
         let wired = self.wired_agent(id);
         let rename = pane.path().filter(|_| matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }))
             .filter(|path| self.file_renamable(path)).map(str::to_owned);
         let has_name = rename.is_some();
-        let actions = helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None);
+        let browser = chrome.is_some();
+        let device = pane.sim().is_some();
+        let mut actions = if browser { vec![] } else { helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None) };
+        // A device's row ends in Add to canvas, after Refresh, Screenshot and Annotate.
+        let mut shown = vec![];
+        if device {
+            actions.retain(|a| a.command != "canvas.pane_dock");
+            let (front, rest): (Vec<_>, Vec<_>) = helper_bar::sim_device_actions().into_iter()
+                .partition(|a| matches!(a.command.as_str(), "canvas.sim_refresh" | "canvas.sim_screenshot" | "canvas.sim_annotate"));
+            shown = front;
+            actions.splice(0..0, rest);
+        }
         #[cfg(target_os = "macos")]
-        let actions = self.sim_relabel(id, actions, cx);
-        let label = if pane.mod_name() == Some("changes") { String::new() } else { title };
-        let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.pill_name(agent)));
+        let (actions, shown) = (self.sim_relabel(id, actions, cx), self.sim_relabel(id, shown, cx));
+        let label = title;
+        let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.terminal_name(agent)));
         let wired_icon = wired.as_ref().map(|agent| program_icon(self.live.get(agent).unwrap_or(&Value::Null)));
-        // The header spans the panel above the tree column, so the room is the body's width plus
-        // the tree's when it shows. Below `fold_controls`' room every action is a menu row with its icon.
+        // Below `fold_controls`' room every action is a menu row with its icon.
         let has_actions = !actions.is_empty();
-        let room = measured[0] + if self.panel_tree_visible() { TREE_WIDTH } else { 0. };
-        let narrow = fold_controls(room, actions.len());
+        // A device keeps only its three buttons in the row; the rest are always under More.
+        let narrow = device || fold_controls(measured[0], actions.len());
         let controls = if narrow {
             let menu: Vec<_> = actions.into_iter()
                 .map(|a| crate::menu::Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true)).collect();
@@ -431,19 +422,29 @@ impl AppWindow {
                 .child(self.toolbar(id, actions, wired.is_some(), cx)).into_any_element()
         };
         // One toolbar row, as a file's: title, then the color and the pane's buttons.
-        let toolbar = div().flex().items_center().gap(px(8.)).px(px(12.)).h(px(36.)).flex_none().border_b_1().border_color(c("border"))
+        // A device's row is the design's: its icon, name and what it runs.
+        let device_name = (device && wired.is_none()).then(|| self.sim_title(pane, cx));
+        let toolbar = div().flex().items_center().gap(px(8.)).flex_none().border_b_1().border_color(c("border"))
+            .map(|d| if device { d.h(px(Self::page_row_height())).pl(px(18.)).pr(px(10.)) } else { d.h(px(36.)).px(px(12.)) })
             .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).overflow_hidden()
                 .children(wired_icon.map(|(icon, tint)| icon_element(&icon, tint, px(14.), c("foreground"))))
-                .map(|d| match rename {
+                .map(|d| if let Some((name, runs)) = device_name {
+                    d.text_size(px(13.))
+                        .child(svg().path("icons/smartphone.svg").flex_none().size(px(13.)).text_color(c("muted-foreground")))
+                        .child(div().flex_none().text_color(c("foreground")).child(name))
+                        .child(div().min_w_0().truncate().text_color(c("muted-foreground")).child(runs))
+                } else { match rename {
                     // A PDF or image is renamed from its header, like any file: the folder, then the name.
                     Some(path) => d.child(div().flex_none().max_w(px(160.)).truncate().text_size(px(12.)).text_color(c("muted-foreground"))
                             .child(self.parent_crumb(&path)))
                         .child(self.file_name_field(path, cx)),
                     None => d.child(div().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label)),
-                }))
+                } }))
             .children(Self::changes_summary(pane))
+            .children((!shown.is_empty()).then(|| self.toolbar(id, shown, false, cx)))
             .child(self.pane_color_swatch(id, cx))
-            .child(controls);
+            .child(controls)
+            .children(device.then(|| self.add_to_canvas(id, cx)));
         // Its buttons' own 8 px padding puts their text on the toolbar's 12 px inset.
         // The send strip shows once there is something to send, as on a file or image.
         let comments = comments.filter(|target| self.canvas_state.has_comments(target))
@@ -452,7 +453,8 @@ impl AppWindow {
                 .border_b_1().border_color(c("border")).child(strip));
         let header = div().flex().flex_col().flex_none().min_w_0().overflow_hidden()
             .children(chrome)
-            .when(has_actions || has_name, |d| d.child(toolbar))
+            // The Changes tab draws its own row, with these actions in its More menu.
+            .when(!browser && (has_actions || has_name || device) && pane.mod_name() != Some("changes"), |d| d.child(toolbar))
             .children(comments)
             .into_any_element();
         let bounds = self.bounds.clone();
@@ -475,6 +477,15 @@ impl AppWindow {
     }
 }
 
+impl AppWindow {
+    /// A docked pane's header actions as menu rows.
+    pub(super) fn pane_items(&self, id: &str) -> Vec<crate::menu::Item> {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return vec![] };
+        helper_bar::pane_actions(pane, self.mod_pane_hint(pane), true, None).into_iter()
+            .map(|a| crate::menu::Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true)).collect()
+    }
+}
+
 /// The least a docked header leaves its title and color swatch before the actions fold into More.
 const TITLE_ROOM: f32 = 120.;
 /// What one action button takes, with its gap (shortcut: fixed; measure the row if buttons clip).
@@ -485,7 +496,7 @@ fn fold_controls(room: f32, actions: usize) -> bool {
     room < TITLE_ROOM + BUTTON_ROOM * actions as f32
 }
 
-fn file_name(path: &str) -> String {
+pub(super) fn file_name(path: &str) -> String {
     Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
@@ -494,10 +505,8 @@ mod tests {
     use super::{Home, fold_controls};
     use serde_json::Value;
 
-    /// A PDF header in a 650 px panel with the 275 px tree: its body is 375 px, but the header spans 650.
     #[test]
     fn pdf_toolbar_folds_only_without_room() {
-        assert!(!fold_controls(375. + super::TREE_WIDTH, 8));
         assert!(!fold_controls(375., 8));
         assert!(fold_controls(300., 8));
         assert!(!fold_controls(300., 0));
@@ -505,7 +514,7 @@ mod tests {
 
     #[test]
     fn dockable_kinds_dock_by_default() {
-        let home = |a: &str, dockable| Home::parse(&serde_json::from_str::<Value>(a).unwrap(), dockable);
+        let home = |a: &str, dockable| Home::parse(&serde_json::from_str::<Value>(a).unwrap(), dockable, true);
         assert_eq!(home("{}", true), Ok(Home::Panel));
         assert_eq!(home("{}", false), Ok(Home::Canvas));
         assert_eq!(home(r#"{"place":"canvas"}"#, true), Ok(Home::Canvas));

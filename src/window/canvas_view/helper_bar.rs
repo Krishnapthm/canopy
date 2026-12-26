@@ -1,5 +1,6 @@
 //! Shared pane helper bars. See docs/site/content/panes.md.
 use super::*;
+use crate::settings::HeaderButton;
 
 /// One button of a pane's helper bar: an icon running an app command.
 pub(super) struct BarAction {
@@ -10,7 +11,7 @@ pub(super) struct BarAction {
 }
 
 /// The helper bar buttons for a pane, left to right. Expanded terminals split, zoom and
-/// close from their header. Sim panes also pin and dock in the Files panel before Connect.
+/// close from their header. Sim panes also pin and dock as a tab before Connect.
 /// Docked, the bar is the panel header's: it offers Move to canvas, and leaves out Expand and
 /// Close (the tab closes the pane).
 pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, docked: bool, mode: Option<FileMode>) -> Vec<BarAction> {
@@ -31,16 +32,15 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
         let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
         actions.insert(at, BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
     }
-    // Sims and dockable mod panes move between the canvas and the panel from their bar; a browser
-    // does it from its own menu.
-    if matches!(pane.kind, canvas::Kind::Sim { .. } | canvas::Kind::Mod { .. }) && canophy::traits(&pane.kind).dockable {
+    // Browsers, sims and dockable mod panes move between the canvas and a tab from their header.
+    if matches!(pane.kind, canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Mod { .. }) && canophy::traits(&pane.kind).dockable {
         let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
         let dock = |icon: &str, label: &str, docked: bool| BarAction { icon: icon.to_owned().into(), label: label.to_owned().into(), command: "canvas.pane_dock".into(), args: json!({"docked":docked}) };
         let extra = if docked {
             vec![dock("icons/layout-grid.svg", "Move to canvas", false)]
         } else {
             let (icon, label, pinned) = if pane.pinned.is_some() { ("icons/pin-off.svg", "Unpin", false) } else { ("icons/pin.svg", "Pin to screen", true) };
-            vec![BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_pin".into(), args: json!({"pinned":pinned}) }, dock("icons/panel-right.svg", "Open in panel", true)]
+            vec![BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_pin".into(), args: json!({"pinned":pinned}) }, dock("icons/open-tab.svg", "Open as tab", true)]
         };
         actions.splice(at..at, extra);
         if docked {
@@ -51,7 +51,7 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
         actions.retain(|action| !docked || action.command != "canvas.close");
         if !docked && let Some(path) = pane.path() {
             let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
-            actions.insert(at, BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(),
+            actions.insert(at, BarAction { icon: "icons/open-tab.svg".into(), label: "Open as tab".into(),
                 command: "preview.open".into(), args: json!({"path":path}) });
         }
     }
@@ -60,20 +60,13 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
 
 fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAction> {
     match &pane.kind {
-        canvas::Kind::Terminal { view, .. } => {
-            let mut actions = vec![
-                BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
-                BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
-            ];
-            if *view == canvas::TermView::Collapsed {
-                actions.insert(1, BarAction { icon: "icons/maximize-2.svg".into(), label: "Expand".into(), command: "canvas.expand".into(), args: json!({}) });
-                actions.push(BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) });
-            }
-            actions
-        }
+        canvas::Kind::Terminal { .. } => vec![
+            BarAction { icon: "icons/square-terminal.svg".into(), label: "Enter".into(), command: "canvas.enter".into(), args: json!({}) },
+            BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
+        ],
         canvas::Kind::File { path, .. } => vec![
             BarAction { icon: "icons/search.svg".into(), label: "Find".into(), command: "file.find".into(), args: json!({"pane":pane.id}) },
-            BarAction { icon: "icons/panel-right.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
+            BarAction { icon: "icons/open-tab.svg".into(), label: "Open as tab".into(), command: "preview.open".into(), args: json!({"path":path}) },
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ],
@@ -141,7 +134,10 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             ]);
             actions
         }
-        canvas::Kind::Browser { .. } | canvas::Kind::Sub { .. } => vec![],
+        canvas::Kind::Browser { .. } => vec![
+            BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
+            BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
+        ],
     }
 }
 
@@ -162,8 +158,7 @@ pub(super) fn sim_shutdown_action(pane: &str) -> BarAction {
     }
 }
 
-/// Device actions shared by the simulator pane and its pop-out.
-#[cfg(any(target_os = "macos", test))]
+/// Device actions shared by the simulator pane, its tab and its pop-out.
 pub(super) fn sim_device_actions() -> Vec<BarAction> {
     [
         ("icons/house.svg", "Home", "canvas.sim_home"),
@@ -217,7 +212,7 @@ impl AppWindow {
         }
         // Who holds a simulator or browser, and the way to take it back.
         if let Some(holder) = self.leases.holder(&pane.id) {
-            actions.insert(0, BarAction { icon: "icons/lock.svg".into(), label: format!("Held by {}: Release", self.pill_name(holder)).into(),
+            actions.insert(0, BarAction { icon: "icons/lock.svg".into(), label: format!("Held by {}: Release", self.terminal_name(holder)).into(),
                 command: "canvas.pane_release".into(), args: json!({"pane": pane.id}) });
         }
         if let canvas::Kind::Pdf { path, highlights } = &pane.kind {
@@ -246,31 +241,58 @@ impl AppWindow {
         actions
     }
 
-    /// The pane's actions as small header buttons: the one place pane controls live, for boxed
-    /// panes, expanded terminals and collapsed pills alike. Connect lights while the pane is wired.
-    pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Div {
-        let mut row = div().flex().flex_none().items_center();
-        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return row };
-        for (index, BarAction { icon, label, command, args }) in self.helper_actions(pane, cx).into_iter().enumerate() {
-            let id = pane.id.clone();
+    /// The header's buttons, `pane.header.button_list` in order, for boxed panes and terminals. A button shows only where it applies to the pane;
+    /// every other action is in the pane's right-click menu.
+    pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return vec![] };
+        let actions = self.helper_actions(pane, cx);
+        let terminal = pane.terminal().is_some();
+        let locked = self.canvas_state.locked();
+        let zoomed = self.canvas_state.tile.as_ref().map_or(true, |tile| tile.zoomed.as_deref() == Some(id));
+        let found = |wanted: &dyn Fn(&BarAction) -> bool| actions.iter().find(|a| wanted(a))
+            .map(|a| (a.icon.clone(), a.label.clone(), a.command.clone(), a.args.clone()));
+        let own = |icon: &'static str, label: &'static str, command: &str, args: Value| Some((icon.into(), label.into(), command.to_owned(), args));
+        self.tile_grip(id, cx).into_iter().chain(self.person.pane_header_button_list.iter().enumerate().filter_map(|(index, button)| {
+            let action: Option<(SharedString, SharedString, String, Value)> = match button {
+                HeaderButton::Color => return Some(self.pane_color_swatch(id, cx)),
+                HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || (a.command == "canvas.pane_dock" && a.args["docked"] == true)),
+                HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked),
+                // A terminal is a tab's pane; its close ends that pane.
+                HeaderButton::Close if terminal => own("mods/pane/close.svg", "Close", "pane.close", json!({"pane":id})),
+                HeaderButton::Close => found(&|a| a.command == "canvas.close"),
+                HeaderButton::SplitRight => own("mods/pane/split-right.svg", "Split right", "pane.split", json!({"pane":id,"direction":"right"})).filter(|_| terminal),
+                HeaderButton::SplitDown => own("mods/pane/split-down.svg", "Split down", "pane.split", json!({"pane":id,"direction":"down"})).filter(|_| terminal),
+                HeaderButton::Zoom => {
+                    let (icon, label) = if zoomed { ("mods/pane/unzoom.svg", "Unzoom") } else { ("mods/pane/zoom.svg", "Zoom") };
+                    own(icon, label, "pane.zoom", json!({"pane":id})).filter(|_| terminal && locked)
+                }
+                HeaderButton::Connect => found(&|a| a.command == "canvas.connect"),
+                HeaderButton::Orchestrator => found(&|a| a.command.starts_with("orchestrator.")),
+                HeaderButton::Source => found(&|a| a.command == "file.mode"),
+                HeaderButton::Search => found(&|a| a.command == "file.find" || a.command == "canvas.pdf_find"),
+            };
+            let (icon, label, command, args) = action?;
+            let binding = match button {
+                HeaderButton::SplitRight => "pane.split:right".to_owned(),
+                HeaderButton::SplitDown => "pane.split:down".to_owned(),
+                _ => command.clone(),
+            };
+            let id = id.to_owned();
             let active = command == "canvas.connect" && self.connect_on(&id);
-            let group = SharedString::from(format!("header-button-{id}-{index}"));
-            row = row.child(div().id(group.clone()).group(group.clone()).role(gpui::Role::Button).aria_label(label.clone())
-                .size(wpx(20.)).flex_none().flex().items_center().justify_center().rounded(wpx(4.))
-                .cursor_pointer().hover(|d| d.bg(c("hover"))).when(active, |d| d.bg(c("hover")))
-                .child(svg().path(icon).size(wpx(14.)).text_color(c(if active { "foreground" } else { "muted-foreground" }))
-                    .group_hover(group, |s| s.text_color(c("foreground"))))
-                .tooltip(strip_tooltip(label.to_string(), Some(&command)))
+            let name = format!("header-button-{id}-{index}");
+            Some(pane_action(SharedString::from(name.clone()), name, icon, label.clone(), active, cx)
+                .tooltip(strip_tooltip(label.to_string(), Some(&binding)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     // Connect draws a wire with the pointer; the keyboard's `c` runs canvas.connect.
                     if command == "canvas.connect" { return this.wire_start(&id, e.position(), window, cx); }
+                    // These name their pane, and leave the keyboard where it is.
+                    if command.starts_with("pane.") { return this.run(&command, args.clone(), window, cx); }
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![id.clone()];
                     this.run_key(&command, args.clone(), window, cx);
-                })));
-        }
-        row
+                })))
+        })).collect()
     }
 
     fn connect_on(&self, id: &str) -> bool {
@@ -288,12 +310,12 @@ impl AppWindow {
             .unwrap_or_default()
     }
 
-    /// One helper bar pill at scale `s`, positioned by its caller. `connected` highlights Connect.
+    /// One helper bar at scale `s`, positioned by its caller. `connected` highlights Connect.
     pub(super) fn bar(&self, id: &str, actions: Vec<BarAction>, s: f32, connected: bool, cx: &mut Context<Self>) -> Div {
         self.bar_in(bar_shell(s).flex_nowrap(), id, actions, s, connected, cx)
     }
 
-    /// The same buttons flat in a toolbar row (a docked pane's header), with no pill around them.
+    /// The same buttons flat in a toolbar row (a docked pane's header), with no shell around them.
     pub(super) fn toolbar(&self, id: &str, actions: Vec<BarAction>, connected: bool, cx: &mut Context<Self>) -> Div {
         self.bar_in(div().flex().flex_nowrap().items_center().gap(px(2.)), id, actions, 1., connected, cx)
     }
@@ -311,7 +333,7 @@ impl AppWindow {
             let target = id.to_owned();
             let group = SharedString::from(format!("bar-{id}-{command}-{label}"));
             let hint = state.actions.as_ref().and_then(|keys| keys.iter()
-                .find(|(section, _, action)| (section == "canvas-mode" || section == "layout:main") && action == &command)
+                .find(|(section, _, action)| (section == "canvas-mode" || section == "canvas") && action == &command)
                 .map(|(_, key, _)| key.clone())).unwrap_or_default();
             bar = bar.child(div().id(group.clone()).group(group.clone()).role(gpui::Role::Button).aria_label(label.clone())
                 .flex_none().h(px(24. * s)).min_w(px(24. * s)).when(hint.is_empty(), |d| d.w(px(24. * s)))
@@ -357,10 +379,8 @@ mod helper_bar_tests {
 
     #[test]
     fn actions_follow_the_pane_kind() {
-        let mut pane = canvas::Pane { id: "t1".into(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, view: canvas::TermView::Collapsed, agent: None }, rect: [0., 0., 220., 36.].into(), z: 1, space: None, color: None, pinned: None };
+        let mut pane = canvas::Pane { id: "t1".into(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, agent: None }, rect: [0., 0., 800., 500.].into(), z: 1, space: None, color: None, pinned: None };
         let commands = |pane: &canvas::Pane| pane_actions(pane, None, false, None).into_iter().map(|a| a.command).collect::<Vec<_>>();
-        assert_eq!(commands(&pane), ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]);
-        pane.set_term_view(canvas::TermView::Open);
         assert_eq!(commands(&pane), ["canvas.enter", "canvas.connect"]);
         pane.kind = canvas::Kind::File { path: "/tmp/a.md".into(), role: canvas::FileRole::Doc };
         assert_eq!(commands(&pane), ["file.mode", "file.find", "preview.open", "canvas.connect", "canvas.close"]);
@@ -370,8 +390,8 @@ mod helper_bar_tests {
         assert_eq!(pane_actions(&pane, Some(&hint), false, None).into_iter().map(|a| a.command).collect::<Vec<_>>(), ["canvas.pane_set", "canvas.connect", "canvas.close"]);
         assert_eq!(commands(&pane), ["canvas.connect", "canvas.close"]);
         pane.kind = serde_json::from_value(json!({"kind":"browser","props":{"url":"http://localhost:3000","home":"http://localhost:3000"}})).unwrap();
-        assert!(commands(&pane).is_empty());
-        assert!(pane_actions(&pane, None, true, None).is_empty());
+        assert_eq!(commands(&pane), ["canvas.pane_pin", "canvas.pane_dock", "canvas.connect", "canvas.close"]);
+        assert_eq!(pane_actions(&pane, None, true, None).into_iter().map(|a| a.command).collect::<Vec<_>>(), ["canvas.pane_dock", "canvas.connect"]);
         pane.kind = canvas::Kind::Sim { udid: String::new() };
         assert_eq!(commands(&pane), ["canvas.sim_device", "canvas.sim_hub", "canvas.pane_pin", "canvas.pane_dock", "canvas.connect", "canvas.close"]);
         // Pinned, the same button unpins it.
@@ -390,21 +410,19 @@ mod helper_bar_tests {
         assert_eq!(super::sim_shutdown_action(&pane.id).args["pane"], pane.id);
         assert_eq!(sim_device_actions().into_iter().map(|a| a.command).collect::<Vec<_>>(),
             ["canvas.sim_home", "canvas.sim_refresh", "canvas.sim_screenshot", "canvas.sim_record", "canvas.sim_annotate"]);
-        pane.kind = canvas::Kind::Sub { parent: "t1".into(), sub: "a".into() };
-        assert!(pane_actions(&pane, None, false, None).is_empty());
     }
     /// Quick command actions preserve the view controls and target the same terminal.
     #[test]
     fn quick_command_actions_park_and_stop() {
-        let actions = ["canvas.enter", "canvas.expand", "canvas.connect", "canvas.close"]
+        let actions = ["canvas.enter", "canvas.connect", "canvas.close"]
             .into_iter().map(|command| BarAction {
                 icon: "".into(), label: "".into(), command: command.into(), args: json!({}),
             }).collect();
         let actions = command_actions(actions, "t7");
         let commands: Vec<_> = actions.iter().map(|a| a.command.as_str()).collect();
-        assert_eq!(commands, ["canvas.enter", "canvas.expand", "terminal.park", "terminal.kill"]);
+        assert_eq!(commands, ["canvas.enter", "terminal.park", "terminal.kill"]);
+        assert_eq!(actions[1].args, json!({"terminal":"t7"}));
         assert_eq!(actions[2].args, json!({"terminal":"t7"}));
-        assert_eq!(actions[3].args, json!({"terminal":"t7"}));
     }
 
     #[test]

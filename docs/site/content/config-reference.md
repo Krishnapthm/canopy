@@ -10,7 +10,7 @@ A new install lists every setting, commented out at its default. Uncomment a lin
 ```toml
 [tile]
 gap = 4
-corner_radius = 0
+toolbar = "tucked"
 
 [terminal]
 font_size = 14
@@ -31,8 +31,8 @@ Each section is explained on the page of the feature it changes.
 | `[pane.helper]` | [panes](panes#config) |
 | `[pane.title]` | [panes](panes#config) |
 | `[canvas]` | [canvas](canvas#config) |
+| `[changes]` | [files](files#config) |
 | `[tile]` | [canvas](canvas#config) |
-| `[status]` | [agents](agents#config) |
 | `[browser]` | [browser](browser#config) |
 | `[visuals]` | [visuals](visuals#config) |
 | `[agents]` | [teach agents](teach-agents#config) |

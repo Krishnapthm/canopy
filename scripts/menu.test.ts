@@ -25,13 +25,12 @@ test("every canvas menu item passes only declared args, with the required ones",
     { tab: "canvas-empty", target: empty },
     { tab: "canvas-agents", target: empty },
     { tab: "canvas-empty", target: { ...empty, space: null, machine: null } },
-    { tab: "canvas-editors", target: { path: "/tmp/file.rs", editors: [{ key: "vscode", name: "VS Code", icon: "icons/program.svg" }] } },
     { tab: "canvas-space", target: { id: "s1" } },
     { tab: "canvas-colors", target: { id: "s1" } },
     { tab: "canvas-arrange", target: { space: "s1" } },
     { tab: "canvas-wire", target: { a: "t1", b: "t2" } },
     { tab: "canvas-card", target: card },
-    { tab: "canvas-card", target: { ...card, popped: true, finished: true } },
+    { tab: "canvas-card", target: { ...card, popped: true } },
   ];
   let checked = 0;
   for (const menu of menus) {

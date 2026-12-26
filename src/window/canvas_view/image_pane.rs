@@ -179,7 +179,7 @@ impl AppWindow {
     ) -> AnyElement {
         let source = Path::new(path);
         let title = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let detail = source.parent().unwrap_or(source).to_string_lossy().into_owned();
+        let detail = super::header_folder(source);
         let target = crate::comments::Target::Image(source.to_owned());
         self.pane_card(card, "icons/image.svg".into(), title, detail, None, self.image_body(card, path, target, cx), camera, cx)
     }
@@ -199,7 +199,7 @@ impl AppWindow {
             self.canvas_state.doc.camera.zoom()
         };
         // Children are clipped to a square, so on the canvas the image rounds its own corners like the frame.
-        let corner = wpx(if self.canvas_state.doc.docked(&id) { 0. } else { (self.canvas_corner_radius() - canophy::layout::BORDER).max(0.) });
+        let corner = wpx(if self.canvas_state.doc.docked(&id) { 0. } else { (self.canvas_corner_radius(cx) - canophy::layout::BORDER).max(0.) });
         let selection = self
             .canvas_state
             .region

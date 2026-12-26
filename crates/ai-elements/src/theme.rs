@@ -5,16 +5,18 @@ use std::{sync::Arc, time::Duration};
 use gpui::{App, BoxShadow, FontFeatures, Global, Hsla, Pixels, Rems, SharedString, point, px, rems, rgb, rgba};
 use gpui_base::{Easing, Transition};
 
+use crate::surface::Surfaces;
+
 /// The UI font size the app sets the rem to at 100% zoom.
-const REM: f32 = 13.;
+pub const REM: f32 = 13.;
 
 /// `n` CSS px at 100% (see the crate docs).
 pub fn u(n: f32) -> Rems { rems(n / REM) }
 
-/// The corner radii of `--radius: 0.625rem`, for [`u`].
+/// Corner radii, for [`u`]: small parts inside a control, controls, blocks.
 pub const RADIUS_SM: f32 = 6.;
 pub const RADIUS_MD: f32 = 8.;
-pub const RADIUS_LG: f32 = 10.;
+pub const RADIUS_LG: f32 = 12.;
 
 /// How much room a component has. Tailwind's breakpoints ask the window; a pane can be any width
 /// on the canvas, in the dock or in a tile, so these ask the pane.
@@ -52,8 +54,12 @@ pub struct Tokens {
     pub muted_foreground: Hsla,
     pub accent: Hsla,
     pub accent_foreground: Hsla,
+    /// The one fill of whatever is selected.
+    pub selected: Hsla,
+    /// Counts, hints and other text behind the muted one.
+    pub faint: Hsla,
     pub destructive: Hsla,
-    /// Marks what costs more than usual.
+    /// Marks what needs the user or costs more than usual.
     pub warning: Hsla,
     /// Marks the choice in use.
     pub info: Hsla,
@@ -64,6 +70,8 @@ pub struct Tokens {
     pub selection: Hsla,
     pub font_sans: SharedString,
     pub font_mono: SharedString,
+    /// The layout's surfaces.
+    pub surfaces: Surfaces,
 }
 
 impl Global for Tokens {}
@@ -80,7 +88,9 @@ impl Tokens {
     pub fn light() -> Self {
         let (white, ink, soft) = (rgb(0xffffff).into(), rgb(0x0a0a0a).into(), rgb(0xf5f5f5).into());
         let strong = rgb(0x171717).into();
+        let line = rgb(0xe5e5e5).into();
         Self {
+            surfaces: Surfaces::flat(rgb(0xfbfbfb).into(), white, white, line), selected: rgba(0x00000012).into(), faint: rgba(0x00000091).into(),
             dark: false, background: white, foreground: ink, popover: white, popover_foreground: ink,
             primary: strong, primary_foreground: rgb(0xfafafa).into(), secondary: soft, secondary_foreground: strong,
             muted: soft, muted_foreground: rgb(0x737373).into(), accent: soft, accent_foreground: strong,
@@ -93,6 +103,7 @@ impl Tokens {
     pub fn dark() -> Self {
         let (ink, card, soft, text) = (rgb(0x0a0a0a).into(), rgb(0x171717).into(), rgb(0x262626).into(), rgb(0xfafafa).into());
         Self {
+            surfaces: Surfaces::flat(rgb(0x1b1b1b).into(), rgb(0x121212).into(), rgb(0x252525).into(), rgba(0xffffff1a).into()), selected: rgba(0xffffff1a).into(), faint: rgba(0xffffff80).into(),
             dark: true, background: ink, foreground: text, popover: card, popover_foreground: text,
             primary: rgb(0xe5e5e5).into(), primary_foreground: card, secondary: soft, secondary_foreground: text,
             muted: soft, muted_foreground: rgb(0xa1a1a1).into(), accent: soft, accent_foreground: text,
@@ -108,8 +119,8 @@ pub(crate) fn no_ligatures() -> FontFeatures {
     FontFeatures(Arc::new(["calt", "liga"].map(|tag| (tag.to_owned(), 0)).into()))
 }
 
-/// Tailwind's `transition-*` default: 150 ms, cubic-bezier(0.4, 0, 0.2, 1).
-pub fn color_transition() -> Transition { css_transition(150) }
+/// A hover change: 120 ms, cubic-bezier(0.4, 0, 0.2, 1).
+pub fn color_transition() -> Transition { css_transition(120) }
 
 /// `ms` on the same curve.
 pub fn css_transition(ms: u64) -> Transition {

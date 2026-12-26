@@ -28,7 +28,7 @@ impl FileMode {
     }
 }
 
-/// One editor instance of a file: the Files panel, or a canvas file pane. Each keeps its own
+/// One editor instance of a file: its tab, or a canvas file pane. Each keeps its own
 /// mode and draft, so a panel tab and a card of the same file never change each other.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum FileHost {
@@ -116,6 +116,28 @@ pub(super) fn file_host_mode(path: &str, mode: FileMode) -> FileMode {
 }
 
 /// A card viewer gets its pane id, so its dirty reports name the editor they come from.
+/// Markdown in the design's look: tables, code blocks and quotes with 12 px corners.
+fn preview_style(cx: &App) -> gpui_base::TextViewStyle {
+    use ai_elements::u;
+    let t = ai_elements::Tokens::of(cx);
+    let theme = gpui_base::Theme::global(cx);
+    let block = || gpui::StyleRefinement::default().rounded(u(12.));
+    let text = t.foreground;
+    gpui_base::TextViewStyle::from_theme(&theme)
+        .with_foreground(text.opacity(text.a * 0.87))
+        .with_paragraph_gap(u(12.))
+        .with_heading(move |level| {
+            let heading = gpui::StyleRefinement::default().text_color(text).font_weight(FontWeight::SEMIBOLD);
+            match level { 1 => heading.text_size(u(26.)), 2 => heading.text_size(u(17.)), _ => heading }
+        })
+        .with_code_background(t.surfaces.pane.background)
+        .with_code_block(block().border_color(t.border).pt_0())
+        .with_table(block().bg(gpui::transparent_black()).text_size(u(14.)))
+        .with_table_head(gpui::StyleRefinement::default().bg(gpui::transparent_black()).text_color(t.faint))
+        .with_table_cell(gpui::StyleRefinement::default().px(u(16.)).py(u(9.)).border_r_0())
+        .with_blockquote(block().border_l_0().bg(text.opacity(0.05)).px(u(16.)).py(u(12.)))
+}
+
 pub(super) fn viewer_slot(path: &str, host: FileHost) -> (String, Instance) {
     let slot = host.slot(path);
     let path = Path::new(path);
@@ -312,7 +334,7 @@ impl AppWindow {
         Ok(())
     }
 
-    /// The body of an open file, the same in the Files panel and on a canvas file card,
+    /// The body of an open file, the same in a tab and on a canvas file card,
     /// with the find bar over it while open.
     pub(super) fn file_body(
         &self,
@@ -346,9 +368,25 @@ impl AppWindow {
             .h_full()
             .overflow_hidden();
         let kind = file_kind(Path::new(path));
+        let is_plan = match &host {
+            FileHost::Panel => self.canvas_state.file.as_ref().is_some_and(|tab| matches!(tab,
+                canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == path)),
+            FileHost::Card { pane } => self.canvas_state.doc.panes.iter().any(|card| card.id == *pane
+                && matches!(&card.kind, canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == path)),
+        };
+        let target = if is_plan {
+            crate::comments::Target::Plan(Path::new(path).to_owned())
+        } else {
+            crate::comments::Target::File(Path::new(path).to_owned())
+        };
         if self.canvas_state.shown_mode(&host, path) == FileMode::Source {
+            let (slot, target) = (host.slot(path), target.clone());
             return body
-                .child(self.render_slot(&host.slot(path), cx))
+                .on_mouse_up(MouseButton::Left, cx.listener({
+                    let slot = slot.clone();
+                    move |this, e: &MouseUpEvent, _, cx| this.offer_source_selection(target.clone(), &slot, e.position, cx)
+                }))
+                .child(self.render_slot(&slot, cx))
                 .into_any_element();
         }
         let (x, y): (gpui::DefiniteLength, gpui::DefiniteLength) = if panel {
@@ -375,17 +413,6 @@ impl AppWindow {
                 .child("Loading file")
                 .into_any_element();
         };
-        let is_plan = match &host {
-            FileHost::Panel => self.canvas_state.file.as_ref().is_some_and(|tab| matches!(tab,
-                canvas::PanelTab::File { path: open, role: canvas::FileRole::Plan, .. } if open == path)),
-            FileHost::Card { pane } => self.canvas_state.doc.panes.iter().any(|card| card.id == *pane
-                && matches!(&card.kind, canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == path)),
-        };
-        let target = if is_plan {
-            crate::comments::Target::Plan(Path::new(path).to_owned())
-        } else {
-            crate::comments::Target::File(Path::new(path).to_owned())
-        };
         let app = cx.weak_entity();
         let copy_app = app.clone();
         let copied = self.canvas_state.copied_code.as_ref().map(|(code, _)| code.clone());
@@ -397,6 +424,12 @@ impl AppWindow {
                 .scrollable(true)
                 .px(x)
                 .py(y)
+                // The page's own measure: at most 760 wide and centered.
+                .when(panel, |view| {
+                    let width = self.bounds.borrow().get(&format!("file-comments:{target:?}")).map_or(0., |b| f32::from(b.size.width));
+                    let rem = settings::ui_font_size() / ai_elements::REM;
+                    view.px(px(((width - 760. * rem) / 2.).max(0.) + 32. * rem)).pt(ai_elements::u(18.)).pb(ai_elements::u(70.))
+                })
                 .image_source(move |url| match image_ref(url, &folder) {
                     // shortcut: one stat per drawn image per frame, cache by path if long image galleries scroll slowly.
                     ImageRef::Local(path) if drawable(&path) => Some(path.into()),
@@ -436,12 +469,12 @@ impl AppWindow {
                         }
                     });
                 });
-        let theme = gpui_base::Theme::global(cx);
-        let style = gpui_base::TextViewStyle::from_theme(&theme)
-            .with_code_block(gpui::StyleRefinement::default().rounded(theme.tokens.radius.md));
+        let style = preview_style(cx);
         let preview = preview.style(if is_plan { style.with_selection(c("plan-selection")) } else { style });
         let selection_target = target.clone();
-        let preview = div().size_full().child(preview).when(kind != FileKind::Word, |body| {
+        let preview = div().size_full().child(preview)
+            .when(panel, |body| body.text_size(ai_elements::u(15.)).line_height(relative(1.65)))
+            .when(kind != FileKind::Word, |body| {
             body.on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, window, cx| {
                 this.quote_selection(selection_target.clone(), &quote_view, e.position, window, cx);
             }))
@@ -487,10 +520,11 @@ impl AppWindow {
         let at = point.map(|point| [point[0] - origin[0], point[1] - origin[1]]).unwrap_or([12., 46.]);
         let width = bounds.map_or(316., |bounds| f32::from(bounds.size.width));
         let height = bounds.map_or(140., |bounds| f32::from(bounds.size.height));
-        let card_width = (width - 16.).clamp(0., 300.);
+        let card_width = (width - 16.).clamp(0., 360.);
         let left = at[0].clamp(8., (width - card_width - 8.).max(8.));
-        let top = (at[1] + 8.).clamp(8., (height - 104.).max(8.));
-        let active = self.canvas_state.text_comment_editor.as_ref().filter(|(open, _)| open == target).cloned();
+        let top = (at[1] + 8.).clamp(8., (height - 136.).max(8.));
+        // A diff line's card is drawn by the Changes tab, never here as well: one input, one place.
+        let active = self.canvas_state.text_comment_editor.as_ref().filter(|(open, id)| open == target && !self.diff_comments().iter().any(|c| &c.3 == id)).cloned();
         Some(div().absolute().top_0().left_0().size_full()
             .when_some(header, |layer, header| layer.child(div().absolute().top(px(6.)).right(px(8.))
                 .rounded(px(ui::RADIUS_SM)).border_1().border_color(c("border")).bg(c("popover")).child(header)))

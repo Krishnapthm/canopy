@@ -531,13 +531,12 @@ impl Switch {
     }
 }
 
-/// A pick in the header (a project, New thread, Follow the active space) made while the chat was
+/// A pick in the header (a project, Follow the active space) made while the chat was
 /// busy: it waits, so that no turn is ended or left behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Move {
     Follow,
     To { slug: String, thread: ThreadId },
-    New,
 }
 
 /// What became of a [`Switch`].
@@ -781,6 +780,9 @@ impl Chat {
     /// The space the running turn's actions went to, if they left the thread's.
     pub fn going(&self) -> Option<&Project> { self.going.as_ref() }
 
+    /// The spaces as last given, with the names the header shows.
+    pub fn spaces(&self) -> &[(Project, String)] { &self.spaces }
+
     /// The window's spaces changed or the active one did. Returns whether the thread changed.
     /// While the chat is busy it keeps its thread, whoever switched: it follows the space shown,
     /// and makes a pick that waited, when all of it has ended. Only a switch of the turn's own
@@ -817,7 +819,6 @@ impl Chat {
                 None => {}
                 Some(Move::Follow) => c.follow = true,
                 // In the project the chat is in by now, which is where the person looks.
-                Some(Move::New) => c.thread_id = ThreadId::fresh(),
                 Some(Move::To { slug, thread }) => match c.project(&slug, &thread) {
                     Ok(project) => (c.follow, c.pick, c.thread_id) = (false, project, thread),
                     Err(e) => c.lost = Some(e),
@@ -880,10 +881,20 @@ impl Chat {
         saved.map(|t| Project { folder: t.meta().folder, slug: t.project }).ok_or_else(|| format!("no project {slug:?}: it is not a space folder"))
     }
 
-    /// A new, empty thread of the current project. While the chat is busy, it waits.
-    pub fn new_thread(&mut self) {
-        self.held = None;
-        if self.busy() { self.held = Some(Move::New); return; }
+    /// Starts the shown thread over: its history moves to a thread of its own, which the project
+    /// list still has, and this one is empty. For a thread too long to go on.
+    pub fn start_over(&mut self) -> Result<(), String> {
+        if self.busy() { return Err("A turn is running: stop it first.".into()); }
+        self.thread().and_then(|t| t.set_aside(&ThreadId::fresh())).map_err(|e| format!("Could not start over: {e}"))?;
+        self.overflow = Overflow::None;
+        self.undone.clear();
+        self.reset();
+        Ok(())
+    }
+
+    /// A test's extra thread of the current project.
+    #[cfg(test)]
+    pub fn extra_thread(&mut self) {
         self.moving(|c| c.thread_id = ThreadId::fresh());
     }
 
@@ -891,7 +902,6 @@ impl Chat {
     pub fn waiting_pick(&self) -> Option<String> {
         Some(match self.held.as_ref()? {
             Move::Follow => "the active space".into(),
-            Move::New => "a new thread".into(),
             Move::To { slug, .. } if slug == ProjectSlug::general().as_str() => "General".into(),
             Move::To { slug, .. } => self.spaces.iter().find(|(p, _)| p.slug.as_str() == slug).map_or_else(|| slug.clone(), |(_, name)| name.clone()),
         })
@@ -1656,7 +1666,7 @@ impl Chat {
         if let Some((_, Fix::Compact)) = &m.problem {
             if self.overflow == Overflow::Retried {
                 self.overflow = Overflow::None;
-                m.problem = Some(("The thread is still too long for the model's context window after folding it. Start a new thread, or pick a model with a larger window.".into(), Fix::None));
+                m.problem = Some(("The thread is still too long for the model's context window after folding it. Send a shorter message, pick a model with a larger window, or start over.".into(), Fix::StartOver));
             } else {
                 // No toast: once the turn ends the older turns are folded and the message goes again.
                 self.overflow = Overflow::Folding;
@@ -2034,11 +2044,11 @@ mod tests {
         assert!(!chat.set_spaces(spaces.clone(), b.clone()));
         assert_eq!(chat.current(), &a);
         assert!(chat.pick_project(Some("nope-00000000"), None).is_err());
-        // Following again returns to the active space; a new thread of the same project is its own thread.
+        // Following again returns to the active space; another thread of the same project is its own thread.
         assert!(chat.pick_project(None, None).unwrap());
         assert_eq!(chat.current(), &b);
         let main = chat.thread_id.clone();
-        chat.new_thread();
+        chat.extra_thread();
         assert_ne!(chat.thread_id, main);
         // Unfollowing returns to the earlier pick, on that project's own main thread.
         assert!(chat.set_follow(false) && chat.current() == &a && chat.thread_id == ThreadId::main());
@@ -2101,7 +2111,7 @@ mod tests {
         let spaces = || vec![(old.clone(), "old".to_owned()), (new.clone(), "new".to_owned())];
         chat.set_spaces(spaces(), old.clone());
         // Started from an extra thread of the old space, which no other list names.
-        chat.new_thread();
+        chat.extra_thread();
         let extra = chat.thread_id.clone();
         chat.add_helper(Entry::Helper { pane: "t9".into(), name: "fix".into(), task: "go".into() }).unwrap();
         chat.set_spaces(spaces(), new.clone());
@@ -2326,7 +2336,7 @@ mod tests {
         let helper = |pane: &str| Entry::Helper { pane: pane.into(), name: "h".into(), task: "go".into() };
         chat.set_spaces(vec![], space("/work/a"));
         chat.add_helper(helper("t1")).unwrap();
-        chat.new_thread();
+        chat.extra_thread();
         chat.add_helper(helper("t2")).unwrap();
         // A second run reads them from disk, then adds its own.
         let mut again = Chat::new(Store::new(dir.clone()), true);
@@ -2387,10 +2397,10 @@ mod tests {
         let a = space("/work/a");
         let spaces = || vec![(a.clone(), "a".to_owned())];
         chat.set_spaces(spaces(), a.clone());
-        chat.new_thread();
+        chat.extra_thread();
         chat.thread().unwrap().append(Entry::User { text: "fix the login".into() }).unwrap();
         let extra = chat.thread_id.clone();
-        chat.new_thread();
+        chat.extra_thread();
         // Its space is closed, and the chat is elsewhere.
         chat.set_spaces(vec![], Project::general());
         let row = chat.state(&none, &person).threads.into_iter().find(|t| t.id == extra).unwrap();
@@ -2516,8 +2526,15 @@ mod tests {
         assert!(again.text.starts_with("<canvas") && again.text.ends_with("\n\nq4"), "{}", again.text);
         let again = chat.on_event(generation, BrainEvent::Error { message: "too long".into(), fix: Fix::Compact }, 0).unwrap();
         let (message, fix) = again.problem.unwrap();
-        assert!(message.contains("still too long") && fix == Fix::None, "{message}");
+        assert!(message.contains("still too long") && fix == Fix::StartOver, "{message}");
         assert!(chat.overflow != Overflow::Folding);
+        assert!(chat.start_over().is_err(), "not while the turn runs");
+        chat.on_event(generation, BrainEvent::TurnDone { usage: low, cost: None }, 0).unwrap();
+        // Starting over empties this thread and keeps what was said in another.
+        chat.start_over().unwrap();
+        let thread = chat.thread().unwrap();
+        assert!(thread.entries().is_empty() && thread.summary().is_empty() && thread.meta().sessions.is_empty());
+        assert!(chat.store.threads().iter().any(|t| t.entries().iter().any(|e| matches!(&e.entry, Entry::User { text } if text == "q4"))));
         chat.shutdown();
         std::fs::remove_dir_all(dir).ok();
     }
@@ -2594,7 +2611,7 @@ mod tests {
         assert!(!chat.listed(first, Listing::default()));
         assert!(chat.listed(second, Listing { installed: vec!["claude".into()], found }));
         let state = chat.state(&none, &person);
-        assert_eq!(json!(state.model_groups), json!([{ "brain": "claude", "label": "Claude Code", "kind": "cli", "icon": "icons/claude.svg", "tint": false, "access": "signed_out", "models": [] }]));
+        assert_eq!(json!(state.model_groups), json!([{ "brain": "claude", "label": "Claude Code", "kind": "cli", "icon": "icons/claude.svg", "tint": true, "access": "signed_out", "models": [] }]));
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -2957,8 +2974,8 @@ mod tests {
         chat.pick_project(Some(new.slug.as_str()), None).unwrap();
         assert_eq!((chat.current(), chat.running(), chat.waiting_pick().as_deref()), (&old, true, Some("new")));
         // A later pick replaces it, and the shown thread cancels it.
-        chat.new_thread();
-        assert_eq!(chat.waiting_pick().as_deref(), Some("a new thread"));
+        chat.pick_project(Some(other.slug.as_str()), None).unwrap();
+        assert_eq!(chat.waiting_pick().as_deref(), Some("other"));
         chat.pick_project(Some(old.slug.as_str()), None).unwrap();
         assert!(chat.waiting_pick().is_none() && chat.running() && chat.is_live());
         // It wins over the space the person moved to, after an error too.
@@ -2970,22 +2987,14 @@ mod tests {
         chat.on_event(generation, BrainEvent::TurnDone { usage: TokenUsage::default(), cost: None }, 0).unwrap();
         assert!(chat.set_spaces(spaces(), other.clone()));
         assert_eq!((chat.current(), chat.waiting_pick()), (&new, None));
-        // A dead process ends the turn too. Follow and New thread wait the same way.
+        // A dead process ends the turn too. Follow waits the same way.
         let generation = attach(&mut chat);
         chat.send("go", "claude", Scene::default());
         chat.pick_project(None, None).unwrap();
         assert_eq!(chat.current(), &new);
         chat.detach(generation);
         assert!(chat.set_spaces(spaces(), other.clone()) && chat.current() == &other);
-        attach(&mut chat);
-        chat.send("go", "claude", Scene::default());
-        let thread = chat.thread_id.clone();
-        chat.new_thread();
-        assert!(chat.running() && chat.thread_id == thread);
-        chat.detach(chat.generation());
-        // Following: the new thread is one of the space shown by then.
         assert!(chat.set_spaces(spaces(), old.clone()));
-        assert!(chat.current() == &old && chat.thread_id != ThreadId::main());
         // A space closed meanwhile, with nothing saved: said, not opened.
         attach(&mut chat);
         chat.send("go", "claude", Scene::default());

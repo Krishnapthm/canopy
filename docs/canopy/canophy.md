@@ -21,17 +21,16 @@ These are product decisions. Code that breaks one is a bug, whatever the test su
 Only overlay chrome keeps its screen size: helper bars, annotation controls, resize grips, the selection outline, wires and the marquee.
 The canvas places a horizontal annotation bar below its pane when possible and
 uses the shared helper placement to keep it clear of panes and window edges.
-An expanded terminal header can move below the body or be hidden. Its configured
+A terminal header can move below the body or be hidden. Its configured
 height applies in world pixels, and layout takes it out of the terminal grid area.
 
 **2. A pane the person opens eases the camera to 100%.** Panes an agent creates never move
 the camera. When one lands out of view, a toast with a jump action says so.
 
-**3. The Files panel shrinks the canvas.** The canvas keeps its left edge and reveals the
-entered pane when the panel covers it.
+**3. Panels beside the canvas shrink it.** The canvas reveals the entered pane when one covers
+it. A panel that floats over the canvas takes no room, and fitting keeps clear of it.
 
-**4. Zoom and collapse never change a terminal's grid.** Resizing reflows it during the drag.
-Collapsing hides the grid but keeps its last open size for expansion.
+**4. Zoom never changes a terminal's grid.** Resizing reflows it during the drag.
 
 **5. With Zoom on pane entry enabled, entering a pane eases the camera to 100%.** Leaving
 restores the view from before entry unless you pan or zoom while inside.
@@ -51,18 +50,20 @@ prototype still resizes its page. PDFs keep their bitmaps while the camera moves
 refresh their raster scale after it settles.
 
 **9. Closing the last browser tab closes its pane.** This applies on the canvas, in the
-Files panel and in a pop-out.
+tab and in a pop-out.
 
-**10. Plain scroll moves the content you're working in.** A pane that scrolls gets the wheel
-when entered on the canvas (double-click), docked or popped out, even at its edge, so the
-canvas never pans under it. Over any other pane, plain scroll pans the canvas, and
-Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, the Files panel tab) keeps its
-own scroll.
+**10. Plain scroll moves the content you're working in.** A pane gets the wheel when entered on
+the canvas (double-click), docked or popped out, even at the ends of its content, so the canvas
+never pans under it. Over any other pane, plain
+scroll pans the canvas, and Cmd/Ctrl+wheel always zooms it. Each view of a file (a pane, its
+tab) keeps its own scroll.
 
-**11. A press moves a pane until you enter it.** On a terminal, file or PDF pane you have not
-entered (double-click), pressing anywhere selects the pane and dragging moves it; its content
-never sees the press. A browser page enters on a click, and an image or mod pane's body always
-takes the press. `Traits.enter` declares which, and `press_owner` decides.
+**11. A press moves a pane until you enter it.** On any pane you have not entered, pressing
+anywhere selects it and dragging moves it; its content never sees the press (`press_owner`).
+A double-click enters every kind the same way (`enter_pane`), and a pane being annotated takes
+its marks without it. `Traits.enter` says what entering gives: a `Program` (terminal, web page,
+live visual) keeps Escape and leaves by the leave key or a press outside; `Content` (file,
+image, PDF, note and mod, simulator) also leaves by Escape (`escape_leaves`).
 
 **12. Tile view locks the canvas camera and free placement.** `State::step` drops hand
 intents for pan, zoom, move and pane edge resize. `glide_to` leaves the camera alone.
@@ -74,6 +75,24 @@ every tiled terminal together (`Tile::text`, which starts at the canvas zoom fro
 before entry clamped to 0.5..1, drawn through each terminal's `tile_zoom`
 override), so tiles read alike whatever their canvas text zoom. Leaving tile view
 restores the previous camera, the saved pane positions and each terminal's own text zoom.
+Terminals, agents and boxed panes all tile. No wires are drawn. A save made while tiled writes what
+leaving would (`tile::put_back`); a pane the grid took in after it began is placed clear of the rest. Cell edges are snapped to device pixels, so one line
+stays one line. The toolbar rises over the grid and never resizes a cell. When a side moves the
+cells, programs hear of their new size once it rests (`fit::SETTLE`), as in law 13.
+
+**13. A fitted pane sits between the sides.** Fitting one pane puts it at 100%, centered in the
+room between the canvas's sides, at most 860 px wide (a simulator 420) with side padding of 6% of
+that room and at most `canvas.fit_padding`, 64 px (`open::smart_fit`, `Traits.fit_width`). It follows the sides in the
+same frame, so the padding stays equal while one opens, closes or is dragged. The fit is a view,
+held by the window and never saved: a pan, a zoom, or anything that places a pane of the row ends
+it and puts every saved place and size back. A terminal's program hears of a new size once the
+sides rest, not on every frame of a drag.
+
+Every other pane of the place stands in one row with it (`open::fit_row`), in pane-number order,
+32 px apart, with the same top and height, so nothing overlaps. Stepping to another pane only moves
+the camera, and a press on a neighbour steps to it. Only the fitted terminal's grid is resized: a
+neighbour keeps its own grid, drawn in the row's box (`Reflow::Keep`). Panes that float (pinned,
+popped out, tabs) are not in the row, and only the pinned ones are drawn over it. A pane that opens or closes joins or leaves the row.
 
 ## The pieces
 
@@ -92,7 +111,7 @@ restores the previous camera, the saved pane positions and each terminal's own t
 | `check` | `check.rs` | The invariants (no bad rects, nothing below its min, zoom in range, the camera round trip, camera actions leaving panes where they are). |
 
 A frame goes like this. Input becomes an `Intent`, `step` applies it, the window runs push
-(`solve_layout`, which needs each pill's measured size), and render calls `layout` for each
+(`solve_layout`), and render calls `layout` for each
 pane and wraps its subtree in `ScaledPane::new(layout.scale, ...)`. `sync_panes` then hands
 each live view what it needs from the layout: a terminal its scale and `body_world` (its
 grid comes from `body_world`, so zoom cannot change it), and a PDF its world body size

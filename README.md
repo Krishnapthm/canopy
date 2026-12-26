@@ -12,13 +12,13 @@
 
 canopy puts your coding agents, terminals, browser and an iOS simulator on a single figma like canvas. wire agents with browsers/simulators, let them interract, see which one is waiting on you, and open files. close the window and everything keeps running.
 
-![Claude Code and Codex on one canvas, each wired to the page it is fixing: a web bag in a browser pane and an iPhone checkout in a simulator pane](docs/readme/hero.jpg)
+![Claude Code and Codex wired together on one canvas above a dev server and a test run, with the project's files on the left and the orchestrator on the right](docs/readme/hero.jpg)
 
 ## What you can do
 
 ### Everything is a pane
 
-a project gets a space, and a space is a canvas. terminals, agents (Claude Code, Codex and any other CLI you have installed), web pages, iOS simulators, files, PDFs and notes are all panes on it. drag them, pan and pinch to zoom, or fit everything with `F`. above, Claude Code works on the web bag while Codex works on the iPhone checkout, each next to the thing it is changing. see [panes](https://krishnapthm.github.io/canopy/docs/panes/) and [canvas](https://krishnapthm.github.io/canopy/docs/canvas/).
+a project gets a space, and a space is a canvas. terminals, agents (Claude Code, Codex and any other CLI you have installed), web pages, iOS simulators, files, PDFs and notes are all panes on it. drag them, pan and pinch to zoom, or fit everything with `F`. above, Claude Code and Codex work side by side, with a dev server and a test run below them. see [panes](https://krishnapthm.github.io/canopy/docs/panes/) and [canvas](https://krishnapthm.github.io/canopy/docs/canvas/).
 
 ### Wire an agent to what it works on
 

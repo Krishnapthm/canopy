@@ -385,13 +385,13 @@ test("branch refresh removes expanded folders that disappeared and publishes the
     code: 0, stdout: args[0] === "rev-parse" ? "/repo\n" : args[0] === "symbolic-ref" ? "refs/heads/topic\n" : "", stderr: "",
   });
   const context = { key: "current", cwd: "/repo", on: null };
-  const files = new Function("location", "key", "props", "exec", `return ({ ${refresh} });`)(
-    () => context, () => context.key, () => ({ canvas: "tree" }), exec,
+  const files = new Function("location", "key", "props", "exec", "setShared", "gitChanges", `return ({ ${refresh} });`)(
+    () => context, () => context.key, () => ({ canvas: "tree" }), exec, () => {}, async () => ({ root: "/repo", add: 0, del: 0, files: [] }),
   );
   const loaded: string[] = [];
   Object.assign(files, {
-    context, branch: "main", folders: new Set(["old", "old/nested"]), entries: new Map([["old", [{ dir: true, name: "nested" }]]]),
-    current: () => true, watch() {}, async loadFolder(path: string) {
+    context, viewing: () => null, branch: "main", folders: new Set(["old", "old/nested"]), entries: new Map([["old", [{ dir: true, name: "nested" }]]]),
+    current: () => true, watch() {}, retry() {}, async loadFolder(path: string) {
       loaded.push(path);
       expect(path).toEqual("");
       files.entries.set("", []);
@@ -407,6 +407,31 @@ test("branch refresh removes expanded folders that disappeared and publishes the
   expect([...files.entries.keys()]).toEqual([""]);
 });
 
+test("the file tree waits for changes and has a timer only where it cannot watch", async () => {
+  const body = source.slice(source.indexOf("  watch(root, gitDir, cx) {"), source.indexOf("\n  current(context) {"));
+  const waiting: { folder: string, done: Function, fail: Function }[] = [], timers: { ms: number, run: Function }[] = [];
+  const watchFolder = (folder: string) => new Promise((done, fail) => waiting.push({ folder, done, fail }));
+  const cx = { spawn: (fn: Function) => { fn(cx); } };
+  const make = (on: string | null) => {
+    const files = new Function("watchFolder", "props", `return new (class { ${body} })();`)(watchFolder, () => ({}));
+    return Object.assign(files, { on, context: {}, current: () => true, refreshes: 0, refresh() { this.refreshes++; }, timer: { after: (ms: number, run: Function) => { timers.push({ ms, run }); return {}; } } });
+  };
+  const tick = () => new Promise(done => setTimeout(done, 0));
+  const files = make(null);
+  files.watch("/repo", "/main/.git/worktrees/repo", cx); files.retry();
+  expect(waiting.map(w => w.folder)).toEqual(["/repo", "/main/.git/worktrees/repo"]);
+  expect(timers).toEqual([]);
+  waiting[1].done([]); await tick();
+  expect([files.refreshes, timers.map(t => t.ms)]).toEqual([1, [1000]]);
+  waiting[0].fail(new Error("too many folders")); await tick();
+  expect([files.watched, timers.map(t => t.ms)]).toEqual([null, [1000, 10000]]);
+  timers[1].run(cx);
+  expect(files.refreshes).toBe(2);
+  const remote = make("devbox");
+  remote.watch("/repo", null, cx); remote.retry(); remote.retry();
+  expect([waiting.length, timers.length]).toEqual([2, 3]);
+});
+
 test("search lists folders as well as files, the closest name first", () => {
   const body = source.slice(source.indexOf("export function foldersOf"), source.indexOf("async function branchDirectory("));
   const { foldersOf, rankPaths } = new Function(body.replaceAll("export ", "") + "; return { foldersOf, rankPaths };")();
@@ -417,14 +442,6 @@ test("search lists folders as well as files, the closest name first", () => {
   expect(rows).toEqual(["dir src/window", "file src/window.rs", "file docs/window-notes.md", "file src/window/canvas_view.rs"]);
   expect(rankPaths(files, dirs, "mods/files", 10)[0]).toEqual({ path: "defaults/mods/files", dir: true, rank: 3 });
   expect(rankPaths(files, dirs, "  ", 10)).toEqual([]);
-});
-
-const shared = (text: string) => text.slice(text.indexOf("// Shared with the files and changes mods"), text.indexOf("// End of the shared block."));
-
-test("Files and Changes turn git filters off the same way", async () => {
-  const changes = await readFile(new URL("../defaults/mods/changes/main.js", import.meta.url), "utf8");
-  expect(shared(source)).toContain("filtersOff");
-  expect(shared(source)).toBe(shared(changes));
 });
 
 test("Files runs no filter or monitor of the repository to mark a file", async () => {
@@ -450,5 +467,15 @@ test("Files runs no filter or monitor of the repository to mark a file", async (
     expect(await Bun.file(join(dir, "ran")).exists()).toBe(false);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("each tree row gets an icon that ships", async () => {
+  const icon = new Function(`${source.slice(source.indexOf("const ICONS ="), source.indexOf("const byteLength"))}; return icon;`)();
+  const names = ["a.rs", "A.TSX", "b.yaml", "c.py", "package-lock.json", "Cargo.lock", ".gitignore", "README", "x.constructor"];
+  expect(names.map(name => icon({ name }))).toEqual(["rs", "ts", "toml", "html", "lock", "lock", "git", "file", "file"]);
+  expect([icon({ name: "d", dir: true }), icon({ name: "d", dir: true }, true)]).toEqual(["folder", "folder-open"]);
+  for (const name of [...names.map(name => icon({ name })), "folder", "folder-open", "json", "md", "css", "sh", "svg", "img", "pdf", "js"]) {
+    expect(await Bun.file(new URL(`../defaults/mods/files/${name}.svg`, import.meta.url)).exists()).toBe(true);
   }
 });

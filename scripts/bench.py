@@ -152,6 +152,7 @@ def env():
         CANOPY_HOME=f"{ROOT}/home",
         HERDR_APP_HOME=f"{ROOT}/home",  # A binary from before the rename reads only this one.
         HC_SESSION=SESSION,  # Short name avoids macOS socket-path limits.
+        CANOPY_SKILL_HOME=f"{ROOT}/skill-home",  # The skill install stays out of the real ~/.agents.
         XDG_STATE_HOME=f"{ROOT}/state",
         PYTHONIOENCODING="utf-8",
         CANOPY_NO_SOUND="1",
@@ -514,6 +515,23 @@ def reply_ms(name):
     return {"reply_ms": round(took[50], 1), "reply_p95_ms": round(took[95], 1), "reply_max_ms": round(took[-1], 1)}
 
 
+# The shipped layouts; the first is the one a run starts in.
+LAYOUTS = ("docked", "islands")
+
+
+def panes_set(bin, row):
+    """Ten shells on the canvas, then one more that spins. `row(name)` measures.
+    A new space stays behind Home, where no pane draws, so go in and fit them first."""
+    do(bin, "space.new", {"name": "bench", "folder": ROOT})
+    for _ in range(9):
+        do(bin, "tab.new", {})
+    do(bin, "canvas.space", {"direction": "1"})
+    do(bin, "canvas.fit_all")
+    row("ten-idle-shells")
+    do(bin, "tab.new", {"name": "spin", "argv": [sys.executable, "-u", "-c", SPINNER]})
+    row("ten-shells-one-spinner")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--bin", default=os.path.join(HERE, "..", "target", "release", "canopy.exe" if sys.platform == "win32" else "canopy"))
@@ -523,7 +541,7 @@ def main():
     ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "agents", "memory", "memory-long"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
                     "titles: eight agents whose titles spin after a prefix; "
-                    "panes: ten shells on the canvas, one of them a plain spinner; "
+                    "panes: ten shells fitted on the canvas, then one more that is a plain spinner; "
                     "agents: twelve agents on the canvas, all idle, one working in silence, all working; "
                     "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane; "
                     "memory-long: a day of use in short: a still window, zooming, full histories, then everything closed")
@@ -545,7 +563,7 @@ def main():
         json.dump(dict(vars(a), bin=bin, python=sys.executable, platform=sys.platform, session=SESSION, display=display()), f, indent=1)
     os.makedirs(f"{ROOT}/home")
     with open(f"{ROOT}/home/shared.json", "w") as f:
-        json.dump({"frame.welcomed": True, "layout": "main"}, f)
+        json.dump({"frame.welcomed": True, "layout": LAYOUTS[0]}, f)
     with open(f"{ROOT}/home/config.toml", "w") as f:
         f.write(f"[app]\nzoom = {a.zoom}\n")
     # A home whose last session ended cleanly, as on most starts: the browser store
@@ -602,12 +620,7 @@ def main():
             rows.append(measure("spinners+title", app.pid, a.seconds, a.sample))
             return
         if a.set == "panes":
-            do(bin, "space.new", {"name": "bench", "folder": ROOT})
-            for _ in range(9):
-                do(bin, "tab.new", {})
-            rows.append(measure("ten-idle-shells", app.pid, a.seconds, a.sample))
-            do(bin, "tab.new", {"name": "spin", "argv": [sys.executable, "-u", "-c", SPINNER]})
-            rows.append(measure("ten-shells-one-spinner", app.pid, a.seconds, a.sample))
+            panes_set(bin, lambda name: rows.append(measure(name, app.pid, a.seconds, a.sample)))
             return
         if a.set == "agents":
             def mode(value, only=range(12)):
@@ -684,7 +697,7 @@ def main():
             return
         do(bin, "space.new", {"name": "bench", "folder": ROOT})
         rows.append(measure("idle-shell", app.pid, a.seconds, a.sample))
-        for layout in ("terminals", "main"):
+        for layout in LAYOUTS:
             do(bin, "layout.switch", {"name": layout})
             rows.append(measure(f"idle-{layout}", app.pid, a.seconds, a.sample))
         do(bin, "tab.new", {"name": "agent", "argv": agent})

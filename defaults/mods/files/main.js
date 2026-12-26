@@ -2,7 +2,8 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Input, InputState, ScrollHandle, Scrollbar } from "gpui-base";
-import { appHome, spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "canopy";
+import { Name } from "canopy-ui";
+import { appHome, spaces, panes, focused, exec, readTextFile, writeTextFile, watchFolder, gitChanges, theme, settings, window, props, run, addPaneComment, openOverlay, openMenu, nextCommand, closeOverlay, shared, setShared, notify, ui } from "canopy";
 
 const autoSave = () => shared("files.auto_save") !== false;
 
@@ -17,7 +18,7 @@ export function lineMarks(diff) {
   return marks;
 }
 
-// Shared with the files and changes mods (a mod is one file): keep the two copies identical.
+// For the editor's line marks. The changed files and their counts come from the app (gitChanges).
 // Reads write nothing under .git (no index refresh or lock, no fsmonitor cookie):
 // the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
@@ -36,7 +37,6 @@ async function filtersOff(cwd, on) {
 }
 // A submodule's work tree has filters of its own config: it is not looked into.
 const IGNORE = "--ignore-submodules=dirty";
-// End of the shared block.
 
 async function fileMarks(file, text, options) {
   try {
@@ -65,7 +65,6 @@ function location() {
 const key = () => JSON.stringify(location());
 const LANG = { md: "markdown", mdx: "markdown", ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 const PER_FOLDER = 500, TOTAL = 5000, HITS = 200;
-const CODE = new Set(["c", "cc", "cpp", "cs", "css", "go", "h", "hpp", "html", "java", "js", "json", "jsonc", "jsx", "kt", "lua", "mjs", "cjs", "mts", "cts", "php", "py", "rb", "rs", "scss", "sh", "sql", "svelte", "swift", "toml", "ts", "tsx", "vue", "xml", "yaml", "yml", "zig", "zsh"]);
 
 // Every folder that holds one of `files` (relative paths), parents included.
 export function foldersOf(files) {
@@ -105,11 +104,25 @@ async function branchDirectory(path, branch, cwd) {
   });
 }
 
-// Lucide icon for a tree row: folders, markdown notes, code, else a plain file.
-function icon(entry) {
-  if (entry.dir) return "folder";
-  const ext = entry.name.includes(".") ? entry.name.split(".").pop().toLowerCase() : "";
-  return ext === "md" || ext === "mdx" ? "sticky-note" : CODE.has(ext) ? "code" : "file";
+// The icons this folder ships, each with the extensions it stands for. Types the design has no
+// icon for borrow the closest one: other code takes html's brackets, the rest takes plain text.
+const ICONS = Object.fromEntries(Object.entries({
+  rs: "rs", ts: "ts tsx mts cts", js: "js jsx mjs cjs", json: "json jsonc json5", md: "md mdx",
+  css: "css scss sass less", sh: "sh bash zsh fish ps1", toml: "toml yaml yml ini cfg conf env",
+  html: "html htm xml vue svelte astro c cc cpp cs go h hpp java kt lua php py rb sql swift zig",
+  lock: "lock lockb", git: "gitignore gitattributes gitmodules gitkeep", svg: "svg",
+  img: "png jpg jpeg gif webp bmp ico icns tif tiff avif", pdf: "pdf",
+}).flatMap(([icon, exts]) => exts.split(" ").map(ext => [ext, icon])));
+// Lock files whose extension says something else.
+const LOCKS = new Set(["package-lock.json", "pnpm-lock.yaml", "go.sum"]);
+
+// The icon for a tree row.
+function icon(entry, open) {
+  if (entry.dir) return open ? "folder-open" : "folder";
+  const name = entry.name.toLowerCase();
+  if (LOCKS.has(name)) return "lock";
+  const ext = name.includes(".") ? name.split(".").pop() : "";
+  return Object.hasOwn(ICONS, ext) ? ICONS[ext] : "file";
 }
 
 const byteLength = text => encodeURIComponent(text).replace(/%[0-9A-F]{2}/gi, "x").length;
@@ -139,6 +152,7 @@ const TREE_ACTIONS = [
   { id: "new-folder", label: "New folder", when: t => t.kind === "dir" },
   { id: "rename", label: "Rename", when: t => !t.fixedName },
   { id: "trash", label: "Move to Trash", when: () => true },
+  { id: "collapse", label: "Collapse folders", when: t => t.kind === "dir" },
   null,
   { id: "reveal", label: "Reveal in Finder", when: () => true },
   { id: "terminal", label: "Open terminal here", when: () => true },
@@ -309,8 +323,12 @@ export default class Files extends View {
             this.selected = args.path;
             cx.notify();
           } else if (name === "collapse_all" && (!args?.treeId || args.treeId === this.treeId)) {
-            this.folders.clear();
-            for (const path of this.entries.keys()) if (path) this.entries.delete(path);
+            this.collapse(cx);
+          } else if (name === "search") {
+            // The column's Search files button: shows the filter, or puts it away.
+            this.searching_tree = !this.searching_tree;
+            if (this.searching_tree) this.input.focus();
+            else this.closeSearch(cx);
             cx.notify();
           } else if (name === "tree_action" && args.treeId === this.treeId && args.context === this.context?.key && this.current(this.context)) {
             this.treeAction(args, cx);
@@ -351,19 +369,36 @@ export default class Files extends View {
     });
     this.saved = new Map();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set(); this.marks = {};
+    this.timer = cx.timer;
     this.refresh(cx);
-    // Canvas viewers get file events from their host. The tree refreshes its Git state.
-    if (props()?.canvas !== "viewer") cx.timer.every(10000, cx => this.refresh(cx));
   }
 
-  watch(root, cx) {
-    if (this.on || this.watched === root) return;
-    this.watched = root;
-    const context = this.context;
-    cx.spawn(async cx => {
-      try { while (this.context === context) { await watchFolder(root); if (this.current(context)) { this.refresh(cx); if (this.file && !props()?.editing) this.show(this.file, cx); } } }
-      catch { if (this.context === context) this.watched = null; }
+  // Refreshes on every change under the folder, and under its Git directory when that is elsewhere
+  // (a worktree's), so a quiet folder costs nothing. At most one refresh a second while files keep changing.
+  watch(root, gitDir, cx) {
+    if (this.on || this.watched?.root === root) return;
+    const watched = this.watched = { root }, context = this.context;
+    for (const folder of gitDir && !gitDir.startsWith(`${root}/`) ? [root, gitDir] : [root]) cx.spawn(async cx => {
+      try {
+        while (this.watched === watched) {
+          await watchFolder(folder);
+          if (this.watched !== watched) return;
+          if (this.current(context)) {
+            this.refreshAfterBranch = this.loading;
+            this.refresh(cx);
+            if (this.file && !props()?.editing) this.show(this.file, cx);
+          }
+          await new Promise(done => this.timer.after(1000, () => done()));
+        }
+      } catch { if (this.watched === watched) { this.watched = null; this.retry(); } }
     });
+  }
+
+  // Nothing tells of changes on another machine or in a folder that cannot be watched: look again
+  // in a while.
+  retry() {
+    if (this.watched || this.retrying) return;
+    this.retrying = this.timer.after(10000, cx => { this.retrying = null; this.refresh(cx); });
   }
 
   current(context) {
@@ -391,10 +426,12 @@ export default class Files extends View {
       if (this.context) this.saved.set(this.context.key, { folders: this.folders, file: this.file });
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.marks = {}; this.all = null; this.show(null); this.watched = null; this.error = null; this.limited = false;
+      this.pending = new Set(); this.marks = {}; this.totals = null; this.all = null; this.show(null); this.watched = null; this.error = null; this.limited = false;
       this.loading = false; this.refreshAfterBranch = false; this.repo = null; this.branch = null; this.viewBranch = null; this.dirs = null;
       if (props()?.file || saved?.file) this.show(props()?.file || saved.file, cx);
     }
+    // The column's Changes list is the app's; it has no changes to show for another branch.
+    if (props()?.canvas === "tree") setShared("files.viewing", Boolean(this.viewing()));
     if (!cwd || this.loading || props()?.canvas === "viewer") {
       return;
     }
@@ -403,8 +440,8 @@ export default class Files extends View {
     this.limited = false;
     cx.spawn(async cx => {
       try {
-        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null);
-        const repo = top?.code === 0 ? top.stdout.replace(/\r?\n$/, "") : null;
+        const top = await exec("git", ["rev-parse", "--show-toplevel", "--absolute-git-dir"], { cwd, on }).catch(() => null);
+        const [repo = null, gitDir = null] = top?.code === 0 ? top.stdout.trimEnd().split(/\r?\n/) : [];
         const ref = repo && !on ? await exec("git", ["symbolic-ref", "--quiet", "HEAD"], { cwd }).catch(() => null) : null;
         if (!this.current(context)) return;
         this.repo = on ? null : repo;
@@ -424,16 +461,10 @@ export default class Files extends View {
           await this.loadFolder(path, context);
         }
         const marks = {}, viewing = this.viewing();
-        if (repo && !viewing) {
-          // Writes nothing under .git (index lock, fsmonitor cookie): the folder watch would refresh again.
-          // Status runs the repository's filters unless they are off: without that, no marks.
-          const off = await filtersOff(cwd, on).catch(() => null);
-          const status = off && await exec("git", [...READ, ...off, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", IGNORE], { cwd, on }).catch(() => null);
-          if (status?.code === 0) for (const entry of status.stdout.split("\0").filter(Boolean).slice(0, TOTAL)) {
-            const xy = entry.slice(0, 2);
-            marks[`${repo}/${entry.slice(3)}`] = xy === "??" || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M";
-          }
-        }
+        // The same read as the column's list and the Changes tab. It fails when the repository's
+        // filters cannot be turned off: then there are no marks, and the list says why.
+        const read = repo && !viewing ? await gitChanges(cwd, { on }).catch(() => null) : null;
+        for (const { path, mark } of read?.files ?? []) marks[`${read.root}/${path}`] = mark;
         // Search covers every file, not just loaded folders; git lists them fast and honors .gitignore.
         const listed = top?.code !== 0 ? null : viewing
           ? await exec("git", ["ls-tree", "-r", "-z", "--name-only", `refs/heads/${viewing}`, "--", "."], { cwd }).catch(() => null)
@@ -441,12 +472,12 @@ export default class Files extends View {
         if (!this.current(context)) return;
         this.all = listed?.code === 0 ? listed.stdout.split("\0").filter(Boolean) : null;
         this.dirs = this.all && foldersOf(this.all); this.ranked = null;
-        this.marks = marks; this.error = null; this.watch(cwd, cx);
-
+        this.marks = marks; this.totals = read && { add: read.add, del: read.del }; this.error = null; this.watch(cwd, gitDir, cx);
       } catch (e) { if (this.current(context)) this.error = String(e); }
       finally {
         if (this.context === context) {
           this.loading = false;
+          this.retry();
           if (this.refreshAfterBranch) { this.refreshAfterBranch = false; this.refresh(cx); }
         }
         cx.notify();
@@ -531,7 +562,7 @@ export default class Files extends View {
         const viewer = props()?.canvas === "viewer";
         const code = this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: !props()?.editing,
           value: !props()?.editing && text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text,
-          font_family: settings().font_family, font_size: 12,
+          font_family: settings().font_family, font_size: 12.5,
           ...(viewer ? { soft_wrap: true, active_line: true, mark_colors: { added: t.ansi2, modified: t.ansi4, removed: t.ansi1 } } : {}),
           syntax: Object.fromEntries(["keyword", "string", "comment", "function", "type", "number", "constant"].map(k => [k, t[`syntax-${k}`]])) });
         code.on("change", (_e, cx) => {
@@ -635,6 +666,20 @@ export default class Files extends View {
     });
   }
 
+  collapse(cx) {
+    this.folders.clear();
+    for (const path of this.entries.keys()) if (path) this.entries.delete(path);
+    cx.notify();
+  }
+
+  closeSearch(cx) {
+    this.searching_tree = false;
+    this.input.set_value("");
+    this.filter = parseFilter("");
+    this.search(cx);
+    cx.notify();
+  }
+
   treeAction({ id, path, kind, name }, cx) {
     const prefix = `${this.root}/`;
     if (typeof path !== "string" || !path.startsWith(prefix) || !["file", "dir"].includes(kind)) {
@@ -647,6 +692,7 @@ export default class Files extends View {
       notify({ title: "Path copied", body: text, level: "success" });
       return;
     }
+    if (id === "collapse") return this.collapse(cx);
     if (this.on) return;
     const clip = shared("files.clipboard");
     const leaf = path.split("/").at(-1);
@@ -756,8 +802,10 @@ export default class Files extends View {
     const viewing = this.viewing();
     const filePath = `${this.root}/${path}`;
     const kind = entry.dir ? "dir" : "file";
-    const tone = mark === "A" ? t.ansi2 : mark === "D" || mark === "U" ? t.ansi1 : mark ? t.blocked : null;
-    return h_flex().id(`file-${path}${line ? `:${line}` : ""}`).h(28).flex_none().pl(8 + depth * 18).pr(8).gap(7).items_center().rounded(7).cursor_pointer().hover(s => s.bg(t.hover)).when((this.file === path || this.selected === `${this.root}/${path}`), el => el.bg(t.hover))
+    const on = this.file === path || this.selected === filePath;
+    const tone = on || mark ? t.foreground : t.muted;
+    return h_flex().id(`file-${path}${line ? `:${line}` : ""}`).h(30).mb(1).flex_none().pl(6 + depth * 14).pr(8).gap(7).items_center().rounded(8).cursor_pointer()
+      .text_color(tone).when(on, el => el.bg(t.selected)).when(!on, el => el.hover(s => s.bg(t.hover)))
       .on_mouse_down("right", (_e, cx) => {
         // A branch view is read-only: only the copy actions, as on another machine.
         const actions = menuItems({ kind, path: filePath, on: this.on || (viewing ? "branch" : null), canvas: Boolean(props()?.canvas), fixedName: filePath === `${appHome()}/config.toml` }, shared("files.clipboard"), window()?.platform)
@@ -772,10 +820,38 @@ export default class Files extends View {
         this.show(path, cx);
       })
       .child(entry.dir ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-      .child(svg(`mods/files/${icon(entry)}.svg`).size(14).flex_none().text_color(t.muted))
-      .child(div().min_w(0).truncate().text_color(tone ?? t.foreground).child(entry.name))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(hint))
-      .when(Boolean(mark), el => el.child(div().text_size(11).text_color(tone).child(mark)));
+      .child(svg(`mods/files/${icon(entry, open)}.svg`).size(16).flex_none().text_color(tone))
+      .child(Name(entry.name, on).min_w(0))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(hint))
+      .when(Boolean(mark), el => el.child(div().flex_none().text_color(t.dim).child(mark)));
+  }
+
+  counts(add, del, t) {
+    return h_flex().flex_none().gap(3)
+      .child(div().text_color(t.added).child(`+${add}`))
+      .child(div().text_color(t.removed).child(`-${del}`));
+  }
+
+  // The column's last row: the branch, which opens the branch picker, and the line totals, which
+  // open Changes.
+  branchRow(t) {
+    const { add = 0, del = 0 } = this.totals ?? {};
+    const branch = this.viewing() ?? this.branch ?? "Detached HEAD";
+    return h_flex().h(32).flex_none().px(8).gap(4).items_center()
+      .child(h_flex().id("files-branch").h(24).min_w(0).px(6).gap(6).items_center().rounded(7).cursor_pointer().text_color(t.muted)
+        .hover(s => s.bg(t.hover)).tooltip(this.viewing() ? "Viewing another branch, read-only" : "View another branch")
+        .on_mouse_down("left", e => { this.branchAnchor = e.bounds; })
+        .on_click(() => {
+          const at = this.branchAnchor ? { x: this.branchAnchor.x, y: this.branchAnchor.y, above: true } : "pointer";
+          openOverlay({ mod: "files", kind: "popup", at, width: 270, props: { canvas: "branches", root: this.repo, branch: this.branch, viewing: this.viewing(), tree: this.treeId } });
+        })
+        .child(svg("mods/workspace-chrome/git-branch.svg").size(14).flex_none().text_color(t.muted))
+        .child(Name(branch).min_w(0))
+        .when(Boolean(this.viewing()), el => el.child(div().flex_none().text_color(t.dim).child("read-only"))))
+      .when(Boolean(add || del), el => el.child(h_flex().id("files-totals").h(24).flex_none().px(6).items_center().rounded(7).cursor_pointer()
+        .hover(s => s.bg(t.hover)).tooltip("Show changes")
+        .on_click((_e, cx) => { setShared("files.segment", "changes"); cx.notify(); })
+        .child(this.counts(add, del, t))));
   }
 
   render(cx) {
@@ -784,26 +860,22 @@ export default class Files extends View {
     if (key() !== this.context?.key) this.refresh(cx);
     if (props()?.canvas === "viewer") {
       const dismissTip = (_e, cx) => { setShared("files.auto_save_tip", "seen"); cx.notify(); };
-      return v_flex().relative().size_full().min_h(0).bg(t.page).text_color(t.foreground)
+      const dirty = Boolean(this.code) && this.code.value() !== this.original;
+      const planEdit = Boolean(this.code) && Boolean(props()?.plan_source || props()?.plan_edit != null);
+      return v_flex().relative().size_full().min_h(0).text_color(t.foreground)
         .on_key_down((e, cx) => {
           const saveKey = window()?.platform === "macos" ? "cmd-s" : "ctrl-s";
           if (props()?.editing && e.keystroke === saveKey) { this.save(true, cx); cx.stop_propagation(); }
         })
-        .when(Boolean(props()?.editing), el => el.child(h_flex().h(32).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
-          .child(div().flex_1().text_color(t.dim).child(this.saving ? "Saving" : this.code && this.code.value() !== this.original ? "Unsaved" : "Saved"))
-          .when(!autoSave() || Boolean(this.conflict), bar => bar.child(div().id("file-Save").px(8).py(3).rounded(ui.size.radiusSm).border_1().border_color(t.border)
+        // The row shows only when it has something to say or do, so the text does not move while it saves itself.
+        .when(Boolean(props()?.editing) && Boolean(this.conflict || this.saveError || planEdit || (!autoSave() && dirty)), el => el.child(h_flex().h(32).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
+          .child(div().flex_1().text_color(t.dim).child(this.saving ? "Saving" : dirty ? "Unsaved" : "Saved"))
+          .when(!autoSave() || Boolean(this.conflict || this.saveError), bar => bar.child(div().id("file-Save").px(8).py(3).rounded(ui.size.radiusSm).border_1().border_color(t.border)
             .cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => this.save(true, cx)).child("Save")))
-          .when((props()?.plan_source || props()?.plan_edit != null) && Boolean(this.code), bar => bar.child(div().id("file-plan-done").px(8).py(3)
+          .when(planEdit, bar => bar.child(div().id("file-plan-done").px(8).py(3)
             .rounded(ui.size.radiusSm).bg(t.hover).cursor_pointer().tooltip("Save and return to the plan")
             .on_click((_e, cx) => this.finishPlanEdit(cx)).child("Done")))))
         .when(Boolean(this.saveError), el => el.child(div().px(12).py(6).text_size(12).text_color(t.foreground).child(this.saveError)))
-        // A finished selection opens the shared comment card at the selected text.
-        .on_mouse_up("left", () => {
-          if (props()?.editing) return;
-          const selection = this.code?.selection();
-          if (!selection?.text.trim()) return;
-          addFileComment(`${this.root}/${this.file}`, selection.text, selection.startByte, selection.endByte);
-        })
         .child(this.code ? Editor.new(this.code).flex_1().min_h(0) : div().p(16).text_color(t.dim).child(this.fileError || "Loading file"))
         .when(Boolean(props()?.editing) && autoSave() && shared("files.auto_save_tip") !== "seen", el =>
           el.child(h_flex().absolute().top(40).right(8).left(72).justify_end()
@@ -817,32 +889,27 @@ export default class Files extends View {
                 .bg(t.hover).cursor_pointer().on_click(dismissTip).child("Got it"))))));
     }
     if (props()?.canvas === "tree") {
+      // The column's segments; under Changes and Comments the app draws the list and this is the
+      // branch row alone.
+      const segment = shared("files.segment") ?? "files";
+      const root = v_flex().size_full().min_h(0).text_size(13).text_color(t.muted);
+      const foot = () => root.when(Boolean(this.repo), el => el.child(this.branchRow(t)));
+      if (segment !== "files") return foot();
       if (this.filter.kind === "content" && this.searchContext !== this.context) this.search(cx);
       if (this.on && this.file) return v_flex().size_full().min_h(0)
         .child(div().id("files-remote-back").p(8).cursor_pointer().hover(s => s.bg(t.hover))
           .on_click((_e, cx) => { this.show(null); cx.notify(); }).child("Back to files"))
         .child(this.code ? Editor.new(this.code).flex_1().min_h(0) : div().p(8).child(this.fileError || "Loading file"));
       const list = this.rows("", 0, [], t);
-      return v_flex().size_full().min_h(0).text_size(13).text_color(t.muted)
-        .child(div().p(8).flex_none().child(Input.new(this.input).w_full().h(30).px(10).gap(8).rounded(8).border_1().border_color(t.border).text_size(12)
-          .child(svg("mods/files/search.svg").size(14).flex_none().text_color(t.dim))))
-        .child(v_flex().id("canvas-files-tree").flex_1().min_h(0).overflow_y_scrollbar().px(6).pb(6).children(list)
-          .when(this.filter.kind === "name" && Boolean(this.filter.query) && !list.length && Boolean(this.entries.get("")?.length), el => el.child(div().p(8).text_size(12).text_color(t.dim).child("No matching files")))
-          .when(this.filter.kind === "name" && (Boolean(this.error) || !this.entries.get("")?.length), el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files" : this.root ? "No files" : "Click a space to see its files"))))
-          .when(this.limited, el => el.child(div().p(8).text_size(11).child("File list limited"))))
-        .when(Boolean(this.repo), el => el.child(h_flex().id("files-branch").h(30).flex_none().px(10).gap(7).items_center()
-          .border_t(1).border_color(t.border).text_size(12).text_color(t.foreground).cursor_pointer()
-          .hover(s => s.bg(t.hover)).tooltip(this.viewing() ? "Viewing another branch, read-only" : "View another branch")
-          .on_mouse_down("left", e => { this.branchAnchor = e.bounds; })
-          .on_click(() => {
-            const at = this.branchAnchor ? { x: this.branchAnchor.x, y: this.branchAnchor.y, above: true } : "pointer";
-            openOverlay({ mod: "files", kind: "popup", at, width: 270, props: { canvas: "branches", root: this.repo, branch: this.branch, viewing: this.viewing(), tree: this.treeId } });
-          })
-          .child(svg("mods/workspace-chrome/git-branch.svg").size(13).flex_none())
-          .child(div().flex_1().min_w(0).truncate().child(this.viewing() ?? this.branch ?? "Detached HEAD"))
-          .when(Boolean(this.viewing()), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child("read-only")))
-          .child(svg("mods/files/chevron-down.svg").size(12).flex_none())));
-
+      root.when(Boolean(this.searching_tree), el => el.child(div().px(8).pb(8).flex_none()
+          .on_key_down((e, cx) => { if (e.key === "escape") { this.closeSearch(cx); cx.stop_propagation(); } })
+          .child(Input.new(this.input).w_full().h(30).px(8).gap(7).rounded(8).border_1().border_color(t.border)
+            .child(svg("mods/files/search.svg").size(14).flex_none().text_color(t.dim)))))
+        .child(v_flex().id("canvas-files-tree").flex_1().min_h(0).overflow_y_scrollbar().px(8).pb(12).children(list)
+          .when(this.filter.kind === "name" && Boolean(this.filter.query) && !list.length && Boolean(this.entries.get("")?.length), el => el.child(div().p(8).text_color(t.dim).child("No matching files")))
+          .when(this.filter.kind === "name" && (Boolean(this.error) || !this.entries.get("")?.length), el => el.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading files" : this.root ? "No files" : "Click a space to see its files"))))
+          .when(this.limited, el => el.child(div().p(8).child("File list limited"))));
+      return foot();
     }
     return v_flex().id("files").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)
       .child(h_flex().h(42).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)

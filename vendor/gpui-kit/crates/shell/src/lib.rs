@@ -66,6 +66,7 @@ mod component_registry;
 mod input_tokens;
 // HERDR: syntax highlighting shipped with script editors.
 mod syntax;
+pub use syntax::{highlight_names, release_syntax};
 pub use input_tokens::{
     InlineTokenCallbacks, inline_token_click_data, inline_token_context_data,
     inline_token_hover_data, input_token_state_methods, textarea_token_state_methods,
@@ -281,6 +282,8 @@ pub fn set_development_mode(enabled: bool) {
 /// installed too.
 pub fn init(cx: &mut App) {
     gpui_base::init(cx);
+    // HERDR: bound here, not at the first root, so a host that saves and rebinds its keys keeps them.
+    root::install_key_bindings(cx);
     style::init();
 }
 

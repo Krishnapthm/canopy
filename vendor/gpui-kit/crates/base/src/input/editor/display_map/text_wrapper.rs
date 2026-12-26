@@ -749,6 +749,8 @@ pub(crate) struct LineLayout {
     /// Whether any run of this line carries a background color, so [`Self::paint_background`]
     /// can skip the glyph walk for the common case of a line without highlights.
     has_background: bool,
+    /// Room under the line's rows for its blocks. Part of the line's height.
+    pub(crate) gap: Pixels,
 }
 
 impl LineLayout {
@@ -761,6 +763,7 @@ impl LineLayout {
             whitespace_chars: Vec::new(),
             whitespace_indicators: None,
             has_background: false,
+            gap: px(0.),
         }
     }
 
@@ -1013,7 +1016,7 @@ impl LineLayout {
             .map(|(ix, line)| line.width + self.line_indent(ix))
             .max()
             .unwrap_or(self.longest_width);
-        size(width, self.wrapped_lines.len() * line_height)
+        size(width, self.wrapped_lines.len() * line_height + self.gap)
     }
 
     /// Paint only the glyph background quads of this line.

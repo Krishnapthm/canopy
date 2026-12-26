@@ -53,11 +53,11 @@ const MOSS: Palette = Palette {
     ],
 };
 
-pub const PRESETS: &[&str] = &[DEFAULT_DARK, DEFAULT_LIGHT, "canopy-dark", "canopy-light", "graphite", "paper", "ink", "moss"];
+pub const PRESETS: &[&str] = &[DEFAULT_DARK, DEFAULT_LIGHT, "canopy-vivid-dark", "canopy-vivid-light", "graphite", "paper", "ink", "moss"];
 
 /// The theme a layout without one shows, by appearance.
-pub const DEFAULT_DARK: &str = "canopy-vivid-dark";
-pub const DEFAULT_LIGHT: &str = "canopy-vivid-light";
+pub const DEFAULT_DARK: &str = "canopy-dark";
+pub const DEFAULT_LIGHT: &str = "canopy-light";
 
 fn preset(name: &str) -> Option<&'static Palette> {
     match name {
@@ -132,10 +132,10 @@ fn install_theme(path: &std::path::Path, name: &str, text: &str) {
 /// A theme by name: a preset, or `themes/<name>.json`.
 fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let builtin = match name {
-        DEFAULT_DARK => Some(include_str!("../defaults/themes/canopy-vivid-dark.json")),
-        DEFAULT_LIGHT => Some(include_str!("../defaults/themes/canopy-vivid-light.json")),
-        "canopy-dark" => Some(include_str!("../defaults/themes/canopy-dark.json")),
-        "canopy-light" => Some(include_str!("../defaults/themes/canopy-light.json")),
+        DEFAULT_DARK => Some(include_str!("../defaults/themes/canopy-dark.json")),
+        DEFAULT_LIGHT => Some(include_str!("../defaults/themes/canopy-light.json")),
+        "canopy-vivid-dark" => Some(include_str!("../defaults/themes/canopy-vivid-dark.json")),
+        "canopy-vivid-light" => Some(include_str!("../defaults/themes/canopy-vivid-light.json")),
         // herdr-dark and herdr-light are their names from before the rename, kept for saved settings.
         "graphite" | "herdr-dark" => Some(include_str!("../defaults/themes/graphite.json")),
         "paper" | "herdr-light" => Some(include_str!("../defaults/themes/paper.json")),
@@ -347,9 +347,19 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     {
         t.insert(format!("syntax-{token}"), color);
     }
-    for (k, v) in overrides {
+    let (named, literal): (Vec<_>, Vec<_>) = overrides.iter().partition(|(_, v)| !v.starts_with('#') && parse_hex(v).is_none());
+    for (k, v) in literal {
         t.insert(k.clone(), v.clone());
     }
+    // The frame's colors, for a theme that does not name them.
+    for (key, like) in [("panel", "chrome"), ("pane", "background"), ("backdrop", "canvas"), ("island", "chrome"), ("island-pane", "background"),
+        ("island-raised", "popover"), ("island-border", "border"), ("attention", "working"), ("added", "ansi2"), ("removed", "ansi1")]
+    {
+        if !t.contains_key(key) { t.insert(key.into(), t[like].clone()); }
+    }
+    // A layout may give one color another's value: `"canvas": "backdrop"`.
+    let named: Vec<_> = named.into_iter().filter_map(|(k, v)| Some((k.clone(), t.get(v)?.clone()))).collect();
+    t.extend(named);
     // Keep each legacy diff tint tied to its ANSI color, including overrides.
     for (key, ansi) in [("diff-added", "ansi2"), ("diff-removed", "ansi1")] {
         if !t.contains_key(key) {
@@ -365,7 +375,7 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
     for (key, color) in ["plan-selection", "plan-comment", "plan-underline"].into_iter().zip(plan) {
         t.entry(key.into()).or_insert_with(|| hex(color));
     }
-    // The Files panel and its tabs. Unset, it is the lighter of canvas and surface so a document
+    // Open tabs and the file column. Unset, it is the lighter of canvas and surface so a document
     // never sits on a darker grey than the panes around it.
     if !t.contains_key("page") {
         let valid = |key: &str, fallback| {
@@ -451,11 +461,12 @@ pub fn config() -> String {
 person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
-    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Expanded terminal pane header edge: top, bottom or hidden.";
-    pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: hover (or selected), always or never.";
-    pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::SplitRight, HeaderButton::SplitDown, HeaderButton::Zoom, HeaderButton::Close], "pane.header" => "Header buttons in order: split_right, split_down, zoom, close.";
-    pane_header_show_grip: bool = true, "pane.header" => "Show the grip for moving a pane or swapping tiled panes.";
+    pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Terminal pane header edge: top, bottom or hidden.";
+    pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: on hover, always or never.";
+    pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::Color, HeaderButton::OpenAsTab, HeaderButton::Fit, HeaderButton::Close], "pane.header" => "Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies.";
+    pane_header_show_grip: bool = true, "pane.header" => "Show the grip for swapping panes in tile view.";
     pane_header_show_status: bool = true, "pane.header" => "Show agent activity in the header.";
+    pane_header_show_number: bool = true, "pane.header" => "Show each pane's number at the start of its header.";
     pane_header_height: f32 = crate::canvas::HEADER, "pane.header" => "Header height at 100% canvas zoom (20..48 px).";
     pane_helper_position: HelperPosition = HelperPosition::Top, "pane.helper" => "Preferred helper bar edge: top or bottom.";
     pane_title_format: String = "{name}".into(), "pane.title" => "Header name template; tokens: {name}, {program}, {title}, {cwd}, {branch}, {agent}, {status}.";
@@ -464,21 +475,25 @@ person_settings! {
     terminal_select_modifier: SelectModifier = SelectModifier::Shift, "terminal" => "Select in a mouse-reporting program with shift, alt or none (no modifier required).";
     terminal_cursor_color: String = "cursor".into(), "terminal" => "Caret color as a theme token or #rrggbb[aa]. \"cursor\" follows the theme.";
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
+    changes_view: DiffView = DiffView::Unified, "changes" => "How the Changes tab draws a diff: unified (one column) or split (old left, new right). The tab's own Unified and Split write it.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
+    canvas_dots: bool = true, "canvas" => "Show the dot grid on the canvas.";
+    canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
-    canvas_focus_border_color: String = "tint-gray".into(), "canvas" => "Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa].";
+    canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";
+    canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
+    canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
     canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
-    canvas_corner_radius: f32 = 8., "canvas" => "Pane corner radius on the free canvas in px (0..32).";
+    canvas_corner_radius: Option<f32> = None, "canvas" => "Pane corner radius on the free canvas in px (0..32); unset follows the layout.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
-    tile_close_dock: bool = true, "tile" => "Hide the Files panel when entering tile view.";
-    tile_restore_dock: bool = true, "tile" => "Reopen the Files panel tab hidden on entry when leaving tile view.";
-    tile_hide_toolbar: bool = true, "tile" => "Hide the floating canvas toolbar in tile view.";
-    tile_above_status: bool = true, "tile" => "Stop tiled panes above the bottom status strip.";
-    tile_corner_radius: f32 = 0., "tile" => "Pane corner radius in tile view in px (0..32).";
+    tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
+    tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
+    tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
+    tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
-    tile_focus_border_color: String = "tint-gray".into(), "tile" => "Selected pane border color as a theme token or #rrggbb[aa].";
+    tile_focus_border_color: Option<String> = None, "tile" => "Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none.";
     tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
     tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
     tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
@@ -487,8 +502,6 @@ person_settings! {
     tile_new_pane_cwd: SplitCwd = SplitCwd::Follow, "tile" => "Directory for a split terminal: follow the source pane or start at home.";
     tile_resize_step: f32 = 40., "tile" => "Distance moved by a pane resize shortcut in px (1..1024).";
     tile_focus_follows_mouse: bool = false, "tile" => "Select and focus a tiled pane when the pointer enters it.";
-    status_background: StatusBackground = StatusBackground::Fade, "status" as "background" => "Status strip background on the free canvas: fade or opaque.";
-    status_tile_background: StatusBackground = StatusBackground::Opaque, "status" as "tile_background" => "Status strip background in tile view: fade or opaque.";
     tile_gap: f32 = 0., "tile" => "Gap between cells in tile view in world pixels (0..1024).";
     tile_focus_grows: bool = false, "tile" => "Give the selected pane more room when entering tile view with the grid arrangement.";
     #[serde(skip_serializing_if = "is_true")]
@@ -511,13 +524,13 @@ person_settings! {
     agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
     agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
-    terminal_size: [u16; 2] = [100, 30], "terminal" => "New expanded terminal columns and rows (20..500, 5..200).";
+    terminal_size: [u16; 2] = [100, 30], "terminal" => "New terminal pane columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
     #[serde(skip_serializing_if = "is_false")]
     run_in_background: bool = false, "app" => "On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open.";
     quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list of global commands: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
     quick_commands_submenu_after: u8 = 2, "quick_commands" => "With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20).";
-    quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the top bar button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
+    quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the tab row's button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
     orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set.";
@@ -527,8 +540,7 @@ person_settings! {
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
     orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32).";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
-    orchestrator_side: Side = Side::Right, "orchestrator" as "side" => "The window edge the orchestrator stands at: right or left.";
-    orchestrator_width: f32 = 420.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
+    orchestrator_width: f32 = 356.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
     orchestrator_notify: NotifyWhen = NotifyWhen::Away, "orchestrator" as "notify" => "When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never.";
     orchestrator_after_action: AfterAction = AfterAction::Quiet, "orchestrator" as "after_action" => "What happens after the orchestrator changes the canvas: quiet (the turn ends and the chat shows one line) or reply (the model says something too, which costs one more model call). It always replies when something failed.";
     orchestrator_warm: Warm = Warm::Chat, "orchestrator" as "warm" => "When the orchestrator's agent process runs: chat (from the time the chat opens until a few minutes after it closes), app (as long as Canopy runs) or message (started by your first message). No tokens are used before you write.";
@@ -578,6 +590,7 @@ person_settings! {
     notify_usage: bool = true, "notify" => "Notify when an agent hits its usage limit.";
     notify_failed: bool = true, "notify" => "Notify when an agent stops with an error.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
+    layout: String = "docked".into(), "app" => "The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/.";
     #[serde(skip_serializing_if = "Option::is_none")]
     core: Option<String> = None, "app" => "Core binary override, read at startup.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -620,15 +633,6 @@ pub enum BrainSwitch {
     Auto,
     /// Only report the failure.
     Off,
-}
-
-/// The window edge the orchestrator stands at (`[orchestrator] side`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Side {
-    #[default]
-    Right,
-    Left,
 }
 
 /// When the orchestrator notifies (`[orchestrator] notify`).
@@ -860,10 +864,17 @@ pub enum HeaderButtons {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HeaderButton {
+    Color,
+    OpenAsTab,
+    Fit,
+    Close,
     SplitRight,
     SplitDown,
     Zoom,
-    Close,
+    Connect,
+    Orchestrator,
+    Source,
+    Search,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -881,19 +892,29 @@ pub enum SelectModifier {
     None,
 }
 
-/// When neighbours move while a canvas cell is manipulated.
+/// How the Changes tab draws a diff (`[changes] view`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffView {
+    #[default]
+    Unified,
+    Split,
+}
+
+/// Where the canvas toolbar is in tile view (`[tile] toolbar`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileToolbar {
+    #[default]
+    Tucked,
+    Shown,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SplitCwd {
     Follow,
     Home,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StatusBackground {
-    Fade,
-    Opaque,
 }
 
 /// Where quick commands appear in the macOS menu bar menu.
@@ -920,7 +941,7 @@ pub enum RunningDot {
 }
 
 impl RunningDot {
-    /// On the quick commands button in the window's top bar.
+    /// On the quick commands button in the tab row.
     pub fn top_bar(self) -> bool {
         match self { Self::Both | Self::TopBar => true, Self::MenuBar | Self::Off => false }
     }
@@ -930,6 +951,7 @@ impl RunningDot {
     }
 }
 
+/// When neighbours move while a canvas cell is manipulated (`[canvas] push`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CanvasPush {
@@ -952,6 +974,47 @@ impl KeepCookies {
     fn is_until_quit(&self) -> bool {
         *self == Self::UntilQuit
     }
+}
+
+/// `canvas.pane_color`: how a free pane shows its color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasPaneColor {
+    #[default]
+    Auto,
+    Border,
+    Haze,
+}
+
+impl CanvasPaneColor {
+    pub fn tint(self) -> Option<ai_elements::Tint> {
+        match self { Self::Auto => None, Self::Border => Some(ai_elements::Tint::Border), Self::Haze => Some(ai_elements::Tint::Haze) }
+    }
+}
+
+/// `tile.pane_color`: how a cell of the grid shows its pane's color.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TilePaneColor {
+    #[default]
+    Off,
+    Border,
+    Haze,
+}
+
+impl TilePaneColor {
+    pub fn tint(self) -> Option<ai_elements::Tint> {
+        match self { Self::Off => None, Self::Border => Some(ai_elements::Tint::Border), Self::Haze => Some(ai_elements::Tint::Haze) }
+    }
+}
+
+/// Where a new browser or simulator opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewBrowser {
+    #[default]
+    Tab,
+    Canvas,
 }
 
 /// Where Canopy opens links.
@@ -1029,7 +1092,7 @@ pub struct Settings {
     pub browser_open_links: OpenLinks,
     /// Space background opacity.
     pub space_fill: f32,
-    /// Columns and rows of a newly expanded terminal.
+    /// Columns and rows of a new terminal pane.
     pub terminal_size: [u16; 2],
     pub font_family: String,
     pub font_size: f32,
@@ -1060,6 +1123,8 @@ pub struct Settings {
     pub clipboard_write: bool,
     pub minimum_contrast: f32,
     pub option_as_alt: OptionAsAlt,
+    /// The layout's frame values.
+    pub shell: crate::layout::Shell,
     pub sounds: Sounds,
     pub desktop_notifications: bool,
     #[serde(skip)]
@@ -1152,6 +1217,7 @@ impl Default for Settings {
             clipboard_write: true,
             minimum_contrast: 1.0,
             option_as_alt: OptionAsAlt::Auto,
+            shell: crate::layout::Shell::default(),
             sounds: Sounds::default(),
             desktop_notifications: true,
             notify: Notify::default(),
@@ -1163,7 +1229,10 @@ impl Settings {
     pub fn compose(person: &Person, look: &crate::layout::Look, system_dark: bool) -> Settings {
         let d = Settings::default();
         let mut colors = person.colors.clone();
-        colors.extend(look.colors.clone().unwrap_or_default());
+        for (name, value) in look.colors.iter().flatten() {
+            // A color the layout points at another one is a default: the user's own value stands.
+            if value.starts_with('#') || !colors.contains_key(name) { colors.insert(name.clone(), value.clone()); }
+        }
         let dark = match person.appearance {
             Appearance::System => system_dark,
             Appearance::Light => false,
@@ -1210,6 +1279,7 @@ impl Settings {
             clipboard_write: person.clipboard_write,
             minimum_contrast: person.minimum_contrast,
             option_as_alt: person.option_as_alt,
+            shell: look.shell.clone().unwrap_or_default(),
         }
     }
 }
@@ -1257,9 +1327,10 @@ impl Settings {
             }
         }
         out.dedup();
+        let theme = std::cell::LazyCell::new(|| palette(&self.theme).map(|(p, colors)| resolve(&p, &colors)).unwrap_or_default());
         for (k, v) in &self.colors {
-            if parse_hex(v).is_none() {
-                out.push(format!("colors.{k}: {v:?} is not #rrggbb or #rrggbbaa"));
+            if parse_hex(v).is_none() && !theme.contains_key(v) {
+                out.push(format!("colors.{k}: {v:?} is not #rrggbb, #rrggbbaa or the name of a theme color"));
             }
         }
         if !(1.0..=21.0).contains(&self.minimum_contrast) {
@@ -1335,19 +1406,20 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
     };
     for (valid, problem) in [
         ((ZOOM_MIN..=ZOOM_MAX).contains(&person.zoom), "app.zoom must be in 0.5..3"),
+        (crate::mods::valid_name(&person.layout), "app.layout must be docked, islands or the name of a layout in layouts/"),
+        ((0.0..=256.0).contains(&person.canvas_fit_padding), "canvas.fit_padding must be in 0..256"),
         ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
         ((20.0..=48.0).contains(&person.pane_header_height), "pane.header.height must be in 20..48"),
-        ((0.0..=32.0).contains(&person.canvas_corner_radius), "canvas.corner_radius must be in 0..32"),
-        ((0.0..=32.0).contains(&person.tile_corner_radius), "tile.corner_radius must be in 0..32"),
+        (person.canvas_corner_radius.is_none_or(|radius| (0.0..=32.0).contains(&radius)), "canvas.corner_radius must be in 0..32"),
         ((0.0..=32.0).contains(&person.tile_divider_width), "tile.divider_width must be in 0..32"),
         ((0.3..=1.0).contains(&person.tile_dim_inactive), "tile.dim_inactive must be in 0.3..1"),
         ((1.0..=1024.0).contains(&person.tile_min_pane), "tile.min_pane must be in 1..1024"),
         ((0.05..=0.95).contains(&person.tile_split_ratio), "tile.split_ratio must be in 0.05..0.95"),
         ((1.0..=1024.0).contains(&person.tile_resize_step), "tile.resize_step must be in 1..1024"),
         (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
-        (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
+        (person.tile_focus_border_color.as_deref().is_none_or(valid_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_drop_color), "tile.drop_color must be a theme token or #rrggbb[aa]"),
-        (valid_color(&person.canvas_focus_border_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
+        (person.canvas_focus_border_color.as_deref().is_none_or(valid_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
         ((0.0..=1024.0).contains(&person.tile_gap), "tile.gap must be in 0..1024"),
         ((100..=20000).contains(&person.memory_boot_budget), "memory.boot_budget must be in 100..20000"),
@@ -1403,7 +1475,10 @@ pub fn format_pane_title(mut template: &str, values: [&str; 7]) -> Result<String
 pub fn unknown_keys(text: &str) -> Option<String> {
     let root = crate::config::parse(text).ok()?;
     let known: Vec<String> = SPECS.iter().map(Spec::dotted).collect();
-    let found: Vec<String> = crate::config::unknown(&root).into_iter().map(|key| {
+    // Gone with the old look (the orchestrator is on the right, tiles are square, `tile.toolbar`
+    // replaced `tile.hide_toolbar`, the status strip went with `main`). An old one is no mistake.
+    let gone = ["orchestrator.side", "tile.hide_toolbar", "tile.corner_radius", "tile.above_status", "status", "status.background", "status.tile_background"];
+    let found: Vec<String> = crate::config::unknown(&root).into_iter().filter(|key| !gone.contains(&key.as_str())).map(|key| {
         let mut close: Vec<_> = known.iter().map(|k| (distance(&key, k), k)).filter(|(d, _)| *d <= 2).collect();
         close.sort();
         match close.as_slice() {
@@ -1665,17 +1740,36 @@ mod tests {
     }
 
     #[test]
-    fn vivid_is_the_default_and_saved_theme_pairs_still_apply() {
+    fn canopy_is_the_default_and_saved_theme_pairs_still_apply() {
         let look = crate::layout::Look::default();
         let person = Person::default();
-        assert_eq!(Settings::compose(&person, &look, true).theme, "canopy-vivid-dark");
-        assert_eq!(Settings::compose(&person, &look, false).theme, "canopy-vivid-light");
-
-        let person: Person = serde_json::from_value(serde_json::json!({
-            "theme": { "dark": "canopy-dark", "light": "canopy-light" }
-        })).unwrap();
         assert_eq!(Settings::compose(&person, &look, true).theme, "canopy-dark");
         assert_eq!(Settings::compose(&person, &look, false).theme, "canopy-light");
+
+        let person: Person = serde_json::from_value(serde_json::json!({
+            "theme": { "dark": "canopy-vivid-dark", "light": "canopy-vivid-light" }
+        })).unwrap();
+        assert_eq!(Settings::compose(&person, &look, true).theme, "canopy-vivid-dark");
+        assert_eq!(Settings::compose(&person, &look, false).theme, "canopy-vivid-light");
+    }
+
+    #[test]
+    fn a_layout_points_colors_at_each_other_and_the_users_own_stand() {
+        let look = crate::layout::Look { colors: Some([("canvas", "backdrop"), ("chrome", "island"), ("raised", "nonsense")].map(|(k, v)| (k.into(), v.into())).into()), ..Default::default() };
+        let person: Person = serde_json::from_value(serde_json::json!({ "colors": { "chrome": "#102030" } })).unwrap();
+        let theme = |name: &str| {
+            let (p, mut colors) = palette(name).unwrap();
+            let plain = resolve(&p, &colors);
+            colors.extend(Settings::compose(&person, &look, true).colors);
+            (plain, resolve(&p, &colors))
+        };
+        // Canopy's own theme names the frame's colors; another falls back to its nearest ones.
+        for name in ["canopy-dark", "moss"] {
+            let (plain, t) = theme(name);
+            assert_eq!((&t["canvas"], &t["chrome"]), (&plain["backdrop"], &"#102030".to_owned()), "{name}");
+            assert!(t["raised"].starts_with('#'), "{name}: an unknown name is dropped, not shown");
+        }
+        assert_eq!(theme("moss").0["island-pane"], theme("moss").0["background"]);
     }
 
     #[test]
@@ -1830,10 +1924,10 @@ mod tests {
     fn shipped_looks_and_theme_clicks_have_the_same_precedence() {
         use crate::layout::{Node, ThemeChoice};
         let person = Person { font_size: Some(19.0), theme: Some(ThemeChoice::One("moss".into())), ..Person::default() };
-        let main: Node = serde_json::from_str(include_str!("../defaults/layouts/main.json")).unwrap();
+        let main: Node = serde_json::from_str(include_str!("../defaults/layouts/docked.json")).unwrap();
         assert!(main.look.theme.is_none() && main.look.colors.is_none() && main.look.font.is_none() && main.look.font_size.is_none() && main.look.ui_font.is_none());
         assert_eq!(Settings::compose(&Person::default(), &main.look, true).font_size, 14.0);
-        assert_eq!(main.look.terminal_padding, Some([7.0, 6.0]));
+        assert_eq!(main.look.terminal_padding, Some([16.0, 4.0]));
         let mut terminals: Node = serde_json::from_str(r#"{"id":"root","type":"column","theme":"graphite","font_size":15,"children":[]}"#).unwrap();
         assert_eq!(Settings::compose(&person, &terminals.look, true).font_size, 15.0);
         let main_settings = Settings::compose(&person, &main.look, true);
@@ -1842,6 +1936,14 @@ mod tests {
         let clicks = crate::layout_sync::State { theme: Some(ThemeChoice::One("ink".into())), ..Default::default() };
         clicks.apply(&mut terminals);
         assert_eq!(Settings::compose(&person, &terminals.look, true).theme, "ink");
+    }
+
+    #[test]
+    fn tile_settings_that_are_gone_still_load() {
+        let old = "[tile]\nhide_toolbar = false\ncorner_radius = 8\n";
+        assert_eq!(unknown_keys(old), None);
+        assert_eq!(parse_person(old).unwrap().tile_toolbar, TileToolbar::Tucked);
+        assert_eq!(parse_person("[tile]\ntoolbar = \"shown\"").unwrap().tile_toolbar, TileToolbar::Shown);
     }
 
     #[test]
@@ -1888,13 +1990,17 @@ mod tests {
         assert_eq!(defaults.canvas_push, CanvasPush::Live);
         assert_eq!(defaults.space_fill, 0.04);
         assert!(!defaults.canvas_random_pane_colors, "new spaces are gray unless the user opts in");
-        assert_eq!(defaults.canvas_focus_border_color, "tint-gray");
+        assert_eq!((defaults.canvas_focus_border_color, defaults.canvas_corner_radius), (None, None));
         assert_eq!(defaults.terminal_size, [100, 30]);
         for invalid in ["[canvas]\ngap = -1", "[canvas]\ngap = 1025", "[canvas]\npush = \"later\"", "[canvas]\nspace_fill = 1.1",
             "[canvas]\nspace_fill = -0.1", "[terminal]\nsize = [0, 30]", "[terminal]\nsize = [100, 201]", "[canvas\n"] {
             assert!(parse_person(invalid).unwrap_err().starts_with("config.toml"), "{invalid}");
         }
         assert_eq!(parse_person("[canvas]\npush = \"drop\"").unwrap().canvas_push, CanvasPush::Drop);
+        assert_eq!((defaults.canvas_pane_color, defaults.tile_pane_color), (CanvasPaneColor::Auto, TilePaneColor::Off));
+        let colors = parse_person("[canvas]\npane_color = \"haze\"\n[tile]\npane_color = \"border\"").unwrap();
+        assert_eq!((colors.canvas_pane_color, colors.tile_pane_color), (CanvasPaneColor::Haze, TilePaneColor::Border));
+        assert!(parse_person("[tile]\npane_color = \"auto\"").is_err());
         assert_eq!(parse_person("[canvas]\ngab = 24\n[app]\nzoom = 2").unwrap().zoom, 2., "an unknown key never drops the rest");
         assert_eq!(unknown_keys("[canvas]\ngab = 24").unwrap(), "config.toml: unknown key `canvas.gab`, did you mean `canvas.gap`?");
         assert_eq!(unknown_keys("unrelated = 24").unwrap(), "config.toml: unknown key `unrelated`");

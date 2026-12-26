@@ -110,7 +110,6 @@ pub enum MenuTab {
     CanvasColors,
     CanvasPane,
     CanvasSpace,
-    CanvasEditors,
     CanvasAgents,
     CanvasEmpty,
     CanvasArrange,
@@ -129,7 +128,6 @@ impl MenuTab {
             Self::CanvasColors => "canvas-colors",
             Self::CanvasPane => "canvas-pane",
             Self::CanvasSpace => "canvas-space",
-            Self::CanvasEditors => "canvas-editors",
             Self::CanvasAgents => "canvas-agents",
             Self::CanvasEmpty => "canvas-empty",
             Self::CanvasArrange => "canvas-arrange",
@@ -143,7 +141,7 @@ impl MenuTab {
         match self {
             Self::Primary => false,
             Self::Pane | Self::Tab | Self::Space | Self::CanvasCard | Self::CanvasColors | Self::CanvasPane
-            | Self::CanvasSpace | Self::CanvasEditors | Self::CanvasAgents | Self::CanvasEmpty
+            | Self::CanvasSpace | Self::CanvasAgents | Self::CanvasEmpty
             | Self::CanvasArrange | Self::CanvasWire => true,
         }
     }
@@ -158,7 +156,7 @@ impl MenuTab {
         match self {
             Self::Primary => true,
             Self::Pane | Self::Tab | Self::Space | Self::CanvasCard | Self::CanvasColors | Self::CanvasPane
-            | Self::CanvasSpace | Self::CanvasEditors | Self::CanvasAgents | Self::CanvasEmpty
+            | Self::CanvasSpace | Self::CanvasAgents | Self::CanvasEmpty
             | Self::CanvasArrange | Self::CanvasWire => false,
         }
     }

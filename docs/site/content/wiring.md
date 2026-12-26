@@ -9,7 +9,7 @@ A wire is a line between two panes that introduces them. Each agent learns the o
 
 ## draw
 
-1. Hover a pane until **+** handles appear on its edges.
+1. Hover a pane until **+** dots appear on its sides. Click **Connect** instead to see them on every pane.
 2. Drag one onto another pane in the same space.
 
 With the keyboard, select a pane in canvas mode, press `c`, move with `h` `j` `k` `l`, then press `Enter`.

@@ -12,17 +12,33 @@ Panes move, select, wire and close the same way. The kinds are [terminal](termin
 - Drag a file onto the canvas.
 - Ask an agent to open one next to itself.
 
-![The toolbar with tools, Terminal, Agent, Open file and Connect](shots/toolbar)
+![The toolbar at the bottom of the canvas](shots/toolbar)
 
-**Browser** and **Simulator** are at the top right and open in the [files panel](files). Use **Move to canvas** to pull one out.
+**Browser** and **Simulator** on the toolbar open on the canvas. From the tab row's **+** menu they open as tabs, and so does **Open file** on the canvas. **Add to canvas** pulls a tab out, and **Open as tab** puts it back.
+
+The tab row starts with **Canvas**. The arrow at its end lists every tab and holds Usage, Quick commands, Tile view and the orchestrator.
+
+## enter and leave
+
+Double-click a pane, or select it and press `Enter`, to work inside it. A file opens as a tab with `Enter`.
+
+While you are inside, clicks, keys and scrolling belong to the pane. The canvas does not move, even when you reach the end of the pane's content. Press `Cmd+Esc` or `Cmd+J`, or click outside, to leave.
+
+`Esc` also leaves a file, image, PDF, note, simulator or mod pane. In a terminal, agent or web page `Esc` belongs to the program.
+
+A pane you have not entered moves when you drag it, and scrolling over it pans the canvas.
+
+## switch
+
+The list along the bottom names every pane by its number, with a spinner or an amber dot for the agents. Press one to bring it up, or hold `Ctrl` and press `Tab` to step through them.
+
+![The pane switcher over the canvas, with each pane's number](shots/switcher)
 
 ## header
 
-Each pane has its own buttons. Hover one to see its name and shortcut.
+A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons. Hover a button to see its name and shortcut.
 
-On a terminal or agent you get **Split right**, **Split down**, **Zoom** and **Close**. Double-click the name to rename it. **Connect** draws a [wire](wiring).
-
-To color a terminal, right-click it and choose **Color**. Other panes have a color swatch.
+You get **Pane color**, **Open as tab** (where the pane can be one), **Fit pane** and **Close**. Right-click the pane for everything else it can do, such as splitting a terminal, **Connect** to draw a [wire](wiring), or finding text in a file. `button_list` below puts any of those back in the header. Double-click a terminal's name to rename it.
 
 ## close
 
@@ -42,12 +58,13 @@ Canopy saves each pane's place, size, color and space, plus things like note tex
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `position` | `"top"` | Expanded terminal pane header edge: top, bottom or hidden. |
-| `buttons` | `"hover"` | Header controls: hover (or selected), always or never. |
-| `button_list` | `["split_right", "split_down", "zoom", "close"]` | Header buttons in order: split_right, split_down, zoom, close. |
-| `show_grip` | `true` | Show the grip for moving a pane or swapping tiled panes. |
+| `position` | `"top"` | Terminal pane header edge: top, bottom or hidden. |
+| `buttons` | `"hover"` | Header controls: on hover, always or never. |
+| `button_list` | `["color", "open_as_tab", "fit", "close"]` | Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies. |
+| `show_grip` | `true` | Show the grip for swapping panes in tile view. |
 | `show_status` | `true` | Show agent activity in the header. |
-| `height` | `36.0` | Header height at 100% canvas zoom (20..48 px). |
+| `show_number` | `true` | Show each pane's number at the start of its header. |
+| `height` | `40.0` | Header height at 100% canvas zoom (20..48 px). |
 
 <!-- /settings -->
 

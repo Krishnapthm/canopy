@@ -14,11 +14,27 @@ The canvas has no fixed grid. Put panes where they make sense, zoom out to see e
 
 Inside a terminal, scrolling moves its output. Pinch still zooms the canvas.
 
+## bottom bar
+
+Every pane has a number that stays while it is open. The list at the bottom shows the numbers, and pressing one fits that pane. In the docked layout, a pane open as a tab comes to the front.
+
+The toolbar in the middle follows what you are doing. With two or more panes selected it offers **Grid** and **Connect**. The arrows beside it step through the panes.
+
+## fit a pane
+
+Select one pane and press `Cmd+Shift+F`. It sits in the middle of the room between the sides, and stays there as you open or resize them. The other panes line up beside it in number order. Press one of them, or the toolbar's arrows, to slide the row to it.
+
+Pan or zoom to put every pane back where it was, or press `Cmd+Shift+F` again to go back to your view too. Nothing about your arrangement changes, and a terminal beside the fitted one keeps its size.
+
+## switch
+
+Hold `Ctrl` and press `Tab` to see your panes as cards. Press `Tab` again to move, add `Shift` to go back, and let go to pick. `Escape` leaves things as they were.
+
 ## select
 
-Click a pane to select it, and `Shift`+click to add more. Drag empty canvas to draw a selection box.
+Click a pane to select it, and `Shift`+click or click another pane's number to add more. Drag empty canvas to draw a selection box.
 
-Drag a pane to move it, and its neighbors step aside. Terminal, file and PDF panes drag from anywhere until you double-click inside them. Drag an edge or corner to resize.
+Drag a pane to move it, and its neighbors step aside. A pane drags from anywhere until you [double-click into it](panes#enter-and-leave). Drag an edge or corner to resize.
 
 ## arrange
 
@@ -32,11 +48,15 @@ Right-click empty canvas, choose **Arrange as**, then:
 
 ## tile view
 
-Press `Cmd+Shift+G` to see your agents and terminals as a grid at full size. Select two or more first to tile only those. Press it again and your canvas comes back.
+Press `Cmd+Shift+G` to see the panes on your canvas as one grid at full size. Select two or more first to tile only those. Press it again and your canvas comes back, each pane where it was. Popped out and pinned panes stay out of the grid. Wires are hidden while it is up. If you quit in the grid, Canopy saves your canvas as it was and opens on it.
 
 ![Four panes in a grid in tile view](shots/tile-view)
 
-Drag a pane's dotted grip onto another to swap or split, and drag dividers to resize. `Cmd+Shift+Enter` gives one pane the whole area.
+The grid fills the space between the two sides, with one line between cells. The cell you are in is lighter. Cells show no pane color unless you set `tile.pane_color` to `border` or `haze`.
+
+The toolbar tucks away below the grid, with its top edge showing. Move the pointer to the bottom edge or reach it with the keyboard to bring it up. It never resizes a cell. Set `tile.toolbar` to `"shown"` to keep it up.
+
+Drag a pane's dotted grip onto another to swap or split, and drag dividers to resize. `Cmd+Shift+Enter` gives one pane the whole area. A pane's number on the bottom list puts you in its cell.
 
 ## sync typing
 
@@ -53,11 +73,15 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `color` | unset | Canvas background; unset follows the theme. |
+| `dots` | `true` | Show the dot grid on the canvas. |
+| `fit_padding` | `64.0` | Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
-| `focus_border_color` | `"tint-gray"` | Selected or entered pane border color on the free canvas, as a theme token or #rrggbb[aa]. |
+| `pane_color` | `"auto"` | How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light). |
+| `new_browser` | `"tab"` | Where a new browser or simulator opens when nothing says where: tab, or canvas. |
+| `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
 | `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
-| `corner_radius` | `8.0` | Pane corner radius on the free canvas in px (0..32). |
+| `corner_radius` | unset | Pane corner radius on the free canvas in px (0..32); unset follows the layout. |
 | `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
 | `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
 | `space_fill` | `0.04` | Space card tint on Home (0..1). |
@@ -71,14 +95,13 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
-| `close_dock` | `true` | Hide the Files panel when entering tile view. |
-| `restore_dock` | `true` | Reopen the Files panel tab hidden on entry when leaving tile view. |
-| `hide_toolbar` | `true` | Hide the floating canvas toolbar in tile view. |
-| `above_status` | `true` | Stop tiled panes above the bottom status strip. |
-| `corner_radius` | `0.0` | Pane corner radius in tile view in px (0..32). |
+| `close_dock` | `false` | Hide the file tree when entering tile view. |
+| `pane_color` | `"off"` | How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom). |
+| `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
+| `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
-| `focus_border_color` | `"tint-gray"` | Selected pane border color as a theme token or #rrggbb[aa]. |
+| `focus_border_color` | unset | Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none. |
 | `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
 | `drop_color` | `"#3b82f6"` | Preview color while dragging a pane over another, as a theme token or #rrggbb[aa]. |
 | `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |

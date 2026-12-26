@@ -155,7 +155,7 @@ pub struct Look {
     /// A preset or a file in themes/, or one for light and one for dark.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<ThemeChoice>,
-    /// Any theme color by name, `#rrggbb` or `#rrggbbaa`.
+    /// Any theme color by name: `#rrggbb`, `#rrggbbaa`, or the name of another color of the theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colors: Option<std::collections::BTreeMap<String, String>>,
     /// The terminals' font and size (px at zoom 1).
@@ -178,6 +178,71 @@ pub struct Look {
     /// 0..1: below 1, what's behind a terminal shows through its background.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_opacity: Option<f32>,
+    /// The frame around the canvas: how its panels, rows and panes are drawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<Shell>,
+}
+
+/// What a layout decides about the app's frame. The same panels, rows and panes show in every
+/// layout; only these values differ, so nothing asks for a layout's name. Unset values are docked's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Shell {
+    /// The height of the row with the space name and the tabs, px at 100%.
+    pub top: f32,
+    /// The height of the bottom bar.
+    pub bottom: f32,
+    pub canvas: Surface,
+    /// The side panels. With a gap they float over a canvas as large as the window; without one
+    /// they stand beside it.
+    pub panel: Surface,
+    pub bar: Surface,
+    pub pane: Surface,
+    pub raised: Surface,
+}
+
+impl Shell {
+    pub fn floats(&self) -> bool { self.panel.gap > 0. }
+}
+
+impl Default for Shell {
+    fn default() -> Self {
+        let flat = |background: &str| Surface { background: background.into(), radius: 0., border: None, shadow: Shadow::None, gap: 0. };
+        let line = || Some("border".to_owned());
+        Self {
+            top: 44., bottom: 32., canvas: flat("canvas"), panel: flat("panel"), bar: flat("panel"),
+            pane: Surface { radius: 12., border: line(), ..flat("pane") },
+            raised: Surface { radius: 13., border: line(), shadow: Shadow::Raised, gap: 16., ..flat("raised") },
+        }
+    }
+}
+
+/// How one part of the frame is drawn. Colors are theme color names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Surface {
+    pub background: String,
+    #[serde(default)]
+    pub radius: f32,
+    /// The color of a 1 px line around it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<String>,
+    #[serde(default)]
+    pub shadow: Shadow,
+    /// The space it keeps from the window's edge and from what is beside it.
+    #[serde(default)]
+    pub gap: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shadow {
+    #[default]
+    None,
+    Raised,
+    Island,
+    /// A pane's light, in the pane's own color.
+    Glow,
 }
 
 /// A layout's theme: one name, or a pair the system's appearance (or the

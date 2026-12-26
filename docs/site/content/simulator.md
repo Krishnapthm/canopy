@@ -7,11 +7,11 @@ Watch your agent tap through your app, and take over with the mouse whenever you
 
 ## open
 
-Click **Simulator** in the top strip and pick a device. Canopy boots it for you. It opens in the [files panel](files), and **Move to canvas** puts it with your other panes.
+Click **+** in the tab row, choose **Simulator** and pick a device. Canopy boots it for you. It opens as a tab, and **Add to canvas** puts it with your other panes.
 
 ## use
 
-Click to tap, drag to swipe, and scroll with two fingers. After a click, your typing goes to the device. Press `Cmd+Shift+H` for the Home screen and `Esc` to give the keyboard back.
+Double-click the pane to enter it. Then click to tap, drag to swipe, and scroll with two fingers. After a click, your typing goes to the device. Press `Cmd+Shift+H` for the Home screen and `Esc` to leave the pane.
 
 The bar below the phone takes screenshots, records video and shuts the device down. Rotation is not supported.
 

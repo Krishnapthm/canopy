@@ -32,7 +32,7 @@ Click **Undo** on the latest line to take it back. Your next message tells it wh
 
 ## approvals
 
-Before it ends an agent, closes a terminal or a space, closes a pane that Undo cannot bring back whole (a browser with several tabs, an image, a PDF, a visual or most mod panes), shuts down a simulator someone else is using, changes a guarded setting, replaces words you wrote in a note, or writes to its rules, instruction files or memory, you get a card. Nothing in that step runs until you answer.
+Before it ends an agent, closes a terminal or a space, closes a pane that Undo cannot bring back whole (an image, a PDF, a visual or most mod panes), shuts down a simulator someone else is using, changes a guarded setting, replaces words you wrote in a note, or writes to its rules, instruction files or memory, you get a card. Nothing in that step runs until you answer.
 
 ![An approval card with Deny, Always allow and Allow buttons](shots/orchestrator-approval)
 
@@ -62,7 +62,7 @@ Some commands decide something for you or destroy something that does not come b
 
 - Only you: approve a plan or ask for changes to it.
 - Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through Canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
-- Also an agent wired to the pane: close one of its browser tabs, or shut down its simulator.
+- Also an agent wired to the pane: close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.
 
 An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
 

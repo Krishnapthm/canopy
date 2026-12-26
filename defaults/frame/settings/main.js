@@ -2,17 +2,20 @@
 // App-owned settings mod. Writes changes immediately; no Save step.
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, Scrollbar, InputState, Input, Popup } from "gpui-base";
-import { commands, keys, nextCommand, openOverlay, setShared, notify, run, theme, themes, fonts, settings, exec, layouts, shared, appHome, readTextFile, writeTextFile, configSettings, withSettings, configKeys, withKeys, playSound, props, closeOverlay, window, ui } from "canopy";
+import { v_flex, h_flex, InputState, Input, Popup } from "gpui-base";
+import { Button, Card, ChoiceCard, Field, ListRow, ScrollFade, Segments } from "canopy-ui";
+import { commands, keys, nextCommand, openOverlay, setShared, notify, run, theme, themes, fonts, settings, exec, layouts, shared, appHome, readTextFile, writeTextFile, configSettings, withSettings, configKeys, withKeys, playSound, props, closeOverlay, window } from "canopy";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
 const SECTIONS = [
-  { id: "look", title: "Look", icon: "palette" },
-  ...(window()?.platform === "macos" ? [{ id: "keyboard", title: "Keyboard", icon: "keyboard" }] : []),
-  { id: "shortcuts", title: "Shortcuts", icon: "keyboard" },
-  { id: "voice", title: "Voice", icon: "mic" },
-  { id: "alerts", title: "Alerts", icon: "bell" },
+  { id: "look", title: "Look", icon: I("palette") },
+  { id: "canvas", title: "Canvas", icon: "canvas-tab" },
+  { id: "general", title: "General", icon: I("sliders") },
+  ...(window()?.platform === "macos" ? [{ id: "keyboard", title: "Keyboard", icon: I("keyboard") }] : []),
+  { id: "shortcuts", title: "Shortcuts", icon: "frame/palette/command.svg" },
+  { id: "voice", title: "Voice", icon: I("mic") },
+  { id: "alerts", title: "Alerts", icon: I("bell") },
 ];
 
 // Who turns speech into text. `keys` and `models` are where the provider gives them out.
@@ -23,7 +26,8 @@ const ENGINES = [
   { id: "local", name: "Local server", about: "Your own OpenAI compatible API URL." },
 ];
 
-const LOOKS = { main: "Canopy", terminals: "Terminals" };
+// The shipped layouts in order, with what each does.
+const LAYOUTS = { docked: ["Docked", "Panels beside the canvas"], islands: ["Islands", "Panels float over the canvas"] };
 const APPEARANCES = [
   ["system", "System"],
   ["light", "Light"],
@@ -190,6 +194,7 @@ export default class Settings extends View {
     this.shortcutError = null;
     this.person = {};
     this.raw = null;
+    this.problem = null; // why the app did not apply config.toml
     this.previews = {}; // layout name -> its "preview" picture
     this.previewsOf = "";
     this.handle = cx.focus_handle();
@@ -205,6 +210,7 @@ export default class Settings extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "reset_shortcuts") this.saveShortcuts(current => resetShortcuts(current, this.shortcutDefaults, commands(), this.secondary), cx);
+        else if (command === "config") { await this.load(); cx.notify(); }
         else if (command === "focus" && this.section === "shortcuts") { await this.loadShortcuts(); cx.notify(); }
         else if (command.startsWith('{"shortcut":')) this.captureShortcut(JSON.parse(command).shortcut, cx);
         else if (command.startsWith('{"voice":')) {
@@ -244,6 +250,8 @@ export default class Settings extends View {
     } catch {
       this.person = {};
     }
+    // The app writes why it kept the old settings; the file may no longer match this page.
+    this.problem = ((await readTextFile(`${appHome()}/settings.error`)) ?? "").trim() || null;
   }
 
   // Changes config.toml the way an agent would: read, change, write back
@@ -277,8 +285,17 @@ export default class Settings extends View {
 
   // Pieces ---------------------------------------------------------------
 
-  heading(t, text) {
-    return div().pt(6).pb(8).text_size(12).font_semibold().text_color(t.dim).child(text.toUpperCase());
+  text(color, child) {
+    return div().text_color(color).line_height("18px").child(child);
+  }
+
+  // A named block: its rows sit in one card with a line between them.
+  group(t, title, rows, about) {
+    return v_flex().w_full().flex_none().gap(8).pb(24)
+      .when(Boolean(title), (el) => el.child(v_flex().gap(2)
+        .child(this.text(t.foreground, title).font_medium())
+        .when(Boolean(about), (e) => e.child(this.text(t.dim, about)))))
+      .child(Card().w_full().children(rows.filter(Boolean).map((row, i) => div().w_full().when(i > 0, (el) => el.border_t_1().border_color(t.border)).child(row))));
   }
 
   // One setting: what it is on the left, the control on the right.
@@ -286,197 +303,102 @@ export default class Settings extends View {
     return h_flex()
       .w_full()
       .gap(16)
-      .py(12)
+      .px(12)
+      .py(10)
       .items_center()
-      .border_b(1)
-      .border_color(t.border)
       .child(
         v_flex()
           .flex_1()
           .min_w(0)
-          .gap(3)
-          .child(div().text_size(14).text_color(t.foreground).child(title))
-          .when(Boolean(about), (el) => el.child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(about))),
+          .gap(2)
+          .child(this.text(t.foreground, title))
+          .when(Boolean(about), (el) => el.child(this.text(t.dim, about))),
       )
       .child(div().flex_none().child(control));
   }
 
-  button(t, id, label, onClick) {
-    return div()
-      .id(id)
-      .px(12)
-      .py(5)
-      .rounded(ui.size.radiusSm)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.raised)
-      .cursor_pointer()
-      .text_size(13)
-      .text_color(t.foreground)
-      .hover((s) => s.bg(t.hover))
-      .on_click(onClick)
-      .child(label);
+  button(id, label, onClick, variant) {
+    return Button(id, label, variant).on_click(onClick);
   }
 
   // − value +
   stepper(t, id, value, onMinus, onPlus) {
-    const b = (k, label, f) =>
-      div()
-        .id(`${id}-${k}`)
-        .w(28)
-        .h(28)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .text_size(15)
-        .text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(f)
-        .child(label);
     return h_flex()
       .items_center()
-      .rounded(ui.size.radiusSm)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.raised)
-      .overflow_hidden()
-      .child(b("minus", "\u2212", onMinus))
-      .child(div().w(54).text_size(13).text_color(t.foreground).flex().justify_center().child(value))
-      .child(b("plus", "+", onPlus));
+      .gap(4)
+      .child(this.button(`${id}-minus`, "\u2212", onMinus))
+      .child(div().w(52).text_color(t.foreground).flex().justify_center().child(value))
+      .child(this.button(`${id}-plus`, "+", onPlus));
   }
 
-  toggle(t, id, on, onClick) {
-    return div()
-      .id(id)
-      .w(36)
-      .h(20)
-      .rounded(10)
-      .p(2)
-      .cursor_pointer()
-      .bg(on ? t.accent : t.hover)
-      .flex()
-      .when(on, (el) => el.justify_end())
-      .on_click(onClick)
-      .child(div().w(16).h(16).rounded(ui.size.radius).bg(on ? t.accent_foreground : t.muted));
+  // Writes one setting; its default is left out of config.toml.
+  pick(key, value, def, cx) {
+    this.change((p) => {
+      if (value === def) delete p[key];
+      else p[key] = value;
+    }, cx);
+  }
+
+  // The first choice is the default unless `def` names another.
+  choice(key, choices, def = choices[0][0]) {
+    const at = choices.findIndex(([value]) => value === (this.person[key] ?? def));
+    return Segments(`st-${key}`, at, choices.map(([, label]) => label), (i, cx) => this.pick(key, choices[i][0], def, cx));
+  }
+
+  onOff(key, def) {
+    return this.choice(key, [[true, "On"], [false, "Off"]], def);
+  }
+
+  // A number moved in steps between two ends, `def` when config.toml names none.
+  number(t, key, def, step, min, max, show) {
+    const now = this.person[key] ?? def;
+    const move = (d, cx) => this.change((p) => {
+      // Rounded: the host's 32-bit floats and repeated steps would write 0.8999999.
+      const next = Math.max(min, Math.min(max, Math.round(((p[key] ?? def) + d) * 100) / 100));
+      if (next === def) delete p[key];
+      else p[key] = next;
+    }, cx);
+    return this.stepper(t, `st-${key}`, show(now), (_e, cx) => move(-step, cx), (_e, cx) => move(step, cx));
   }
 
   // Look -----------------------------------------------------------------
 
-  // A small drawing of each layout, in the theme's colors (as the welcome draws them).
-  preview(t, name) {
-    const row = () => div().flex().flex_row();
-    const col = () => div().flex().flex_col();
-    const term = (bg = t.background, edge = t.border) => div().flex_1().rounded(2).bg(bg).border_1().border_color(edge);
-    const line = (w, c = t.dim) => div().h(3).w(w).flex_none().rounded(2).bg(c);
-    const lines = (n, c) => col().gap(4).p(5).children([...Array(n)].map((_, i) => line(i % 2 ? 22 : 32, c)));
-    const frame = (el) => el.size_full().rounded(6).overflow_hidden().border_1().border_color(t.border).bg(t.surface);
-    if (name === "main")
-      return frame(row())
-        .child(col().w(42).border_r(1).border_color(t.border).child(lines(4)))
-        .child(
-          col()
-            .flex_1()
-            .child(row().h(11).gap(2).p(2).border_b(1).border_color(t.border).child(div().w(20).rounded(2).bg(t.accent)).child(div().w(16).rounded(2).bg(t.raised)).child(div().w(16).rounded(2).bg(t.raised)))
-            .child(row().flex_1().p(4).gap(3).child(term()).child(term())),
-        );
-    if (name === "terminals") {
-      const card = () => col().flex_1().rounded(4).border_1().border_color("#2c2f34").bg("#17191c").child(row().h(7).px(3).items_center().border_b(1).border_color("#25282c").child(line(14, "#5d6168")));
-      return frame(col())
-        .bg("#131619")
-        .p(4)
-        .gap(4)
-        .child(row().h(10).gap(3).p(1).rounded(4).bg("#1d1f22").child(div().w(30).rounded(3).bg("#34373c").border_1().border_color("#4a4d53")).child(div().w(30)))
-        .child(row().flex_1().gap(4).child(card()).child(card()));
-    }
-    // A layout of the person's own: a plain frame.
-    return frame(col()).child(row().h(11).border_b(1).border_color(t.border)).child(row().flex_1().p(4).child(term()));
-  }
-
+  // A card for each layout: Canopy's two, then the user's own as their files appear.
   layoutPicker(t, cx) {
-    const current = shared("layout") ?? "main";
-    // Shipped looks in the welcome's order, then the person's own; new files show up by themselves.
-    const shipped = Object.keys(LOOKS);
-    const rank = (n) => (shipped.includes(n) ? shipped.indexOf(n) : shipped.length);
-    const names = [...layouts()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    const current = shared("layout");
+    const names = layouts();
     if (names.join("\n") !== this.previewsOf) this.loadPreviews(names, cx);
     return h_flex()
       .w_full()
+      .flex_none()
       .flex_wrap()
-      .gap(8)
+      .gap(12)
+      .pb(24)
       .children(
         names.map((name) => {
-          const on = name === current;
+          const [title, detail] = LAYOUTS[name] ?? [name, "Your layout"];
           const preview = this.previews[name];
-          const picture = name === "main" && preview === "layouts/main.svg" && !settings().dark
-            ? "layouts/main-light.svg"
-            : preview;
-          return v_flex()
-            .id(`st-l-${name}`)
-            .w(124)
-            .gap(6)
-            .p(6)
-            .rounded(10)
-            .border_2()
-            .border_color(on ? t.accent : "#00000000")
-            .bg(on ? t.raised : "#00000000")
-            .cursor_pointer()
-            .hover((s) => s.bg(t.raised))
+          const picture = LAYOUTS[name] && preview && !settings().dark ? preview.replace(".svg", "-light.svg") : preview;
+          return ChoiceCard(`st-l-${name}`, title, name === current)
+            .w(214)
             .on_click((_e, cx) => {
               run("layout.switch", { name });
               cx.notify();
             })
             .child(
+              // Tall enough for a 320 x 200 picture at this width, plus the border.
               div()
-                .h(62)
+                .h(126)
                 .w_full()
+                .rounded(8)
                 .overflow_hidden()
-                .child(
-                  picture
-                    ? image(picture).w_full().h(62).rounded(6).border_1().border_color(t.border)
-                    : this.preview(t, name),
-                ),
+                .border_1()
+                .border_color(t.border)
+                .bg(t.canvas)
+                .when(Boolean(picture), (el) => el.child(image(picture).w_full().h(124).rounded(7))),
             )
-            .child(
-              h_flex()
-                .gap(5)
-                .items_center()
-                .child(div().text_size(12.5).text_color(on ? t.foreground : t.muted).child(LOOKS[name] ?? name))
-                .when(on, (el) => el.child(svg(I("check")).size(12).text_color(t.accent))),
-            );
+            .child(v_flex().px(4).pb(2).child(this.text(t.foreground, title)).child(this.text(t.dim, detail)));
         }),
-      );
-  }
-
-  // The first choice is the default unless `defaultValue` names another.
-  settingPicker(t, key, choices, defaultValue = choices[0][0]) {
-    const now = this.person[key] ?? defaultValue;
-    return h_flex()
-      .p(2)
-      .gap(2)
-      .rounded(ui.size.radius)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.background)
-      .children(
-        choices.map(([value, label]) =>
-          div()
-            .id(`st-${key}-${value}`)
-            .px(12)
-            .py(4)
-            .rounded(6)
-            .text_size(13)
-            .cursor_pointer()
-            .when(now === value, (el) => el.bg(t.raised).text_color(t.foreground).border_1().border_color(t.border))
-            .when(now !== value, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-            .on_click((_e, cx) =>
-              this.change((p) => {
-                if (value === defaultValue) delete p[key];
-                else p[key] = value;
-              }, cx),
-            )
-            .child(label),
-        ),
       );
   }
 
@@ -493,20 +415,12 @@ export default class Settings extends View {
           .filter((x) => Boolean(x.light) === light && (x.name === shared("layout") || !layouts().includes(x.name)))
           .map(({ name, colors: c }) => {
           const on = name === current || (current === "herdr-dark" && name === "graphite") || (current === "herdr-light" && name === "paper");
-          const label = ["canopy-vivid-dark", "canopy-vivid-light", "canopy-dark", "canopy-light"].includes(name)
+          const label = ["canopy-dark", "canopy-light", "canopy-vivid-dark", "canopy-vivid-light"].includes(name)
             ? name.split("-").map(word => word[0].toUpperCase() + word.slice(1)).join(" ")
             : name.replace(/-/g, " ");
           const dot = (color) => div().w(8).h(8).rounded(4).bg(color);
-          return v_flex()
-            .id(`st-t-${name}`)
-            .w(124)
-            .gap(6)
-            .p(6)
-            .rounded(10)
-            .border_2()
-            .border_color(on ? t.accent : "#00000000")
-            .cursor_pointer()
-            .hover((s) => s.bg(t.raised))
+          return ChoiceCard(`st-t-${name}`, label, on)
+            .w(140)
             .on_click((_e, cx) => {
               run("app.theme", { name });
               cx.notify();
@@ -517,7 +431,7 @@ export default class Settings extends View {
                 .w_full()
                 .p(7)
                 .gap(6)
-                .rounded(6)
+                .rounded(8)
                 .border_1()
                 .border_color(t.border)
                 .bg(c.background)
@@ -529,9 +443,10 @@ export default class Settings extends View {
                 .w_full()
                 .min_w(0)
                 .gap(5)
+                .px(2)
                 .items_center()
-                .child(div().min_w(0).truncate().tooltip(label).text_size(12.5).text_color(on ? t.foreground : t.muted).child(label))
-                .when(on, (el) => el.child(svg(I("check")).size(12).flex_none().text_color(t.accent))),
+                .child(div().min_w(0).truncate().tooltip(label).text_color(on ? t.foreground : t.muted).child(label))
+                .when(on, (el) => el.child(svg(I("check")).size(12).flex_none().text_color(t.foreground))),
             );
         }),
       );
@@ -540,26 +455,14 @@ export default class Settings extends View {
   // The font in use, written in itself; a click opens the list.
   fontButton(t, which, family, def) {
     const open = this.picking === which;
-    const trigger = div()
-      .id(`st-f-${which}`)
-      .w(220)
-      .px(12)
-      .py(6)
-      .rounded(ui.size.radiusSm)
-      .border_1()
-      .border_color(open ? t.accent : t.border)
-      .bg(t.raised)
-      .cursor_pointer()
-      .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => {
-        this.picking = open ? null : which;
-        this.filter = "";
-        this.fontInput.set_value("");
-        if (this.picking) this.fontInput.focus();
-        else this.handle.focus();
-        cx.notify();
-      })
-      .child(div().font_family(family).text_size(13.5).text_color(t.foreground).child(family));
+    const trigger = this.button(`st-f-${which}`, family, (_e, cx) => {
+      this.picking = open ? null : which;
+      this.filter = "";
+      this.fontInput.set_value("");
+      if (this.picking) this.fontInput.focus();
+      else this.handle.focus();
+      cx.notify();
+    }).font_family(family);
     return Popup.new(`st-fp-${which}`, trigger)
       .when(open, (el) => el.content(this.fontList(t, which, def)));
   }
@@ -576,47 +479,30 @@ export default class Settings extends View {
       this.handle.focus();
       cx.notify();
     };
-    const item = (id, label, family, onClick) =>
-      div()
-        .id(id)
-        .px(10)
-        .py(5)
-        .rounded(6)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover))
-        .on_click(onClick)
-        .child(div().font_family(family).text_size(13.5).text_color(t.foreground).child(label));
+    const item = (id, label, family, value) => ListRow(id, label, false, null, family).on_click((_e, cx) => choose(value, cx));
     return v_flex()
       .id(`st-font-list-${which}`)
       .w(360)
+      .p(6)
+      .gap(6)
       .on_mouse_down_out((_e, cx) => {
         this.picking = null;
         this.handle.focus();
         cx.notify();
       })
-      .rounded(ui.size.radius)
+      .rounded(13)
       .border_1()
       .border_color(t.border)
-      .bg(t.background)
-      // Let the child's native scroll run before stopping the page's wheel event.
+      .bg(t.raised)
+      .shadow_lg()
+      // Let the list's own scroll run before stopping the page's wheel event.
       .on_scroll_wheel((_e, cx) => cx.stop_propagation())
+      .child(Field().w_full().child(Input.new(this.fontInput).w_full()))
       .child(
-        div()
-          .px(12)
-          .py(8)
-          .border_b(1)
-          .border_color(t.border)
-          .text_size(13)
-          .child(Input.new(this.fontInput).h(28).text_color(t.foreground)),
-      )
-      .child(
-        div()
-          .id(`st-fl-${which}`)
-          .h(200)
-          .p(4)
-          .overflow_y_scrollbar()
-          .when(!q, (el) => el.child(item(`st-fd-${which}`, `Default (${def})`, def, (_e, cx) => choose(null, cx))))
-          .children(matches.map((f, i) => item(`st-fi-${which}-${i}`, f, f, (_e, cx) => choose(f, cx)))),
+        ScrollFade(`st-fl-${which}`)
+          .h(210)
+          .when(!q, (el) => el.child(item(`st-fd-${which}`, `Default (${def})`, def, null)))
+          .children(matches.map((f, i) => item(`st-fi-${which}-${i}`, f, f, f))),
       );
   }
 
@@ -625,94 +511,101 @@ export default class Settings extends View {
     const p = this.person;
     // Numbers come back from the host as 32-bit floats: 1.1 reads as 1.100000023841858.
     const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) < 1e-4 : a === b);
-    const own = (key, composed, def) => !same(p[key] ?? def, composed);
+    const own = (key, composed, def) => (same(p[key] ?? def, composed) ? null : "This layout sets its own; yours shows in the others.");
     const size = (key, value, d, cx) => this.change((q) => (q[key] = Math.max(8, Math.min(32, (q[key] ?? value) + d))), cx);
     const fontRow = (which, sizeKey, title, family, def, sizeNow) =>
-      v_flex()
-        .w_full()
-        .child(
-          this.row(
-            t,
-            title,
-            own(which, family, def) ? "This layout sets its own; yours shows in the others." : null,
-            h_flex()
-              .gap(8)
-              .items_center()
-              .child(this.fontButton(t, which, family, def))
-              // The panels' text follows zoom: they size their rows to it.
-              .when(Boolean(sizeKey), (el) => el.child(this.stepper(t, `st-${sizeKey}`, `${Math.round(sizeNow)}`, (_e, cx) => size(sizeKey, sizeNow, -1, cx), (_e, cx) => size(sizeKey, sizeNow, 1, cx)))),
-          ),
-        );
+      this.row(
+        t,
+        title,
+        own(which, family, def),
+        h_flex()
+          .gap(8)
+          .items_center()
+          .child(this.fontButton(t, which, family, def))
+          // The panels' text follows zoom: they size their rows to it.
+          .when(Boolean(sizeKey), (el) => el.child(this.stepper(t, `st-${sizeKey}`, `${Math.round(sizeNow)}`, (_e, cx) => size(sizeKey, sizeNow, -1, cx), (_e, cx) => size(sizeKey, sizeNow, 1, cx)))),
+      );
+    // A terminal's measure that a layout may set itself, moved in tenths.
+    const scale = (key, title, min, max) => this.row(
+      t, title,
+      own(key, s[key], 1),
+      this.stepper(t, `st-${key}`, `${Math.round(s[key] * 100)}%`,
+        (_e, cx) => this.change((q) => (q[key] = Math.max(min, Math.min(max, Math.round(((q[key] ?? s[key]) - 0.1) * 10) / 10))), cx),
+        (_e, cx) => this.change((q) => (q[key] = Math.max(min, Math.min(max, Math.round(((q[key] ?? s[key]) + 0.1) * 10) / 10))), cx)),
+    );
+    const themeRow = (title, light) => v_flex().w_full().px(12).py(10).gap(8)
+      .child(this.text(t.foreground, title))
+      .child(this.themePicker(t, light));
     return v_flex()
       .w_full()
-      .child(this.heading(t, "Layout"))
+      .child(v_flex().flex_none().pb(8).child(this.text(t.foreground, "Layout").font_medium()))
       .child(this.layoutPicker(t, cx))
-      .child(div().h(18))
-      .child(this.heading(t, "Theme"))
-      .child(this.row(t, "Appearance", "Light or dark, or as your system is now.", this.settingPicker(t, "appearance", APPEARANCES)))
-      .child(div().pt(12).pb(8).text_size(12.5).text_color(t.dim).child("For the layout you're in: each layout keeps its own light and dark theme."))
-      .child(div().pb(6).text_size(12.5).font_medium().text_color(t.muted).child("Dark"))
-      .child(this.themePicker(t, false))
-      .child(div().pt(10).pb(6).text_size(12.5).font_medium().text_color(t.muted).child("Light"))
-      .child(this.themePicker(t, true))
-      .child(div().h(18))
-      .child(this.row(t, "Canvas color", "Hex color or theme default.", h_flex().gap(8).child(Input.new(this.canvasColorInput).w(120).h(28)).child(this.button(t, "canvas-color-default", "Default", (_e, cx) => this.change((q) => { q.canvas_color = null; }, cx)))))
-      .child(this.heading(t, "Canvas"))
-      .child(this.row(t, "Push neighbours", "Cells nudge each other apart. Off lets them overlap. For drop-on-release, set push = \"drop\" under [canvas] in config.toml.", this.toggle(t, "st-canvas-push", this.person.canvas_push !== "off", (_e, cx) => this.change((q) => { if (q.canvas_push === "off") delete q.canvas_push; else q.canvas_push = "off"; }, cx))))
-      .child(this.row(t, "Focused tile grows", "In tile view the selected tile takes more room. Off keeps every tile the same size.", this.toggle(t, "st-tile-grows", this.person.tile_focus_grows === true, (_e, cx) => this.change((q) => { if (q.tile_focus_grows) delete q.tile_focus_grows; else q.tile_focus_grows = true; }, cx))))
-      .child(this.row(t, "Zoom on pane entry", "Zoom to 100% when you enter a pane, then restore your previous view when you leave.", this.toggle(t, "st-zoom-on-enter", this.person.zoom_on_enter !== false, (_e, cx) => this.change((q) => { if (q.zoom_on_enter === false) delete q.zoom_on_enter; else q.zoom_on_enter = false; }, cx))))
-      .child(this.row(t, "Open plans in Canopy", "Show plans from supported agents in the right panel.", this.toggle(t, "st-open-plans", this.person.open_plans_in_canopy !== false, (_e, cx) => this.change((q) => { if (q.open_plans_in_canopy === false) delete q.open_plans_in_canopy; else q.open_plans_in_canopy = false; }, cx))))
-      .child(this.heading(t, "Browser"))
-      .child(this.row(t, "Keep cookies", "Until quit deletes cookies and site data when Canopy quits. Kept between runs on macOS 14 or later.", this.settingPicker(t, "browser_keep_cookies", [["until_quit", "Until quit"], ["forever", "Forever"]])))
-      .child(this.row(t, "Open links", "Open web links clicked in terminals in a new browser tab or in the system browser.", this.settingPicker(t, "browser_open_links", [["built_in", "Built-in browser"], ["default", "Default browser"]])))
-      .when(window()?.platform === "macos", (el) => el
-        .child(this.heading(t, "App"))
-        .child(this.row(t, "Run in Background", "Keep the Canopy Dock tile after Quit while terminals run.",
-          this.toggle(t, "st-run-in-background", this.person.run_in_background === true, (_e, cx) => this.change((p) => {
-            if (p.run_in_background === true) delete p.run_in_background;
-            else p.run_in_background = true;
-          }, cx)))))
-      .child(this.heading(t, "Size and fonts"))
-      .child(
-        this.row(
-          t,
-          "Zoom",
-          "Everything: terminals, panels, text.",
-          h_flex()
-            .gap(8)
-            .items_center()
-            .child(this.stepper(t, "st-zoom", `${Math.round(s.zoom * 100)}%`, () => run("app.zoom_out"), () => run("app.zoom_in")))
-            .child(this.button(t, "st-zoom-reset", "Reset", () => run("app.zoom_reset"))),
-        ),
-      )
-      .child(fontRow("font", "font_size", "Terminal font", s.font_family, DEFAULT_FONT, s.font_size))
-      .children([
-        ["terminal_line_height", "Terminal line height", 0.8, 2],
-        ["terminal_scroll_speed", "Terminal scroll speed", 0.1, 5],
-      ].map(([key, title, min, max]) => this.row(
-        t, title,
-        own(key, s[key], 1) ? "This layout sets its own; yours shows in the others." : null,
-        this.stepper(t, `st-${key}`, `${Math.round(s[key] * 100)}%`,
-          (_e, cx) => this.change((q) => (q[key] = Math.max(min, Math.min(max, Math.round(((q[key] ?? s[key]) - 0.1) * 10) / 10))), cx),
-          (_e, cx) => this.change((q) => (q[key] = Math.max(min, Math.min(max, Math.round(((q[key] ?? s[key]) + 0.1) * 10) / 10))), cx)),
-      )))
-      .child(fontRow("ui_font", null, "Interface font", s.ui_font_family, DEFAULT_UI_FONT))
+      .child(this.group(t, "Theme", [
+        this.row(t, "Appearance", "Light or dark, or as your system is now.", this.choice("appearance", APPEARANCES)),
+        themeRow("Dark", false),
+        themeRow("Light", true),
+        this.row(t, "Canvas color", "Hex color or theme default.", h_flex().gap(8).items_center()
+          .child(Field().w(120).child(Input.new(this.canvasColorInput).w_full()))
+          .child(this.button("canvas-color-default", "Default", (_e, cx) => this.change((q) => { q.canvas_color = null; }, cx)))),
+        this.row(t, "Canvas dots", "A dot grid on the canvas.", this.onOff("canvas_dots", true)),
+      ], "Each layout keeps its own light and dark theme: these are for the one you're in."))
+      .child(this.group(t, "Size and fonts", [
+        this.row(t, "Zoom", "Everything: terminals, panels, text.", h_flex().gap(8).items_center()
+          .child(this.stepper(t, "st-zoom", `${Math.round(s.zoom * 100)}%`, () => run("app.zoom_out"), () => run("app.zoom_in")))
+          .child(this.button("st-zoom-reset", "Reset", () => run("app.zoom_reset")))),
+        fontRow("font", "font_size", "Terminal font", s.font_family, DEFAULT_FONT, s.font_size),
+        scale("terminal_line_height", "Terminal line height", 0.8, 2),
+        scale("terminal_scroll_speed", "Terminal scroll speed", 0.1, 5),
+        fontRow("ui_font", null, "Interface font", s.ui_font_family, DEFAULT_UI_FONT),
+      ]));
+  }
+
+  // Canvas ---------------------------------------------------------------
+
+  canvasPage(t) {
+    return v_flex().w_full()
+      .child(this.group(t, "Panes", [
+        this.row(t, "Pane numbers", "Each pane's number at the start of its header.", this.choice("pane_header_show_number", [[true, "Shown"], [false, "Hidden"]])),
+        this.row(t, "New browser or simulator", "Where one opens when nothing says where.", this.choice("canvas_new_browser", [["tab", "As a tab"], ["canvas", "On the canvas"]])),
+        this.row(t, "Fit padding", "The most room beside a fitted pane.", this.number(t, "canvas_fit_padding", 64, 8, 0, 256, (v) => `${Math.round(v)} px`)),
+        this.row(t, "Zoom on pane entry", "Zoom to 100% when you enter a pane, then restore your view when you leave.", this.onOff("zoom_on_enter", true)),
+        this.row(t, "Push neighbours", "Panes move each other apart: as you drag, when you drop, or never, so they overlap.", this.choice("canvas_push", [["live", "Live"], ["drop", "On drop"], ["off", "Off"]])),
+        this.row(t, "Pane color", "How a pane's color shows. Auto follows the layout.", this.choice("canvas_pane_color", [["auto", "Auto"], ["border", "Border"], ["haze", "Haze"]])),
+      ]))
+      .child(this.group(t, "Grid", [
+        this.row(t, "Toolbar in grid mode", "Tucked away, it comes up at the bottom edge.", this.choice("tile_toolbar", [["tucked", "Tucked away"], ["shown", "Always shown"]])),
+        this.row(t, "Focused tile grows", "The selected tile takes more room.", this.onOff("tile_focus_grows", false)),
+        this.row(t, "Pane color", "How a pane's color shows in the grid.", this.choice("tile_pane_color", [["off", "Off"], ["border", "Border"], ["haze", "Haze"]])),
+      ]));
+  }
+
+  // General --------------------------------------------------------------
+
+  general(t) {
+    return v_flex().w_full()
+      .child(this.group(t, "Files", [
+        this.row(t, "Diff view", "How Changes draws a diff.", this.choice("changes_view", [["unified", "Unified"], ["split", "Split"]])),
+        this.row(t, "Open plans in Canopy", "Show plans from supported agents in a tab.", this.onOff("open_plans_in_canopy", true)),
+      ]))
+      .child(this.group(t, "Browser", [
+        this.row(t, "Keep cookies", "Until quit deletes cookies and site data when Canopy quits. Kept between runs on macOS 14 or later.", this.choice("browser_keep_cookies", [["until_quit", "Until quit"], ["forever", "Forever"]])),
+        this.row(t, "Open links", "Where web links clicked in terminals open.", this.choice("browser_open_links", [["built_in", "In Canopy"], ["default", "Default browser"]])),
+      ]))
+      .when(window()?.platform === "macos", (el) => el.child(this.group(t, "App", [
+        this.row(t, "Run in Background", "Keep the Canopy Dock tile after Quit while terminals run.", this.onOff("run_in_background", false)),
+      ])))
       .child(this.configFile(t));
   }
 
-  // Edit config.toml by hand: in the Files panel, the system's default app or its folder.
+  // Edit config.toml by hand: in a tab, the system's default app or its folder.
   configFile(t) {
     const path = this.file();
-    return this.row(
-      t,
-      "Config file",
-      path,
-      h_flex()
-        .gap(8)
-        .child(this.button(t, "st-config-canopy", "Open in Canopy", () => run("app.open_config")))
-        .child(this.button(t, "st-config-default", "Open in default app", () => run("file.open", { path })))
-        .child(this.button(t, "st-config-reveal", window()?.platform === "macos" ? "Reveal in Finder" : "Show in folder", () => run("file.reveal", { path }))),
-    );
+    return this.group(t, "Config file", [v_flex().w_full().px(12).py(10).gap(8)
+      .child(this.text(t.dim, path))
+      .child(h_flex().gap(8).flex_wrap()
+        .child(this.button("st-config-canopy", "Open in Canopy", () => run("app.open_config")))
+        .child(this.button("st-config-default", "Open in default app", () => run("file.open", { path })))
+        .child(this.button("st-config-reveal", window()?.platform === "macos" ? "Reveal in Finder" : "Show in folder", () => run("file.reveal", { path }))))]);
   }
 
   async loadShortcuts() {
@@ -787,36 +680,36 @@ export default class Settings extends View {
       cx.spawn(async (cx) => { await this.loadShortcuts(); cx.notify(); });
     }
     const page = v_flex().w_full().gap(8)
-      .child(Input.new(this.shortcutInput).h(32).text_color(t.foreground))
-      .child(this.heading(t, "Shortcuts"));
-    if (!this.preparedShortcuts) return page.child(div().text_color(t.dim).child(this.shortcutError ?? "Reading shortcuts"));
+      .child(Field().w_full().flex_none().child(Input.new(this.shortcutInput).w_full()));
+    if (!this.preparedShortcuts) return page.child(this.text(t.dim, this.shortcutError ?? "Reading shortcuts"));
     const rows = this.preparedShortcuts.filter(row => matchesShortcut(row, this.shortcutQuery));
     return page
-      .child(this.button(t, "st-shortcuts-reset-all", this.shortcutBusy ? "Saving shortcuts" : "Reset all shortcuts", () => {
-        if (this.shortcutBusy) return;
-        this.cancelShortcut();
-        openOverlay({ mod: "confirm", kind: "dialog", width: 400, props: {
-          title: "Reset all shortcuts?", detail: "Restore shipped keys for this OS. Custom mod actions and unrelated sections are kept. Conflicting custom keys must be cleared first.",
-          accept: "Reset all shortcuts", destructive: true, command: { name: "frame-settings.reset_shortcuts" },
-        } });
-      }))
-      .child(div().text_size(12).text_color(t.dim).child("Click a key, then press a combination. Esc cancels; Backspace clears."))
-      .when(Boolean(this.shortcutError), el => el.child(div().text_size(12).text_color(t.blocked).child(this.shortcutError)))
-      .when(rows.length === 0, el => el.child(div().text_color(t.dim).child("No matching shortcuts")))
-      .children(rows.map((row, i) => {
-        return this.row(t, row.name, `${row.section}: ${row.about}`,
-          v_flex().w(210).gap(4)
-            .child(this.button(t, `st-shortcut-key-${i}`, this.recording?.id === row.id ? "Press a key (Esc cancels)" : row.current.join(", ") || "Unbound", (_e, cx) => {
-              if (this.shortcutBusy) return;
-              this.recording = row;
-              this.handle.focus();
-              setShared("settings.record-shortcut", props().overlay);
-              cx.notify();
-            }))
-            .child(div().text_size(12).text_color(t.dim).child(`Default: ${row.defaults.join(", ") || "Unbound"}`))
-            .child(this.button(t, `st-shortcut-reset-${i}`, "Reset to default", (_e, cx) => this.saveShortcuts(current => resetShortcuts(current, this.shortcutDefaults, commands(), this.secondary, row), cx)))
-            .when(row.warnings.length > 0, el => el.child(div().text_size(12).text_color(t.blocked).child(row.warnings.join("; ")))));
-      }));
+      .child(h_flex().gap(12).items_center()
+        .child(this.button("st-shortcuts-reset-all", this.shortcutBusy ? "Saving shortcuts" : "Reset all shortcuts", () => {
+          if (this.shortcutBusy) return;
+          this.cancelShortcut();
+          openOverlay({ mod: "confirm", kind: "dialog", width: 400, props: {
+            title: "Reset all shortcuts?", detail: "Restore shipped keys for this OS. Custom mod actions and unrelated sections are kept. Conflicting custom keys must be cleared first.",
+            accept: "Reset all shortcuts", destructive: true, command: { name: "frame-settings.reset_shortcuts" },
+          } });
+        }))
+        .child(div().flex_1().min_w(0).child(this.text(t.dim, "Click a key, then press a combination. Esc cancels; Backspace clears."))))
+      .when(Boolean(this.shortcutError), el => el.child(this.text(t.blocked, this.shortcutError)))
+      .when(rows.length === 0, el => el.child(this.text(t.dim, "No matching shortcuts")))
+      .when(rows.length > 0, el => el.child(this.group(t, null, rows.map((row, i) =>
+        this.row(t, row.name, `${row.section}: ${row.about}`,
+          v_flex().w(240).gap(4).items_end()
+            .child(h_flex().gap(4)
+              .child(this.button(`st-shortcut-key-${i}`, this.recording?.id === row.id ? "Press a key (Esc cancels)" : row.current.join(", ") || "Unbound", (_e, cx) => {
+                if (this.shortcutBusy) return;
+                this.recording = row;
+                this.handle.focus();
+                setShared("settings.record-shortcut", props().overlay);
+                cx.notify();
+              }))
+              .child(this.button(`st-shortcut-reset-${i}`, "Reset", (_e, cx) => this.saveShortcuts(current => resetShortcuts(current, this.shortcutDefaults, commands(), this.secondary, row), cx), "ghost")))
+            .child(this.text(t.dim, `Default: ${row.defaults.join(", ") || "Unbound"}`))
+            .when(row.warnings.length > 0, el => el.child(this.text(t.blocked, row.warnings.join("; "))))))))) ;
   }
 
   keyboard(t) {
@@ -827,25 +720,8 @@ export default class Settings extends View {
       ["left", "Left Option is Alt"],
       ["right", "Right Option is Alt"],
     ];
-    return v_flex()
-      .w_full()
-      .child(this.heading(t, "Option key"))
-      .child(div().pb(12).text_size(13).text_color(t.dim).child("Use Option for terminal shortcuts or to type accents and special characters."))
-      .children(choices.map(([value, label]) => {
-        const on = (this.person.option_as_alt ?? "auto") === value;
-        return h_flex()
-          .id(`st-option-${value}`)
-          .gap(10)
-          .px(12)
-          .py(10)
-          .rounded(ui.size.radiusSm)
-          .items_center()
-          .cursor_pointer()
-          .hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.change((p) => { p.option_as_alt = value; }, cx))
-          .child(div().text_color(on ? t.accent : t.muted).child(on ? "◉" : "○"))
-          .child(div().text_size(14).text_color(t.foreground).child(label));
-      }));
+    return this.group(t, "Option key", [this.oneOf("st-option", this.person.option_as_alt ?? "auto", choices, (value, cx) => this.change((p) => { p.option_as_alt = value; }, cx))],
+      "Use Option for terminal shortcuts or to type accents and special characters.");
   }
 
   // Voice ----------------------------------------------------------------
@@ -878,7 +754,7 @@ export default class Settings extends View {
 
   // Provider pages open where the user is signed in: their own browser.
   link(t, id, label, url) {
-    return div().id(id).text_size(12.5).text_color(t.muted).underline().cursor_pointer().hover((s) => s.text_color(t.foreground))
+    return div().id(id).text_color(t.muted).underline().cursor_pointer().hover((s) => s.text_color(t.foreground))
       .on_click((_e, cx) => cx.spawn(async () => {
         try {
           const result = await exec(window()?.platform === "macos" ? "/usr/bin/open" : "xdg-open", [url]);
@@ -890,23 +766,10 @@ export default class Settings extends View {
       .child(label);
   }
 
-  // One question of the page: its title, what it means, then its controls.
-  group(t, title, about, body) {
-    return v_flex().w_full().pb(32)
-      .child(div().text_size(15).font_semibold().text_color(t.foreground).child(title))
-      .when(Boolean(about), (el) => el.child(div().pt(4).text_size(12.5).line_height("18px").text_color(t.dim).child(about)))
-      .child(div().h(12))
-      .child(body);
-  }
-
-  // One of several, a line each: [value, label].
-  oneOf(t, id, now, choices, pick) {
-    return v_flex().w_full().gap(2).children(choices.map(([value, label]) =>
-      h_flex().id(`${id}-${value}`).w_full().gap(10).px(12).py(9).rounded(ui.size.radiusSm).items_center().cursor_pointer()
-        .hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => pick(value, cx))
-        .child(div().text_color(now === value ? t.accent : t.muted).child(now === value ? "◉" : "○"))
-        .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(t.foreground).child(label))));
+  // One of several, a row each: [value, label].
+  oneOf(id, now, choices, pick) {
+    return v_flex().w_full().p(4).gap(1).children(choices.map(([value, label]) =>
+      ListRow(`${id}-${value}`, label, now === value).on_click((_e, cx) => pick(value, cx))));
   }
 
   voicePage(t) {
@@ -916,40 +779,37 @@ export default class Settings extends View {
     const chosen = p.voice_provider ?? v.provider;
     const engine = ENGINES.find((e) => e.id === chosen);
     const engines = ENGINES.filter((e) => e.id !== "apple" || v.apple_supported);
-    const card = (e) => v_flex().id(`st-voice-${e.id}`).flex_1().min_w(0).gap(6).p(16).rounded(ui.size.radius).border_1().cursor_pointer()
-      .border_color(e.id === chosen ? t.accent : t.border)
-      .bg(e.id === chosen ? t.raised : t.background)
-      .hover((s) => s.bg(t.raised))
+    const card = (e) => ChoiceCard(`st-voice-${e.id}`, e.name, e.id === chosen).w(303)
       .on_click((_e, cx) => this.setVoice("voice_provider", e.id, null, cx))
-      .child(div().text_size(14).font_medium().text_color(t.foreground).child(e.name))
-      .child(div().text_size(12.5).line_height("18px").text_color(t.dim).child(e.about));
-    const rows = [];
-    for (let i = 0; i < engines.length; i += 2) rows.push(h_flex().w_full().gap(12).items_stretch().children(engines.slice(i, i + 2).map(card)));
-    const flip = (key, def) => this.toggle(t, `st-${key}`, p[key] ?? def, (_e, cx) => this.setVoice(key, !(p[key] ?? def), def, cx));
-    const field = (key, w) => Input.new(this.voiceInputs[key]).w(w).h(30);
+      .child(v_flex().px(6).py(4).gap(4).child(this.text(t.foreground, e.name).font_medium()).child(this.text(t.dim, e.about)));
+    const flip = (key, def) => Segments(`st-${key}`, (p[key] ?? def) ? 0 : 1, ["On", "Off"], (i, cx) => this.setVoice(key, i === 0, def, cx));
+    const field = (key, w) => Field().w(w).child(Input.new(this.voiceInputs[key]).w_full());
+    const pickOne = (key, choices, def) => Segments(`st-${key}`, choices.findIndex(([value]) => value === (p[key] ?? def)), choices.map(([, label]) => label),
+      (i, cx) => this.setVoice(key, choices[i][0], def, cx));
     const microphones = [["", "System default"], ...v.microphones.map((m) => [m.id, m.name])];
     const microphone = p.voice_microphone ?? "";
     if (!microphones.some(([id]) => id === microphone)) microphones.push([microphone, "Your microphone (not connected, the default is used)"]);
     return v_flex().w_full()
-      .child(this.group(t, "Dictation", "Press the microphone in a message box and speak. Pick who turns your speech into text.",
-        v_flex().w_full().gap(12).children(rows)))
-      .when(Boolean(engine), (el) => el.child(this.group(t, `Set up ${engine.name}`, null, this.voiceSetup(t, engine, v, field))))
-      .child(this.group(t, "Microphone", null,
-        this.oneOf(t, "st-voice-mic", microphone, microphones, (id, cx) => this.setVoice("voice_microphone", id, "", cx))))
-      .child(this.group(t, "While you speak", null, v_flex().w_full()
-        .child(this.row(t, "Language", `A code such as en, en-GB or ta. Empty ${chosen === "apple" ? "uses your Mac's language" : "detects it"}.`, field("voice_language", 130)))
-        .when(chosen === "openai", (el) => el.child(this.row(t, "Speed or accuracy", "How long OpenAI waits before it writes a word. Longer is more accurate.",
-          this.settingPicker(t, "voice_delay", [["minimal", "Fastest"], ["low", "Fast"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Highest"]], "low"))))
-        .child(this.row(t, "Name hints", `Send the names of your open panes, spaces and agents along, so they are spelled right.${chosen === "elevenlabs" ? " Adds $0.05 an hour." : ""}`, flip("voice_hints", true)))
-        .child(this.row(t, "Stop after silence", "Seconds without a new word before the microphone turns itself off, from 5 to 3600. 0 never stops.",
-          h_flex().gap(8).items_center().child(Input.new(this.stopInput).w(70).h(30)).child(div().text_size(13).text_color(t.dim).child("seconds"))))))
-      .child(this.group(t, "Controls", null, v_flex().w_full()
-        .child(this.row(t, "Shortcut", "Press once to start and again to stop, or hold it while you speak.",
-          this.settingPicker(t, "voice_key_mode", [["toggle", "Press"], ["hold", "Hold"]])))
-        .child(this.row(t, "When I stop", "Leave the text for you to check, or send it. The same when silence stops it.",
-          this.settingPicker(t, "voice_send", [["review", "Let me check"], ["auto", "Send"]])))
-        .child(this.row(t, "Sounds", "A short sound when it starts listening and when it stops.", flip("voice_sounds", true)))
-        .child(this.row(t, "Show the microphone button", "The shortcut works either way.", flip("voice_button", true)))));
+      .child(v_flex().w_full().flex_none().gap(8).pb(24)
+        .child(v_flex().gap(2).child(this.text(t.foreground, "Dictation").font_medium())
+          .child(this.text(t.dim, "Press the microphone in a message box and speak. Pick who turns your speech into text.")))
+        .child(h_flex().w_full().flex_wrap().gap(8).items_stretch().children(engines.map(card))))
+      .when(Boolean(engine), (el) => el.child(this.group(t, `Set up ${engine.name}`, this.voiceSetup(t, engine, v, field))))
+      .child(this.group(t, "Microphone", [this.oneOf("st-voice-mic", microphone, microphones, (id, cx) => this.setVoice("voice_microphone", id, "", cx))]))
+      .child(this.group(t, "While you speak", [
+        this.row(t, "Language", `A code such as en, en-GB or ta. Empty ${chosen === "apple" ? "uses your Mac's language" : "detects it"}.`, field("voice_language", 130)),
+        chosen === "openai" && this.row(t, "Speed or accuracy", "How long OpenAI waits before it writes a word. Longer is more accurate.",
+          pickOne("voice_delay", [["minimal", "Fastest"], ["low", "Fast"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Highest"]], "low")),
+        this.row(t, "Name hints", `Send the names of your open panes, spaces and agents along, so they are spelled right.${chosen === "elevenlabs" ? " Adds $0.05 an hour." : ""}`, flip("voice_hints", true)),
+        this.row(t, "Stop after silence", "Seconds without a new word before the microphone turns itself off, from 5 to 3600. 0 never stops.",
+          h_flex().gap(8).items_center().child(Field().w(70).child(Input.new(this.stopInput).w_full())).child(this.text(t.dim, "seconds"))),
+      ]))
+      .child(this.group(t, "Controls", [
+        this.row(t, "Shortcut", "Press once to start and again to stop, or hold it while you speak.", pickOne("voice_key_mode", [["toggle", "Press"], ["hold", "Hold"]], "toggle")),
+        this.row(t, "When I stop", "Leave the text for you to check, or send it. The same when silence stops it.", pickOne("voice_send", [["review", "Let me check"], ["auto", "Send"]], "review")),
+        this.row(t, "Sounds", "A short sound when it starts listening and when it stops.", flip("voice_sounds", true)),
+        this.row(t, "Show the microphone button", "The shortcut works either way.", flip("voice_button", true)),
+      ]));
   }
 
   // Only what the chosen provider needs.
@@ -961,36 +821,38 @@ export default class Settings extends View {
         downloading: ["Downloading", "macOS is downloading the speech model."],
         unsupported: ["Not available in this language", "Pick another language below, or another provider."],
       }[this.downloading ? "downloading" : v.apple];
-      return this.row(t, title, about, v.apple === "needs_download" && !this.downloading
-        ? this.button(t, "st-voice-download", "Download", (_e, cx) => { this.downloading = true; run("voice.download"); cx.notify(); })
-        : div());
+      return [this.row(t, title, about, v.apple === "needs_download" && !this.downloading
+        ? this.button("st-voice-download", "Download", (_e, cx) => { this.downloading = true; run("voice.download"); cx.notify(); })
+        : div())];
     }
     const saved = v.keys[engine.id];
     const editing = !saved || this.replacingKey;
     const key = editing
-      ? h_flex().gap(8).items_center().child(Input.new(this.keyInput).w(230).h(30)).child(this.button(t, "st-voice-key", "Save", (_e, cx) => this.saveKey(cx)))
+      ? h_flex().gap(8).items_center().child(Field().w(230).child(Input.new(this.keyInput).w_full())).child(this.button("st-voice-key", "Save", (_e, cx) => this.saveKey(cx)))
       : h_flex().gap(8)
-        .child(this.button(t, "st-voice-replace", "Replace", (_e, cx) => { this.replacingKey = true; this.keyInput.focus(); cx.notify(); }))
-        .child(this.button(t, "st-voice-remove", "Remove", () => run("voice.key_remove", { provider: engine.id })));
+        .child(this.button("st-voice-replace", "Replace", (_e, cx) => { this.replacingKey = true; this.keyInput.focus(); cx.notify(); }))
+        .child(this.button("st-voice-remove", "Remove", () => run("voice.key_remove", { provider: engine.id })));
     const about = saved ? "Saved in your system keychain." : engine.id === "local" ? "Only if your server asks for one." : "Kept in your system keychain, never in a file.";
-    const page = v_flex().w_full();
     if (engine.id === "local")
-      return page
-        .child(this.row(t, "Server address", "Without live transcription on the server, words appear at each pause.", field("voice_base_url", 260)))
-        .child(this.row(t, "Model", "As your server names it.", field("voice_model", 260)))
-        .child(this.row(t, "API key", about, key));
+      return [
+        this.row(t, "Server address", "Without live transcription on the server, words appear at each pause.", field("voice_base_url", 260)),
+        this.row(t, "Model", "As your server names it.", field("voice_model", 260)),
+        this.row(t, "API key", about, key),
+      ];
     const models = v.models[engine.id];
     const best = v.recommended[engine.id];
     const model = this.person.voice_model ?? best;
-    return page
-      .child(this.row(t, "API key", engine.id === "openai" ? `${about} It also adds OpenAI's chat models to the model menu.` : about, key))
-      .child(h_flex().pt(10).gap(16)
+    return [
+      this.row(t, "API key", engine.id === "openai" ? `${about} It also adds OpenAI's chat models to the model menu.` : about, key),
+      h_flex().px(12).py(10).gap(16)
         .child(this.link(t, "st-voice-keys", `Get a key from ${engine.name}`, engine.keys))
-        .child(this.link(t, "st-voice-models", "See its models", engine.models)))
-      .child(div().pt(20).pb(6).text_size(14).text_color(t.foreground).child("Model"))
-      .child(this.oneOf(t, "st-voice-model", model, [...new Set([best, ...models, model])].map((m) => [m, m === best ? `${m} (recommended)` : m]),
-        (m, cx) => this.setVoice("voice_model", m, best, cx)))
-      .when(Boolean(v.models_problem), (el) => el.child(div().pt(6).text_size(12.5).text_color(t.dim).child(`Could not list your models: ${v.models_problem}`)));
+        .child(this.link(t, "st-voice-models", "See its models", engine.models)),
+      v_flex().w_full()
+        .child(div().px(12).pt(10).child(this.text(t.foreground, "Model")))
+        .child(this.oneOf("st-voice-model", model, [...new Set([best, ...models, model])].map((m) => [m, m === best ? `${m} (recommended)` : m]),
+          (m, cx) => this.setVoice("voice_model", m, best, cx)))
+        .when(Boolean(v.models_problem), (el) => el.child(div().px(12).pb(10).child(this.text(t.dim, `Could not list your models: ${v.models_problem}`)))),
+    ];
   }
 
   // Machines -------------------------------------------------------------
@@ -999,76 +861,60 @@ export default class Settings extends View {
     const sounds = this.person.sounds ?? {};
     const on = sounds.enabled !== false;
     const file = (f) => (f ? f.split(/[\\/]/).pop() : "Canopy's sound");
-    const desktop = this.person.desktop_notifications !== false;
-    const page = v_flex().w_full();
-    if (window()?.platform === "macos") {
-      page.child(this.heading(t, "Notifications"))
-        .child(this.row(t, "Desktop notifications", "Show agent alerts while Canopy is in the background.",
-          this.toggle(t, "st-desktop-notifications", desktop, (_e, cx) => this.change((p) => (p.desktop_notifications = !desktop), cx))))
-        .child(this.row(t, "macOS notification style", "Banners disappear automatically. Alerts stay until you dismiss them.",
-          this.button(t, "st-notification-style", "Notification style", (_e, cx) => cx.spawn(async () => {
+    return v_flex().w_full()
+      .when(window()?.platform === "macos", (el) => el.child(this.group(t, "Notifications", [
+        this.row(t, "Desktop notifications", "Show agent alerts while Canopy is in the background.", this.onOff("desktop_notifications", true)),
+        this.row(t, "macOS notification style", "Banners disappear automatically. Alerts stay until you dismiss them. Agents include a message when their own terminal notifications are on.",
+          this.button("st-notification-style", "Notification style", (_e, cx) => cx.spawn(async () => {
             try {
               const result = await exec("/usr/bin/open", ["x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.canopy.app"]);
               if (result.code !== 0) throw new Error(result.stderr.trim() || "System Settings could not be opened.");
             } catch (e) {
               notify({ title: "Couldn't open notification settings", body: String(e), level: "error" });
             }
-          }))))
-        .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim)
-          .child("Agents include a message when their own terminal notifications are on."));
-    }
-    return page
-      .child(this.heading(t, "Sounds"))
-      .child(
-        this.row(
-          t,
-          "Play sounds",
-          "When an agent needs you, and when one finishes while you're not looking.",
-          this.toggle(t, "st-sounds", on, (_e, cx) => this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: !on }), cx)),
-        ),
-      )
-      .child(this.row(t, "An agent needs you", file(sounds.blocked), this.button(t, "st-play-blocked", "Play", () => playSound("blocked"))))
-      .child(this.row(t, "An agent finished", file(sounds.done), this.button(t, "st-play-done", "Play", () => playSound("done"))))
-      .child(div().pt(12).text_size(12.5).line_height("18px").text_color(t.dim).child("Want your own sounds? Ask your agent to set sounds.done and sounds.blocked under [app.sounds] in config.toml to an MP3."));
+          }))),
+      ])))
+      .child(this.group(t, "Sounds", [
+        this.row(t, "Play sounds", "When an agent needs you, and when one finishes while you're not looking.",
+          Segments("st-sounds", on ? 0 : 1, ["On", "Off"], (i, cx) => this.change((p) => (p.sounds = { ...(p.sounds ?? {}), enabled: i === 0 }), cx))),
+        this.row(t, "An agent needs you", file(sounds.blocked), this.button("st-play-blocked", "Play", () => playSound("blocked"))),
+        this.row(t, "An agent finished", file(sounds.done), this.button("st-play-done", "Play", () => playSound("done"))),
+      ], "Want your own sounds? Ask your agent to set sounds.done and sounds.blocked under [app.sounds] in config.toml to an MP3."));
   }
 
   // ----------------------------------------------------------------------
 
+  page(t, cx) {
+    if (this.section === "canvas") return this.canvasPage(t);
+    if (this.section === "general") return this.general(t);
+    if (this.section === "shortcuts") return this.shortcuts(t, cx);
+    if (this.section === "keyboard") return this.keyboard(t);
+    if (this.section === "voice") return this.voicePage(t);
+    if (this.section === "alerts") return this.alerts(t);
+    return this.look(t, cx);
+  }
+
   render(cx) {
     const t = theme();
+    const head = (title) => h_flex().h(44).flex_none().items_center().px(8).child(this.text(t.foreground, title).font_medium());
     const nav = v_flex()
       .flex_none()
-      .w(190)
-      .p(10)
-      .gap(2)
+      .w(208)
+      .h_full()
+      .px(8)
       .border_r(1)
       .border_color(t.border)
-      .child(div().px(10).pt(6).pb(12).text_size(16).font_semibold().text_color(t.foreground).child("Settings"))
+      .child(head("Settings"))
       .children(
-        SECTIONS.map((s) => {
-          const on = s.id === this.section;
-          return h_flex()
-            .id(`st-s-${s.id}`)
-            .gap(10)
-            .px(10)
-            .py(7)
-            .items_center()
-            .rounded(ui.size.radiusSm)
-            .cursor_pointer()
-            .bg(on ? t.raised : "#00000000")
-            .hover((st) => st.bg(t.raised))
-            .on_click((_e, cx) => {
-              this.cancelShortcut();
-              this.section = s.id;
-              this.picking = null;
-              this.handle.focus();
-              if (s.id === "voice") this.openVoice();
-              if (s.id === "shortcuts") cx.spawn(async (cx) => { await this.loadShortcuts(); cx.notify(); });
-              cx.notify();
-            })
-            .child(svg(I(s.icon)).size(15).text_color(on ? t.accent : t.dim))
-            .child(div().flex_1().text_size(13.5).text_color(on ? t.foreground : t.muted).child(s.title))
-        }),
+        SECTIONS.map((s) => div().w_full().pb(1).child(
+          ListRow(`st-s-${s.id}`, s.title, s.id === this.section, s.icon).on_click((_e, cx) => {
+            this.cancelShortcut();
+            this.section = s.id;
+            this.picking = null;
+            if (s.id === "voice") this.openVoice();
+            if (s.id === "shortcuts") cx.spawn(async (cx) => { await this.loadShortcuts(); cx.notify(); });
+            cx.notify();
+          }))),
       );
     return h_flex()
       .id("settings")
@@ -1083,53 +929,28 @@ export default class Settings extends View {
       .h(620)
       .min_h(0)
       .items_start()
+      .text_size(13)
       .on_key_down((e, cx) => {
         if (this.recording) { cx.stop_propagation(); return; }
-        const k = e.key;
-        if (k === "escape") {
-          if (this.picking) this.picking = null;
-          else return this.close();
-          this.handle.focus();
-        } else return;
+        if (e.key !== "escape") return;
+        if (this.picking) this.picking = null;
+        else return this.close();
+        this.handle.focus();
         cx.stop_propagation();
         cx.notify();
       })
-      .child(nav.h_full().child(div().flex_1()))
+      .child(nav)
       .child(
-        // A bar that always shows: the pages are taller than the dialog and
-        // people should see that they scroll.
-        div()
-          .relative()
+        v_flex()
           .flex_1()
           .min_w(0)
           .h_full()
-          .child(
-            div()
-              .id("st-body")
-              .size_full()
-              .overflow_y_scroll()
-              // Padding inside, not on the scroll area: there it counts as
-              // content and a page that fits still shows a bar.
-              .child(
-                div()
-                  .px(28)
-                  .py(22)
-                  .child(
-                    this.section === "look"
-                      ? this.look(t, cx)
-                      : this.section === "shortcuts"
-                        ? this.shortcuts(t, cx)
-                      : this.section === "keyboard"
-                        ? this.keyboard(t)
-                      : this.section === "voice"
-                        ? this.voicePage(t)
-                      : this.section === "alerts"
-                        ? this.alerts(t)
-                        : this.look(t, cx),
-                  ),
-              ),
-          )
-          .child(Scrollbar.vertical("st-body").mode("always").absolute().inset_0()),
+          // Short of the dialog's round corner: the fade is square.
+          .pb(13)
+          .child(head(SECTIONS.find((s) => s.id === this.section).title).px(24))
+          .when(Boolean(this.problem), (el) => el.child(div().flex_none().px(24).pb(12).child(this.text(t.blocked, this.problem))))
+          // One scroll area per section, so each opens at its top.
+          .child(ScrollFade(`st-body-${this.section}`).flex_1().min_h(0).child(div().w_full().px(24).pt(4).child(this.page(t, cx)))),
       );
   }
 }

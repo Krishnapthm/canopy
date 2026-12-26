@@ -43,8 +43,6 @@ function items(p, git, agents) {
   const { machine: _, ...at } = tg;
   switch (p.tab) {
     case "primary": return tg.items ?? [];
-    case "canvas-editors": return [["Open here", "panel.editor", { choice: "here", path: tg.path }, { icon: "mods/workspace-chrome/square-pen.svg", tint: true }],
-      ...(tg.editors ?? []).map(e => [`Open in ${e.name}`, "panel.editor", { choice: e.key, path: tg.path }, e])];
     case "canvas-agents": return agentItems(agents, at);
     case "canvas-empty": return [
       ["New terminal", "canvas.create", at],
@@ -79,14 +77,17 @@ function items(p, git, agents) {
     }
     case "canvas-wire": return [["Remove", "wire.remove", { a: tg.a, b: tg.b }]];
     case "canvas-pane": return [["Color", "sub:canvas-colors", { pane: tg.pane }], ...(tg.items ?? [])];
-    // A cell's own menu: a pill or header right-click, or a right-click inside its terminal.
+    // A cell's own menu: a header right-click, or a right-click inside its terminal.
     case "canvas-card": return [
       ...(!tg.popped ? (tg.toolbar ?? []) : []),
       ...(tg.id ? [["Rename", "tab.rename", { id: tg.id }]] : []),
       ["Color", "sub:canvas-colors", { pane: tg.terminal }],
       [tg.popped ? "Bring back" : "Pop out", tg.popped ? "panel.bring_back" : "panel.pop_out", { terminal: tg.terminal }],
-      ...(!tg.popped ? [[tg.expanded ? "Collapse" : "Expand", "canvas.expand", { terminal: tg.terminal }]] : []),
-      ...(tg.finished ? [["Clear finished", "canvas.clear_finished", { terminal: tg.terminal }]] : []),
+      ...(!tg.popped ? [
+        ["Split right", "pane.split", { direction: "right", pane: tg.terminal }],
+        ["Split down", "pane.split", { direction: "down", pane: tg.terminal }],
+        ["Zoom", "pane.zoom", { pane: tg.terminal }],
+      ] : []),
       ["Show changes", "agent.changes", { terminal: tg.terminal }, { tooltip: "Everything changed in this repository since the helper started, by anyone" }],
       ["Bring to front", "canvas.front", { terminal: tg.terminal }],
       ["Send to back", "canvas.back", { terminal: tg.terminal }],
@@ -95,7 +96,7 @@ function items(p, git, agents) {
       ["Kill terminal", "canvas.close", { terminals: [tg.terminal] }],
     ];
     case "pane": {
-      // A kept sub-agent can go back under its parent, still running.
+      // A kept helper can go back under its parent, still running.
       const all = terminals();
       const term = all.find((t) => t.address === tg.terminal);
       const parent = term?.parent && all.find((t) => t.address === term.parent);
@@ -159,7 +160,7 @@ function rule(list, i) {
 function shortcut(name, args) {
   // `pane.split:right` binds pane.split with { direction: "right" }.
   const value = args && Object.values(args)[0];
-  const k = keys().find((b) => (b.section === "global" || (name === "canvas.note_new" && b.section === "layout:main")) && (b.action === name || b.action === `${name}:${value}`));
+  const k = keys().find((b) => (b.section === "global" || (name === "canvas.note_new" && b.section === "canvas")) && (b.action === name || b.action === `${name}:${value}`));
   return k?.label ?? "";
 }
 

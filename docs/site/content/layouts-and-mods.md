@@ -5,8 +5,6 @@ description: Reshape the window with plain files, or ask an agent to.
 
 A **layout** is a JSON file that arranges the window. A **mod** is a small JavaScript program that draws part of it. Both live in `~/.config/canopy`, and saving one reloads it.
 
-![The layout cards under Look in Settings](shots/layouts)
-
 ## ask
 
 The quickest way is to tell an agent in Canopy what you want:
@@ -19,8 +17,25 @@ That file is the guide to layouts and mods, installed with the app.
 
 ## layouts
 
+Canopy ships two. **Docked** sets the panels edge to edge around the canvas. **Islands** floats the same panels over it as rounded cards. On the left, islands has one card: the window buttons, the space's name, the spaces and the files. Pick a layout under **Look** in Settings, or in `config.toml`:
+
+```toml
+[app]
+layout = "islands"
+```
+
+It changes at once and your spaces, panes and sizes stay as they are.
+
+![The islands layout, with the panels floating over the canvas as cards](shots/islands)
+
+In islands, a side you hide shrinks into an icon in its top corner, and a press on the icon grows it back. The left icon has an amber dot when something needs you. With both sides hidden, only the canvas, the tabs and the toolbar stay. Under a pane's number, a line pulses while that pane works and an amber dot means it needs you.
+
+![Islands with both sides hidden, leaving the canvas, the tabs and the toolbar](shots/islands-closed)
+
+To make your own:
+
 1. Press `Cmd+Shift+P` and run **Duplicate layout**.
-2. Edit `layouts/main-copy.json` and save.
+2. Edit `layouts/docked-copy.json` and save.
 
 Change the copy, not the original. Shipped layouts and mods are replaced on every start, and an original you edited is moved aside under a new name.
 

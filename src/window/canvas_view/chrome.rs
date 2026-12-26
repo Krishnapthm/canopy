@@ -150,27 +150,26 @@ fn fits(candidate: Bounds<Pixels>, clip: Bounds<Pixels>, occupied: &[Bounds<Pixe
 impl AppWindow {
     /// Measured canvas viewport, in window pixels, excluding persistent chrome.
     pub(in crate::window) fn canvas_bounds(&self) -> Option<Bounds<Pixels>> {
-        if !self.has_canvas() || self.canvas_state.panel_expanded {
-            return None;
-        }
+        if !self.has_canvas() { return None; }
         self.bounds.borrow().get("canopy-canvas").copied()
     }
 
-    /// The part of the canvas the floating toolbar leaves open, as canvas-local `[x, y, w, h]`
-    /// screen px (the window when the canvas is not measured): fitting, zoom limits and the
-    /// empty-canvas hints use it, so nothing lands under the toolbar.
+    /// The part of the canvas that the panels and the toolbar floating over it leave open, as
+    /// canvas-local `[x, y, w, h]` screen px (of the window when the canvas is not measured):
+    /// fitting, zoom limits and the empty-canvas hints use it, so nothing lands under them.
     pub(in crate::window) fn open_canvas(&self, window: &Window) -> canophy::Rect {
         self.open_canvas_in(window.viewport_size())
     }
 
     pub(in crate::window) fn open_canvas_in(&self, fallback: Size<Pixels>) -> canophy::Rect {
         let canvas = self.canvas_bounds().unwrap_or(Bounds::new(point(px(0.), px(0.)), fallback));
-        if self.tile_hides_toolbar() { return uncovered(canvas.size, None); }
+        let free = self.shell.free;
+        if self.tucks_tools() { return uncovered(canvas.size, free, None); }
         let bounds = self.bounds.borrow();
         let edge = self.chrome.walk().iter().flat_map(|n| &n.floating).find(|f| f.id == "toolbar" && !f.hidden).map(|f| f.edge);
         let toolbar = bounds.get("cover:canvas-float:toolbar").zip(edge)
             .map(|(b, edge)| (Bounds::new(b.origin - canvas.origin, b.size), edge));
-        uncovered(canvas.size, toolbar)
+        uncovered(canvas.size, free, toolbar)
     }
 
     /// Whether canvas chrome owns an input position in the displayed frame.
@@ -195,18 +194,25 @@ impl AppWindow {
     }
 }
 
-/// `size` less the strip from its `edge` to the far side of `cover` (canvas-local), as `[x, y, w, h]`.
-fn uncovered(size: Size<Pixels>, cover: Option<(Bounds<Pixels>, crate::layout::Edge)>) -> canophy::Rect {
+/// `size` less `free` (left, top, right, bottom) and the strip from its `edge` to the far side of
+/// `cover` (canvas-local), as `[x, y, w, h]`.
+fn uncovered(size: Size<Pixels>, free: [f32; 4], cover: Option<(Bounds<Pixels>, crate::layout::Edge)>) -> canophy::Rect {
     use crate::layout::Edge;
-    let [w, h] = [f32::from(size.width), f32::from(size.height)];
-    let Some((b, edge)) = cover else { return [0., 0., w, h] };
-    let [left, top, right, bottom] = [b.left(), b.top(), b.right(), b.bottom()].map(f32::from);
-    match edge {
-        Edge::Top => { let y = bottom.clamp(0., h); [0., y, w, h - y] }
-        Edge::Bottom => [0., 0., w, top.clamp(0., h)],
-        Edge::Left => { let x = right.clamp(0., w); [x, 0., w - x, h] }
-        Edge::Right => [0., 0., left.clamp(0., w), h],
+    let mut sides = free;
+    if let Some((b, edge)) = cover {
+        let [w, h] = [f32::from(size.width), f32::from(size.height)];
+        let (side, depth) = match edge {
+            Edge::Left => (0, f32::from(b.right())),
+            Edge::Top => (1, f32::from(b.bottom())),
+            Edge::Right => (2, w - f32::from(b.left())),
+            Edge::Bottom => (3, h - f32::from(b.top())),
+        };
+        sides[side] = sides[side].max(depth);
     }
+    let [left, top, right, bottom] = sides;
+    let [w, h] = [f32::from(size.width), f32::from(size.height)];
+    let (x, y) = (left.clamp(0., w), top.clamp(0., h));
+    [x, y, (w - right).clamp(x, w) - x, (h - bottom).clamp(y, h) - y]
 }
 
 #[cfg(test)]
@@ -242,8 +248,6 @@ mod tests {
         );
         cx.run_until_parked();
         view.update_in(cx, |this, window, cx| {
-            this.canvas_state.files = true;
-            this.canvas_state.doc.panel.width = Some(480.);
             this.canvas_state.doc.panes = serde_json::from_value(json!([
                 {"id":"image","kind":"image","props":{"path":"/missing.png"},"rect":[40,100,200,160],"z":1},
                 {"id":"note","kind":"mod:note","props":{"text":"Note"},"rect":[145,135,210,160],"z":2}
@@ -263,7 +267,7 @@ mod tests {
             assert!(toolbar.size.width > px(20.));
             assert!(viewport.top() < toolbar.top() && toolbar.bottom() <= viewport.bottom());
             assert!(toolbar.right() <= viewport.right());
-            assert!(viewport.right() < bounds["root"].right());
+            assert!(viewport.left() > bounds["root"].left(), "the canvas starts after the left side");
             assert!(this.canvas_chrome_at(toolbar.center()));
             let cover = bounds["cover:canvas-float:toolbar"];
             drop(bounds);
@@ -281,11 +285,12 @@ mod tests {
     #[test]
     fn the_toolbar_strip_is_left_out_of_the_open_canvas() {
         let size = size(px(800.), px(600.));
-        assert_eq!(uncovered(size, None), [0., 0., 800., 600.]);
-        assert_eq!(uncovered(size, Some((rect(300., 540., 200., 44.), Edge::Bottom))), [0., 0., 800., 540.]);
-        assert_eq!(uncovered(size, Some((rect(300., 16., 200., 44.), Edge::Top))), [0., 60., 800., 540.]);
-        assert_eq!(uncovered(size, Some((rect(16., 200., 44., 200.), Edge::Left))), [60., 0., 740., 600.]);
-        assert_eq!(uncovered(size, Some((rect(740., 200., 44., 200.), Edge::Right))), [0., 0., 740., 600.]);
+        assert_eq!(uncovered(size, [0.; 4], None), [0., 0., 800., 600.]);
+        assert_eq!(uncovered(size, [0.; 4], Some((rect(300., 540., 200., 44.), Edge::Bottom))), [0., 0., 800., 540.]);
+        assert_eq!(uncovered(size, [0.; 4], Some((rect(300., 16., 200., 44.), Edge::Top))), [0., 60., 800., 540.]);
+        assert_eq!(uncovered(size, [0.; 4], Some((rect(16., 200., 44., 200.), Edge::Left))), [60., 0., 740., 600.]);
+        assert_eq!(uncovered(size, [0.; 4], Some((rect(740., 200., 44., 200.), Edge::Right))), [0., 0., 740., 600.]);
+        assert_eq!(uncovered(size, [100., 50., 200., 0.], Some((rect(300., 540., 200., 44.), Edge::Bottom))), [100., 50., 500., 490.], "between floating panels");
     }
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {

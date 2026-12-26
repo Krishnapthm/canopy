@@ -73,7 +73,7 @@
     "ctrl-insert": "terminal.copy",
     "shift-insert": "terminal.paste"
   },
-  "layout:main": {
+  "canvas": {
     "ctrl-alt-shift-left": "pane.resize:left",
     "ctrl-alt-shift-right": "pane.resize:right",
     "ctrl-alt-shift-up": "pane.resize:up",
@@ -112,8 +112,8 @@
     "ctrl-8": "canvas.space:8",
     "ctrl-9": "canvas.space:9",
     "ctrl-escape": "canvas.mode",
-    "ctrl-tab": "canvas.space:recent",
-    "ctrl-shift-tab": "canvas.space:oldest",
+    "ctrl-tab": "canvas.switch:next",
+    "ctrl-shift-tab": "canvas.switch:prev",
     "ctrl-shift-h": "canvas.home"
   },
   "canvas-mode": {
@@ -137,7 +137,6 @@
     "shift-0": "canvas.zoom_reset",
     "f": "canvas.fit",
     "ctrl-shift-a": "canvas.select_all",
-    "x": "canvas.collapse",
     "c": "canvas.connect",
     "shift-a": "canvas.arrange",
     "a": {

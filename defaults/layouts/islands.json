@@ -1,0 +1,28 @@
+{
+  "id": "root",
+  "type": "column",
+  "preview": "layouts/islands.svg",
+  "titlebar": "none",
+  "traffic_lights": [18, 25.5],
+  "terminal_padding": [16, 4],
+  "colors": {"canvas": "backdrop", "chrome": "island", "panel": "island", "page": "island", "pane": "island-pane", "surface": "island-pane", "background": "island-pane", "popover": "island-raised", "raised": "island-raised"},
+  "shell": {
+    "top": 40,
+    "bottom": 42,
+    "canvas": {"background": "canvas"},
+    "panel": {"background": "panel", "radius": 16, "border": "island-border", "shadow": "island", "gap": 10},
+    "bar": {"background": "panel", "radius": 13, "border": "island-border", "shadow": "island", "gap": 10},
+    "pane": {"background": "pane", "radius": 16, "border": "border", "shadow": "glow"},
+    "raised": {"background": "raised", "radius": 13, "border": "island-border", "shadow": "island", "gap": 10}
+  },
+  "children": [
+    {
+      "id": "canvas",
+      "type": "canvas",
+      "floating": [
+        { "id": "toolbar", "content": { "mod": "toolbar" }, "edge": "bottom", "align": "center" },
+        { "id": "quick-commands", "content": { "mod": "quick-commands" }, "edge": "top", "align": "end" }
+      ]
+    }
+  ]
+}

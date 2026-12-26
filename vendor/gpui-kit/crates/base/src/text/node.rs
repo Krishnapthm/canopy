@@ -2223,6 +2223,9 @@ impl CodeBlock {
                 px(14.)
             })
             .pb(px(14.))
+            // A frame style with no top padding asks for the text to start at the usual inset,
+            // beside the actions.
+            .when(style.code_block().padding.top == Some(px(0.).into()), |d| d.pt(px(14.)))
             .font_family(cx.theme().tokens.typography.mono.clone())
             .text_size(cx.theme().tokens.typography.mono_md.size)
             .line_height(relative(1.6))
@@ -3728,7 +3731,8 @@ impl BlockNode {
                 if trail > 0. || !is_last_col {
                     cells.push(
                         slack(trail)
-                            .when(!is_last_col, |this| this.border_r_1())
+                            // A cell style with no right border asks for no column rules.
+                            .when(!is_last_col && style.table_cell().border_widths.right != Some(px(0.).into()), |this| this.border_r_1())
                             .into_any_element(),
                     );
                 }
@@ -3861,6 +3865,7 @@ impl BlockNode {
                     .border_l_2()
                     .border_color(node_cx.style.border())
                     .pl(body_font_size(node_cx, window) * 0.9)
+                    .refine_style(node_cx.style.blockquote())
                     .children({
                         let children_len = children.len();
                         children.into_iter().enumerate().map(move |(index, c)| {

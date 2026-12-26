@@ -97,6 +97,32 @@ impl SyntectHighlighter {
         })
     }
 
+    fn parse(&mut self, text: &str) {
+        let set = syntax_set();
+        let syntax = find_syntax(&set, self.language.as_ref())
+            .unwrap_or_else(|| set.find_syntax_plain_text());
+        let mut parser = ParseState::new(syntax);
+        let mut scopes = ScopeStack::new();
+        let mut offset = 0;
+        self.highlights.clear();
+
+        for line in LinesWithEndings::from(text) {
+            if let Ok(operations) = parser.parse_line(line, &set) {
+                let mut cursor = 0;
+                for (index, operation) in operations {
+                    self.push_highlight(offset + cursor..offset + index, &scopes);
+                    let _ = scopes.apply(&operation);
+                    cursor = index;
+                }
+                self.push_highlight(offset + cursor..offset + line.len(), &scopes);
+            }
+            offset += line.len();
+        }
+        if matches!(syntax.name.as_str(), "Rust" | "JavaScript" | "Go" | "Java" | "C" | "C++" | "C#" | "Objective-C" | "Python") {
+            self.highlights = name_types(text, std::mem::take(&mut self.highlights));
+        }
+    }
+
     fn push_highlight(&mut self, range: Range<usize>, scopes: &ScopeStack) {
         if range.is_empty() {
             return;
@@ -112,6 +138,45 @@ impl SyntectHighlighter {
             self.highlights.push((range, name));
         }
     }
+}
+
+/// HERDR: capitalized words and built-in number types are types and `self` is a keyword, as
+/// Canopy's design colors them. Code only: in prose a capital is not a type. One merge pass.
+fn name_types(text: &str, names: Vec<(Range<usize>, &'static str)>) -> Vec<(Range<usize>, &'static str)> {
+    let mut out = Vec::with_capacity(names.len());
+    let mut names = names.into_iter().peekable();
+    let mut word = None;
+    for (at, ch) in text.char_indices().chain([(text.len(), '\n')]) {
+        if ch.is_alphanumeric() || ch == '_' {
+            word.get_or_insert(at);
+            continue;
+        }
+        let Some(start) = word.take() else { continue };
+        let found = &text[start..at];
+        let name = if matches!(found, "self" | "Self") {
+            "keyword"
+        } else if found.starts_with(|c: char| c.is_ascii_uppercase())
+            || matches!(found, "f32" | "f64" | "u8" | "u16" | "u32" | "u64" | "usize" | "i32" | "i64" | "isize" | "bool" | "str" | "char")
+        {
+            "type"
+        } else {
+            continue;
+        };
+        while let Some(before) = names.next_if(|(range, _)| range.end <= start) {
+            out.push(before);
+        }
+        match names.peek_mut() {
+            // Already named: only the very word changes, never inside a comment or a string.
+            Some((range, old)) if range.start < at => {
+                if !matches!(*old, "comment" | "string") && *range == (start..at) {
+                    *old = name;
+                }
+            }
+            _ => out.push((start..at, name)),
+        }
+    }
+    out.extend(names);
+    out
 }
 
 fn find_syntax<'a>(set: &'a SyntaxSet, language: &str) -> Option<&'a SyntaxReference> {
@@ -132,29 +197,10 @@ impl InputHighlighter for SyntectHighlighter {
         cx: &mut Context<EditorState>,
     ) {
         let_go_when_unused(kept_after(edit, text.len()), cx);
-        let set = syntax_set();
         // `syntect` has no incremental mode, so the whole document is reparsed.
         // Read the rope once and reuse that string for folding too.
         let text = text.to_string();
-        let syntax = find_syntax(&set, self.language.as_ref())
-            .unwrap_or_else(|| set.find_syntax_plain_text());
-        let mut parser = ParseState::new(syntax);
-        let mut scopes = ScopeStack::new();
-        let mut offset = 0;
-        self.highlights.clear();
-
-        for line in LinesWithEndings::from(&text) {
-            if let Ok(operations) = parser.parse_line(line, &set) {
-                let mut cursor = 0;
-                for (index, operation) in operations {
-                    self.push_highlight(offset + cursor..offset + index, &scopes);
-                    let _ = scopes.apply(&operation);
-                    cursor = index;
-                }
-                self.push_highlight(offset + cursor..offset + line.len(), &scopes);
-            }
-            offset += line.len();
-        }
+        self.parse(&text);
 
         self.fold_ranges = if folding {
             brace_fold_ranges(&text)
@@ -178,6 +224,23 @@ impl InputHighlighter for SyntectHighlighter {
     fn fold_ranges_for_edit(&self, _: Range<usize>, _: &Rope) -> Vec<FoldRange> {
         self.fold_ranges.clone()
     }
+}
+
+/// HERDR: the highlight names of `text` in `language` (a name or a file extension), sorted and
+/// non-overlapping byte ranges, for hosts that color text outside an editor. Any thread. Empty for
+/// an unknown language. Call [`release_syntax`] after, or the definitions stay loaded.
+pub fn highlight_names(language: &str, text: &str) -> Vec<(Range<usize>, &'static str)> {
+    let Some(mut highlighter) = SyntectHighlighter::new(language) else {
+        // No definitions for these two, but their type names are still known.
+        return if matches!(language, "swift" | "kt") { name_types(text, Vec::new()) } else { Vec::new() };
+    };
+    highlighter.parse(text);
+    highlighter.highlights
+}
+
+/// HERDR: drops the syntax definitions once nothing has used them for a few seconds.
+pub fn release_syntax(cx: &mut gpui::App) {
+    let_go_when_unused(KEPT_AFTER_OPENING, cx);
 }
 
 /// Turn the highlights overlapping `range` into gap-free style runs.

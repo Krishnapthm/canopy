@@ -25,6 +25,13 @@ export function appHome(): string;
 /** Reads UTF-8 text (up to 1 MiB), or null if absent. Runs off the UI thread.
  *  `on`: from that machine (a space's `machine`). */
 export function readTextFile(path: string, options?: { on?: string | null }): Promise<string | null>;
+/** The changed files of the repository `folder` is in, read once for everyone (the file column,
+ *  the Changes tab) and never running the repository's filters. `add` and `del` count untracked
+ *  files' lines too. Rejects with "Not a git repository" and the like. */
+export function gitChanges(folder: string, options?: { on?: string | null }): Promise<{
+  root: string; gitdir: string; total: number; add: number; del: number;
+  files: { path: string; mark: "M" | "A" | "D" | "U"; untracked: boolean; add: number; del: number }[];
+}>;
 /** Writes UTF-8 text only if it still matches expected (null creates a new file).
  * Rejects on a stale snapshot; existing files are replaced atomically. */
 export function writeTextFile(path: string, text: string, expected: string | null): Promise<null>;
@@ -75,7 +82,7 @@ export function playSound(sound: string): null;
  * Canvas panes: canvas.pane_new {kind: "file", path, wire?, point?}, canvas.pane_read {pane},
  *   canvas.pane_shot {pane, path?}, canvas.pane_open {pane, target, tab?}, canvas.close {pane}.
  * Terminals: terminal.open {argv?, folder?, place?: "tab" | "right" | "down"}, terminal.kill {terminal},
- *   terminal.keep {terminal, place?} (a running one without a pane, e.g. a sub-agent, gets one),
+ *   terminal.keep {terminal, place?} (a running one without a pane, e.g. a parked helper, gets one),
  *   terminal.park {terminal} (its pane goes, it keeps running; the menu's "Send back"),
  *   terminal.peek {terminal} (peek over the tab, with keep-as-tab and close),
  *   terminal.show {terminal?, pane?} (shown in the pane for now, in place of its own), terminal.copy, terminal.paste,
@@ -83,7 +90,7 @@ export function playSound(sound: string): null;
  *   terminal.scroll {lines | pages | to: "top" | "bottom", terminal?} (Canopy's view of the history: negative goes up; pages may be fractional).
  * Local files (absolute paths): file.rename {from, to}, file.copy|move {from, to | into},
  *   file.mkdir|new|trash|reveal {path}. Pass into to choose an available name in that folder.
- * Agents: agent.next, agent.prev (the agents list's order), agent.focus {terminal} (sub-agents too).
+ * Agents: agent.next, agent.prev (the agents list's order), agent.focus {terminal} (helpers too).
  * Layout (the shown layout's nodes by id): layout.toggle|show|hide {id}, layout.resize {id, px | weight},
  *   layout.select {stack, child}, layout.set {layout} (personal trees; shipped layouts: click/look fields only), layout.switch {name?} (no name: the next one).
  *   layout.clone {name, as?} duplicates and switches; mod.clone {name, as?} duplicates a mod.
@@ -234,11 +241,11 @@ export interface PaneInfo {
 export function panes(): PaneInfo[];
 
 export interface CanvasPane {
-  /** A terminal's core address (`t3`), `sub:<parent>:<id>` for a sub-agent cell, or `p<N>`
+  /** A terminal's core address (`t3`), or `p<N>`
    *  for any other pane. Wire keys use the same ids. */
   id: string;
-  kind: "terminal" | "sub" | "file" | "image" | "pdf" | "browser" | `mod:${string}`;
-  /** Kind fields include terminal { size, view }, sub { parent, sub }, file { path, role? }, image { path }, pdf { path, highlights? }, browser (see CanvasBrowserPane), and mod:<name> { what the mod saved }. */
+  kind: "terminal" | "file" | "image" | "pdf" | "browser" | `mod:${string}`;
+  /** Kind fields include terminal { size }, file { path, role? }, image { path }, pdf { path, highlights? }, browser (see CanvasBrowserPane), and mod:<name> { what the mod saved }. */
   props: any;
   /** World pixels: [x, y, width, height]. */
   rect: [number, number, number, number];
@@ -309,14 +316,12 @@ export interface ModPaneManifest {
   size?: [number, number];
   /** Minimum resize width and height in world px. Defaults to [240, 120]. */
   min?: [number, number];
-  /** Open in the Files panel as a tab that can move to the canvas. Defaults to false. */
+  /** Open as a tab that can move to the canvas. Defaults to false. */
   dock?: boolean;
-  /** The body scrolls, so the wheel follows the pane once entered. Defaults to false. */
-  scroll?: boolean;
 }
 
 /** Pane kinds and the `canopy pane` verbs they answer. Open image and pdf through kind file.
- *  Mod kinds carry their label and icon, and `dock` when they open in the Files panel. */
+ *  Mod kinds carry their label and icon, and `dock` when they open as a tab. */
 export function paneKinds(): { kind: string; verbs: string[]; label?: string; icon?: string; dock?: boolean }[];
 
 /** Sets agent.next / agent.prev order to match the list a mod displays.
@@ -350,7 +355,7 @@ export function focused(): { space: string; tab: string; pane: string | null; te
  *  Opens a pointer popup with mod.json overlay width/height (default 220×260) and frame. */
 export function layout(): unknown;
 
-/** The names of every layout in layouts/ (main first). */
+/** The names of every layout in layouts/ (docked and islands first). */
 export function layouts(): string[];
 
 /** Every command the app runs: its name, arguments and what it does (as `canopy commands`).
@@ -369,6 +374,8 @@ export function window(): {
   active: boolean;
   /** The canvas hand tool is on (canvas.hand). */
   hand: boolean;
+  /** Tile view is on (canvas.tile). */
+  tiled: boolean;
   /** The person holds Cmd (Ctrl off macOS): surfaces show their keys. */
   keys: boolean;
 };
@@ -385,7 +392,7 @@ export function placement(): {
 } | null;
 
 /** Every theme color by name: background (the terminals'), surface, canvas (behind cards),
- *  page (the Files panel and its tabs: the lighter of canvas and surface unless a theme sets it),
+ *  page (an open tab: the lighter of canvas and surface unless a theme sets it),
  *  chrome (sidebars and bars), popover, raised, hover, selected, border, input, foreground,
  *  muted, dim, accent, accent_foreground, solid and solid_foreground (a primary button: ink on
  *  paper, paper on ink), selection, working, blocked, done, idle, unknown, ansi0..ansi15,
@@ -455,7 +462,7 @@ export function openOverlay(spec: OverlaySpec): string;
  *  is false). The others build their own rows from `target`. */
 export type MenuTab =
   | "primary" | "pane" | "tab" | "space"
-  | "canvas-card" | "canvas-colors" | "canvas-pane" | "canvas-space" | "canvas-editors"
+  | "canvas-card" | "canvas-colors" | "canvas-pane" | "canvas-space"
   | "canvas-agents" | "canvas-empty" | "canvas-arrange" | "canvas-wire";
 
 /** Opens a context menu at the pointer (or `at: "above"`: over the floating block under it, as
@@ -518,7 +525,7 @@ export function nextCommand(): Promise<string>;
  * Idle watches may be reclaimed to make room; reload when starting a watch.
  * Call cancel() on the returned promise when you stop showing the folder.
  * It resolves with [] and releases this call; other callers keep watching.
- * Closing a mod copy cancels its pending calls. Files also refreshes on its 10-second timer.
+ * Closing a mod copy cancels its pending calls. Files falls back to a 10-second timer only where it cannot watch.
  *   cx.spawn(async (cx) => { for (;;) { await watchFolder(dir); this.reload(); cx.notify(); } });
  * Watch what you show, not a whole home folder (node_modules is a lot of events).
  */

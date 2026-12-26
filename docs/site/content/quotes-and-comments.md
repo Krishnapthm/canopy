@@ -8,18 +8,26 @@ description: Point at the thing instead of describing it.
 ## add
 
 1. Select lines in a file, or mark part of an [image, PDF](images-and-pdfs), [web page](browser#annotate) or [simulator](simulator#send).
-2. Click the quote button beside the selection, then **Add comment**.
+2. Click **Comment**. For an image, page or simulator, your mark opens the comment at once.
 3. Type your note and press `Enter`.
 
-![A selected line in a file with the quote button beside it](shots/quote)
+**Ask** puts the selected text in the orchestrator's prompt box instead, ready for your question. Selecting text in a plan opens a comment straight away.
 
-In the file editor, you can also click the **+** beside a line number, or drag it to cover a range.
+![A comment being written under a line of a file](shots/comment)
+
+In a file, you can also point at a line and click **+**, or drag it to cover a range. The comment sits under its line until you send or delete it.
+
+In [Changes](files#review), click the **+** beside a line of the diff. A comment on a removed line says so when you send it.
 
 Selecting text in a terminal copies it instead.
 
 ## send
 
-Comments wait until you're ready. Choose an agent in the pane's header, then click **Send all**. If only one agent is running, it's already chosen.
+Comments wait until you're ready. **Comments** in the file column lists every unsent one in the space, from files, diffs and panes. Click one to go to it.
+
+**Send all** sends the list as one message. Its button names the agent. If Canopy cannot tell which you mean, pick one from the list it opens.
+
+To choose who a file's comments go to, open the file's **⋯** menu.
 
 A file selection arrives like this:
 
@@ -36,4 +44,4 @@ Images arrive with their region, PDFs with their page number, and web pages with
 
 ## changes
 
-Comments follow their quoted text as a file is edited, and drop away if that text is gone. Plans are stricter: any change to a plan clears its comments.
+Comments follow their quoted text as a file is edited, and drop away if that text is gone. Comments on a diff stay. Plans are stricter: any change to a plan clears its comments.
