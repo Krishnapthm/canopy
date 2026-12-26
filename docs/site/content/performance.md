@@ -1,6 +1,6 @@
 ---
 title: performance
-description: How fast Canopy is, how we measured it, and what we didn't.
+description: How fast canopy is, how we measured it, and what we didn't.
 ---
 
 About 4 ms from render to paint per draw, on a busy canvas. A 120 Hz frame is 8.3 ms.
@@ -32,7 +32,7 @@ Memory counts the app, its helpers and herdr-core together. It is 30 to 59% lowe
 
 ## not measured
 
-Linux, frame pacing at 120 Hz, and other apps. These numbers say nothing about how Canopy compares with anything else. Programs you run inside terminals are not counted in memory.
+Linux, frame pacing at 120 Hz, and other apps. These numbers say nothing about how canopy compares with anything else. Programs you run inside terminals are not counted in memory.
 
 ## run it
 

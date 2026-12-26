@@ -18,7 +18,7 @@ Click **New command**, name it, type something like `docker compose up` and pres
 
 A pulsing dot means running and a red one means failed. Click **Open** on a row to see the output.
 
-Commands keep running if you quit Canopy. They stop when your computer restarts.
+Commands keep running if you quit canopy. They stop when your computer restarts.
 
 For something you always want on, like `caffeinate -dims`, edit a global command and turn on **Start again when Canopy opens**.
 

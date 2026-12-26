@@ -48,7 +48,7 @@ Right-click empty canvas, choose **Arrange as**, then:
 
 ## tile view
 
-Press `Cmd+Shift+G` to see the panes on your canvas as one grid at full size. Select two or more first to tile only those. Press it again and your canvas comes back, each pane where it was. Popped out and pinned panes stay out of the grid. Wires are hidden while it is up. If you quit in the grid, Canopy saves your canvas as it was and opens on it.
+Press `Cmd+Shift+G` to see the panes on your canvas as one grid at full size. Select two or more first to tile only those. Press it again and your canvas comes back, each pane where it was. Popped out and pinned panes stay out of the grid. Wires are hidden while it is up. If you quit in the grid, canopy saves your canvas as it was and opens on it.
 
 ![Four panes in a grid in tile view](shots/tile-view)
 

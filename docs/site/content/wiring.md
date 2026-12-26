@@ -40,7 +40,7 @@ canopy wait t5                     # until its turn ends
 canopy read t5                     # read its screen
 ```
 
-With no Canopy window open, `canopy send` still works for one case: a helper can message the parent that started it, so its report is not lost. Every other target is refused.
+With no canopy window open, `canopy send` still works for one case: a helper can message the parent that started it, so its report is not lost. Every other target is refused.
 
 ## remove
 
@@ -50,4 +50,4 @@ The wires from an agent to its [helpers](helpers) draw themselves and cannot be 
 
 ## how it works
 
-A wire is only an introduction. Canopy tells each agent who its neighbors are, and the agents do the talking: `canopy send` types the message into the other terminal and presses `Enter`.
+A wire is only an introduction. canopy tells each agent who its neighbors are, and the agents do the talking: `canopy send` types the message into the other terminal and presses `Enter`.

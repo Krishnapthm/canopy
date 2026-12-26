@@ -73,7 +73,7 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 | `global` | the whole window |
 | `terminal` | a focused terminal |
 | `canvas-mode` | the canvas when no pane is entered, single keys only (no sequences) |
-| `canvas` | any layout with the canvas, which both of Canopy's have |
+| `canvas` | any layout with the canvas, which both of canopy's have |
 | `"layout:<name>"` | while that layout is shown, for example `"layout:islands"` |
 | `"mod:<name>"` | while that mod has focus |
 

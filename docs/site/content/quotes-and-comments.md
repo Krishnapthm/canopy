@@ -25,7 +25,7 @@ Selecting text in a terminal copies it instead.
 
 Comments wait until you're ready. **Comments** in the file column lists every unsent one in the space, from files, diffs and panes. Click one to go to it.
 
-**Send all** sends the list as one message. Its button names the agent. If Canopy cannot tell which you mean, pick one from the list it opens.
+**Send all** sends the list as one message. Its button names the agent. If canopy cannot tell which you mean, pick one from the list it opens.
 
 To choose who a file's comments go to, open the file's **⋯** menu.
 
