@@ -1,5 +1,5 @@
 ---
-title: canopy
+title: overview
 description: An open canvas where you and your coding agents work side by side.
 ---
 

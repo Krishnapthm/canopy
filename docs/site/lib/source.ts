@@ -1,10 +1,18 @@
 import { loader } from "fumadocs-core/source";
 import { defineDocs } from "fumadocs-mdx/macro";
+import { changelogPage } from "./changelog-page";
 import { shotFile } from "./shots";
 
 const docs = defineDocs({ dir: "content", docs: { async: false } });
 
-export const source = loader({ baseUrl: "/", source: docs.toFumadocsSource() });
+const written = docs.toFumadocsSource();
+type Written = (typeof written.files)[number];
+type WrittenPage = Extract<Written, { type: "page" }>;
+// What the site reads of a page, so one built in code (the changelog) stands beside the Markdown ones.
+type Shown = Omit<WrittenPage, "data" | "dataAt"> & { data: Pick<WrittenPage["data"], "title" | "description" | "body" | "toc" | "structuredData" | "getText"> };
+const files: (Extract<Written, { type: "meta" }> | Shown)[] = [...written.files, changelogPage];
+// The cast only hides the fields the site never reads; `Shown` above checks the ones it does.
+export const source = loader({ baseUrl: "/", source: { ...written, files: files as Written[] } });
 
 type Tree = ReturnType<typeof source.getPageTree>;
 type Section = Extract<Tree["children"][number], { type: "folder" }>;

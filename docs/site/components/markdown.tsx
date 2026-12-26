@@ -9,7 +9,7 @@ const CAPS: Record<string, string> = { Cmd: "⌘", Shift: "⇧", Option: "⌥", 
 const KEY = String.raw`(?:${Object.keys(CAPS).join("|")}|F\d{1,2}|[A-Za-z0-9]|[\[\]\\/.,;'=?-])`;
 const SHORTCUT = new RegExp(`^(?:(?:Cmd|Shift|Option|Alt|Ctrl)\\+)*${KEY}$`);
 
-function Code({ children, ...rest }: ComponentProps<"code">) {
+export function Code({ children, ...rest }: ComponentProps<"code">) {
   if (typeof children !== "string" || !SHORTCUT.test(children)) return <code {...rest}>{children}</code>;
   return <kbd title={children}>{children.split("+").map((k, i) => <span key={i}>{CAPS[k] ?? k}</span>)}</kbd>;
 }

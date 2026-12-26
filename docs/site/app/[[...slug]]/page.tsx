@@ -14,8 +14,10 @@ export default async function Page({ params }: Props) {
   const page = source.getPage((await params).slug);
   if (!page) notFound();
   const Body = page.data.body;
-  const order = groups().flatMap((g) => g.pages);
-  const next = order[order.findIndex((n) => n.url === page.url) + 1];
+  // The changelog is for looking things up, not a step in the reading order.
+  const order = groups().flatMap((g) => g.pages).filter((n) => n.url !== "/changelog");
+  const at = order.findIndex((n) => n.url === page.url);
+  const next = at < 0 ? undefined : order[at + 1];
   return (
     <>
       <DocsPage breadcrumb={{ enabled: false }} footer={{ enabled: false }} tableOfContent={{ enabled: false }} tableOfContentPopover={{ enabled: false }}>
