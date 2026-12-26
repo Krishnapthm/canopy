@@ -55,7 +55,6 @@ mod process_cwd;
 mod orch_cli;
 mod orchestrator;
 mod runtime;
-mod subs;
 mod tier;
 mod trace;
 #[cfg(test)]
@@ -93,7 +92,7 @@ Usage:
   canopy commands [--tools]     every command, its arguments, what it does (--tools: what an API brain's model is given)
   canopy status                 what the window shows, and any errors
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
-  canopy hook sub-start|sub-stop|session-end|wire|work|idle|notify|plan claude  report a session hook (JSON on stdin, best effort)
+  canopy hook session-end|wire|work|idle|notify|plan claude  report a session hook (JSON on stdin, best effort)
   canopy wire                   who you are, and the peers and panes wired to you
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
   canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  reuse wired panes; --fresh or --place panel|canvas|pinned opens a separate pane
@@ -175,7 +174,10 @@ fn main() {
             Some("notify") => notice::hook(args.get(3).map(String::as_str)),
             Some("plan") if args.get(3).is_some_and(|s| s == "claude") => plan_review::hook_claude(),
             Some("plan") if args.get(3).is_some_and(|s| s == "codex") => plan_review::hook_codex(),
-            action => subs::hook(action),
+            // Only a proven terminal: an inherited id would end another terminal's session. Hooks
+            // an older Canopy installed (`sub-start`) fall through quietly.
+            Some("session-end") => { if let Some(caller) = caller::trusted() { wire::end_session(&caller.id); } }
+            _ => {}
         }
         return;
     }

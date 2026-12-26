@@ -5,14 +5,14 @@ use super::units::{Point, Rect, intersects, union};
 #[cfg(test)]
 const TILE_ACTIVE: f32 = 0.6;
 
-/// Tile view: fills `area` with `tiles` tiles like tmux's tiled layout, and lines `pills`
+/// Tile view: fills `area` with `tiles` tiles like tmux's tiled layout, and lines `cards`
 /// (sizes) up along its bottom. Both are placed in the order given (the caller keeps it, so
 /// nothing swaps when the active one changes or a rect jitters). The `active` tile's row is
 /// taller and the tile wider, so it is always the largest; the rest share what is left.
-/// Returns the tiles' and pills' rects in the order given.
+/// Returns the tiles' and cards' rects in the order given.
 #[cfg(test)]
-pub fn tile(area: Rect, tiles: usize, active: Option<usize>, pills: &[Rect], gap: f32) -> (Vec<Rect>, Vec<Rect>) {
-    let ([x0, y0, w, th], placed) = tile_pills(area, tiles > 0, pills, gap);
+pub fn tile(area: Rect, tiles: usize, active: Option<usize>, cards: &[Rect], gap: f32) -> (Vec<Rect>, Vec<Rect>) {
+    let ([x0, y0, w, th], placed) = tile_cards(area, tiles > 0, cards, gap);
     // A run of `k` where the active one (if any) takes `big` of it and the others share the rest:
     // (offset, length) of item `i`, as fractions.
     let share = |k: usize, i: usize, active: Option<usize>, big: f32| {
@@ -46,25 +46,25 @@ pub fn tile(area: Rect, tiles: usize, active: Option<usize>, pills: &[Rect], gap
     (out, placed)
 }
 
-/// Reserve the bottom rows for pills, or line them up at the top when there are no splits.
-pub fn tile_pills(area: Rect, has_tiles: bool, pills: &[Rect], gap: f32) -> (Rect, Vec<Rect>) {
+/// Reserve the bottom rows for Home's space cards, or line them up at the top when there are no splits.
+pub fn tile_cards(area: Rect, has_tiles: bool, cards: &[Rect], gap: f32) -> (Rect, Vec<Rect>) {
     let x_gap = gap.min(((area[2] - 1.) / 2.).max(0.));
     let y_gap = gap.min(((area[3] - 1.) / 2.).max(0.));
     let [x0, y0, w, h] = [area[0] + x_gap, area[1] + y_gap, area[2] - 2. * x_gap, area[3] - 2. * y_gap];
-    // Pills wrap into rows along the bottom; the tiles get what is above them.
-    let mut placed = vec![[0.; 4]; pills.len()];
+    // Cards wrap into rows along the bottom; the tiles get what is above them.
+    let mut placed = vec![[0.; 4]; cards.len()];
     let (mut x, mut row_h, mut rows) = (0., 0., vec![]);
-    for i in 0..pills.len() {
-        let [pw, ph] = [pills[i][2], pills[i][3]];
+    for i in 0..cards.len() {
+        let [pw, ph] = [cards[i][2], cards[i][3]];
         if x > 0. && x + pw > w { rows.push(row_h); x = 0.; row_h = 0.; }
         placed[i] = [x, rows.iter().map(|r| r + gap).sum::<f32>(), pw, ph];
         x += pw + gap;
         row_h = f32::max(row_h, ph);
     }
-    if !pills.is_empty() { rows.push(row_h); }
+    if !cards.is_empty() { rows.push(row_h); }
     let strip = rows.iter().sum::<f32>() + gap * rows.len() as f32;
     for r in &mut placed { r[0] += x0; r[1] += y0 + h - strip + gap; }
-    if !pills.is_empty() && !has_tiles { for r in &mut placed { r[1] -= h - strip + gap; } }
+    if !cards.is_empty() && !has_tiles { for r in &mut placed { r[1] -= h - strip + gap; } }
     ([x0, y0, w, (h - strip).max(1.)], placed)
 }
 
@@ -207,14 +207,6 @@ pub fn arrange(rects: &[Rect], parents: &[Option<usize>], links: &[(usize, usize
     out
 }
 
-pub fn child_position(parent: Rect, siblings: &[Rect], size: Point) -> Rect {
-    [
-        parent[0] + parent[2] + 80.,
-        siblings.last().map_or(parent[1], |s| s[1] + s[3] + 16.),
-        size[0],
-        size[1],
-    ]
-}
 pub fn free_spot(space: Rect, occupied: &[Rect], size: Point) -> Rect {
     let columns = ((space[2] - 48.) / (size[0] + 48.)).floor().max(1.) as usize;
     let rows = occupied
@@ -256,23 +248,6 @@ fn connected_first(order: &[usize], links: &[(usize, usize)]) -> Vec<usize> {
     }
     out.extend(order.iter().copied().filter(|i| !linked(*i)));
     out
-}
-
-/// Where the next ⌘T pane goes: `step` down and right of the last one, back at the view's
-/// top-left when it would leave `view` ([x, y, w, h] world px), never on another pane's origin.
-pub fn cascade(last: Option<Point>, view: Rect, size: Point, taken: &[Point], step: f32) -> Point {
-    let start = [view[0] + step, view[1] + step];
-    let fits = |p: Point| p[0] + size[0] <= view[0] + view[2] && p[1] + size[1] <= view[1] + view[3];
-    let free = |p: Point| !taken.iter().any(|t| (t[0] - p[0]).abs() < 1. && (t[1] - p[1]).abs() < 1.);
-    let mut p = last.map_or(start, |l| [l[0] + step, l[1] + step]);
-    if !fits(p) { p = start; }
-    // At most one step per pane: every free spot is reached before the walk repeats.
-    for _ in 0..=taken.len() {
-        if free(p) { break; }
-        p = [p[0] + step, p[1] + step];
-        if !fits(p) && fits(start) { p = start; }
-    }
-    p
 }
 
 /// Drags a pane edge or corner. `zone` is (-1 left, 0, 1 right) and (-1 top, 0, 1 bottom).

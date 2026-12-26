@@ -1,7 +1,7 @@
 //! How each pane kind behaves, declared once. The match in `traits` has no catch-all, so a new
 //! kind does not compile until it says what it is.
 use super::units::WorldSize;
-use crate::canvas::{BROWSER_HEADER, HEADER, Kind, PILL_WIDTH};
+use crate::canvas::{BROWSER_HEADER, HEADER, Kind, MIGRATED_TERMINAL_SIZE};
 
 /// What a pane's body draws, which decides how it follows zoom and resize.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub enum Content {
     Device,
     /// An image.
     Picture,
-    /// Plain text or a status line (file previews, sub-agent cells).
+    /// Plain text or a status line (file previews).
     Text,
     /// Whatever a mod draws.
     Mod,
@@ -31,8 +31,6 @@ pub enum Enter {
     Program,
     /// The content takes the keyboard, presses and wheel. Escape leaves it too.
     Content,
-    /// Nothing inside to work in: entering opens what the pane stands for (a sub-agent's transcript).
-    Opens,
 }
 
 /// How a new pane gets its size.
@@ -49,11 +47,11 @@ pub enum Fit {
 /// A pane kind's declared behavior.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Traits {
-    /// The default or fallback world size (a terminal pill uses the shared pill dimensions).
+    /// The default or fallback world size (a new terminal takes the `terminal.size` grid instead).
     pub default: WorldSize,
     /// How a new pane of this kind gets its size (see `open::open_size`).
     pub fit: Fit,
-    /// The smallest size a resize leaves it (a terminal: its expanded size).
+    /// The smallest size a resize leaves it.
     pub min: WorldSize,
     /// The header strip's height in world px. None when there is no header.
     pub header: Option<f32>,
@@ -64,7 +62,7 @@ pub struct Traits {
     pub dockable: bool,
     /// Whether the content handles pinch when the person is working in it.
     pub zooms: bool,
-    /// What entering it gives it (see `input::wheel_owner`).
+    /// What entering it gives it (see `input::escape_leaves`).
     pub enter: Enter,
     pub content: Content,
     /// How wide it gets when fitted (law 13).
@@ -90,9 +88,7 @@ pub const SIM: WorldSize = WorldSize::new(340., 700.);
 pub fn traits(kind: &Kind) -> Traits {
     let base = Traits { default: PREVIEW, fit: Fit::Fixed, min: MIN, header: Some(HEADER), pushable: true, dockable: false, zooms: false, enter: Enter::Content, content: Content::Text, fit_width: super::open::FIT_WIDTH };
     match kind {
-        // An expanded terminal keeps at least a 1.5-pill-wide, three-header-tall body.
-        Kind::Terminal { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), min: WorldSize::new(PILL_WIDTH * 1.5, HEADER * 3.), enter: Enter::Program, content: Content::Grid, ..base },
-        Kind::Sub { .. } => Traits { default: WorldSize::new(PILL_WIDTH, HEADER), enter: Enter::Opens, ..base },
+        Kind::Terminal { .. } => Traits { default: WorldSize::new(MIGRATED_TERMINAL_SIZE[0], MIGRATED_TERMINAL_SIZE[1]), min: WorldSize::new(330., HEADER * 3.), enter: Enter::Program, content: Content::Grid, ..base },
         Kind::File { .. } => Traits { fit: Fit::Column, ..base },
         Kind::Image { .. } => Traits { fit: Fit::Natural, content: Content::Picture, ..base },
         Kind::Pdf { .. } => Traits { default: WorldSize::new(560., 720.), fit: Fit::Natural, content: Content::Document, ..base },

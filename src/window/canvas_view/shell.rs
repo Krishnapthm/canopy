@@ -663,7 +663,7 @@ impl AppWindow {
             // A file shows its name and folder on hover; a pane without a file, its title.
             let (key, icon, label, path) = match tab {
                 canvas::PanelTab::File { path, role, .. } => {
-                    let label = crate::subs::transcript_title(path).unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned());
+                    let label = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
                     (path.clone(), file_icon(path).into(), label, (*role != canvas::FileRole::Plan).then(|| path.clone()))
                 }
                 canvas::PanelTab::Pane(id) => {
@@ -771,8 +771,7 @@ impl AppWindow {
         }
         for tab in state.panel_tabs() {
             let (icon, label) = match tab {
-                canvas::PanelTab::File { path, .. } => (file_icon(path).into(), crate::subs::transcript_title(path)
-                    .unwrap_or_else(|| Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned())),
+                canvas::PanelTab::File { path, .. } => (file_icon(path).into(), Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned()),
                 canvas::PanelTab::Pane(id) => { let (icon, label, _) = self.docked_tab(id, cx); (icon, label) }
             };
             items.push(Item::new(label, "panel.show", json!({"tab": tab})).icon(icon.to_string(), true).checked(state.file.as_ref() == Some(tab)));

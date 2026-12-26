@@ -570,10 +570,12 @@ export default class Settings extends View {
         this.row(t, "Fit padding", "The most room beside a fitted pane.", this.number(t, "canvas_fit_padding", 64, 8, 0, 256, (v) => `${Math.round(v)} px`)),
         this.row(t, "Zoom on pane entry", "Zoom to 100% when you enter a pane, then restore your view when you leave.", this.onOff("zoom_on_enter", true)),
         this.row(t, "Push neighbours", "Panes move each other apart: as you drag, when you drop, or never, so they overlap.", this.choice("canvas_push", [["live", "Live"], ["drop", "On drop"], ["off", "Off"]])),
+        this.row(t, "Pane color", "How a pane's color shows. Auto follows the layout.", this.choice("canvas_pane_color", [["auto", "Auto"], ["border", "Border"], ["haze", "Haze"]])),
       ]))
       .child(this.group(t, "Grid", [
         this.row(t, "Toolbar in grid mode", "Tucked away, it comes up at the bottom edge.", this.choice("tile_toolbar", [["tucked", "Tucked away"], ["shown", "Always shown"]])),
         this.row(t, "Focused tile grows", "The selected tile takes more room.", this.onOff("tile_focus_grows", false)),
+        this.row(t, "Pane color", "How a pane's color shows in the grid.", this.choice("tile_pane_color", [["off", "Off"], ["border", "Border"], ["haze", "Haze"]])),
       ]));
   }
 

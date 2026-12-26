@@ -131,7 +131,7 @@ pub fn focus_fit(camera: &mut Camera, previous: &mut Option<(Camera, Camera)>, r
 }
 
 /// Whether `rect` (world) is near enough to `viewport` (screen px) to draw: the view grown by a
-/// pill's width sideways and its height up and down, so pills slide in rather than pop.
+/// margin, so panes slide in rather than pop.
 pub fn visible(camera: Camera, rect: impl Into<Rect>, viewport: Point) -> bool {
     let p = camera.to_world([0., 0.]);
     intersects(

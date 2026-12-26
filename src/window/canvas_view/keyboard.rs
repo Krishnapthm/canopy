@@ -11,7 +11,7 @@ fn direction(value: &str) -> Option<canophy::Point> {
 
 impl AppWindow {
     /// Laws 10 and 11: every pane is entered the same way, and `canophy::Enter` says what that
-    /// gives. Terminals go through `canvas.enter`, which also expands their pill.
+    /// gives. Terminals go through `canvas.enter`.
     pub(super) fn enter_pane(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id).cloned() else { return };
         self.canvas_state.selected = vec![id.to_owned()];
@@ -19,11 +19,6 @@ impl AppWindow {
         if pane.terminal().is_some() { return self.canvas_keyboard("canvas.enter", &json!({}), person, window, cx); }
         self.focus.focus(window, cx);
         match canophy::traits(&pane.kind).enter {
-            canophy::Enter::Opens => {
-                let transcript = crate::wire::sub_parts(id).and_then(|(parent, sub)| self.canvas_state.subs.get(parent)?.iter().find(|s| s.id == sub)?.transcript.clone());
-                let Some(path) = transcript else { return self.fail("sub-agent transcript is not available yet"); };
-                self.open_preview(json!({"path":path}), true, window, cx);
-            }
             canophy::Enter::Program | canophy::Enter::Content => {
                 self.canvas_state.mode = false;
                 self.enter_zoom(id, person, window, cx);
@@ -39,7 +34,7 @@ impl AppWindow {
                     }
                     canvas::Kind::Visual { .. } => self.go_live(id, window, cx),
                     canvas::Kind::Sim { .. } => self.focus_sim(id, window, cx),
-                    canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. }
+                    canvas::Kind::Terminal { .. } | canvas::Kind::File { .. }
                     | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } => {}
                 }
             }
@@ -107,8 +102,8 @@ impl AppWindow {
         let state = &self.canvas_state;
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         let camera = state.doc.camera;
-        doc.panes.iter().filter(|c| doc.shown(c) && (c.boxed() || canvas::view_allows(&state.doc.view, matches!(c.kind, canvas::Kind::Sub { .. }) || self.live.get(&c.id).is_some_and(canvas_agent))))
-            .map(|c| (c.id.clone(), canophy::layout::screen(camera, c, self.drawn_rect(c))))
+        doc.panes.iter().filter(|c| doc.shown(c) && (c.boxed() || canvas::view_allows(&state.doc.view, self.live.get(&c.id).is_some_and(canvas_agent))))
+            .map(|c| (c.id.clone(), canophy::layout::screen(camera, c, c.rect.array())))
             .chain(doc.spaces.iter().filter(|_| doc.room.is_none()).map(|s| (s.space.clone(), camera.rect_to_screen(s.rect)))).collect()
     }
 
@@ -192,7 +187,7 @@ impl AppWindow {
                         if !self.live.contains_key(&key) { return self.fail("no running terminal"); }
                         if self.canvas_state.popped.contains_key(&key) {
                             self.pop_canvas(key.clone(), true, window, cx);
-                        } else { self.set_expanded(&key, true, window, cx); }
+                        }
                         if let Some(pane) = self.model.pane_of(&key) { self.model.focus_pane(&pane); }
                         if let Some(t) = self.focused_cell() { t.focus.focus(window, cx); }
                         self.canvas_state.mode = false;
@@ -251,7 +246,6 @@ impl AppWindow {
                 self.go_room(None, window, cx);
                 return;
             }
-            "canvas.collapse" => if let Some(key) = selected { self.set_expanded(&key, false, window, cx); },
             "canvas.connect" => {
                 let Some(key) = selected.filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k)) else { return self.fail("select a pane first"); };
                 if !self.canvas_state.mode { self.leave_zoom(window, cx); }
@@ -274,17 +268,9 @@ impl AppWindow {
                 let space = self.canvas_state.doc.room.clone();
                 let mut at = json!({});
                 if name == "canvas.new" {
-                    // Cascade: a fixed step down and right of the last new pane, within the view.
-                    let [w, h] = self.bounds.borrow().get("canopy-canvas").map_or([1200., 800.], |b| [f32::from(b.size.width), f32::from(b.size.height)]);
-                    let camera = self.canvas_state.doc.camera;
-                    let (a, b) = (camera.to_world([0., 0.]), camera.to_world([w, h]));
-                    let doc = &self.canvas_state.doc;
-                    let taken: Vec<_> = doc.panes.iter().filter(|c| !c.boxed() && doc.shown(c)).map(|c| [c.rect.x, c.rect.y]).collect();
-                    let last = self.canvas_state.cascade.as_ref().filter(|(room, _)| *room == space).map(|(_, p)| *p);
-                    let point = canophy::cascade(last, [a[0], a[1], b[0] - a[0], b[1] - a[1]], self.default_pane_size(window), &taken, CASCADE_STEP);
-                    self.canvas_state.cascade = Some((space.clone(), point));
-                    at["point"] = json!(point);
-                    at["cascade"] = json!(true);
+                    // Near the view's top left; `create_canvas` moves it on to a free spot.
+                    let [x, y] = self.canvas_state.doc.camera.to_world([0., 0.]);
+                    at["point"] = json!([x + NEW_PANE_INSET, y + NEW_PANE_INSET]);
                 }
                 if let Some(id) = space { at["space"] = json!(id); }
                 if name == "canvas.agents" {
@@ -310,7 +296,7 @@ impl AppWindow {
 }
 
 /// How far each ⌘T pane steps down and right from the last (world px).
-const CASCADE_STEP: f32 = 32.;
+const NEW_PANE_INSET: f32 = 32.;
 
 impl State {
     /// Moves one pane a gap in `direction`: world px on the canvas, the same screen px when pinned.

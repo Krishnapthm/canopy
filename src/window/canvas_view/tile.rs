@@ -17,25 +17,19 @@ pub(super) struct Dock {
 
 /// Puts back on `doc` what tile view moved: the camera, each member's place, open size and z, the
 /// space cards and (`restore_dock`) the files it hid. Leaving runs it, and so does every save made
-/// while tiled. A pane expanded or collapsed while tiled keeps that and only goes back to its
-/// spot; their keys are returned. A pane the grid took in after it began has no earlier place,
+/// while tiled. A pane the grid took in after it began has no earlier place,
 /// so it goes where nothing lies.
-pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, restore_dock: bool) -> Vec<String> {
+pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, restore_dock: bool) {
     use canophy::Intent;
     if restore_dock && tile.dock.files { doc.panel.tree_hidden = false; }
     canophy::step(doc, Intent::Camera(tile.camera), viewport);
     let back = |key: &str| tile.before.iter().find(|(k, ..)| k == key);
-    let (mut flipped, mut places, mut sizes) = (vec![], vec![], vec![]);
+    let (mut places, mut sizes) = (vec![], vec![]);
     for c in &mut doc.panes {
         let Some((_, r, size, z)) = back(&c.id) else { continue };
         c.z = *z;
-        if c.size().is_some() == size.is_some() {
-            places.push((c.id.clone(), (*r).into()));
-            if let Some(size) = size { sizes.push((c.id.clone(), *size)); }
-        } else {
-            places.push((c.id.clone(), canophy::WorldRect { x: r[0], y: r[1], ..c.rect }));
-            flipped.push(c.id.clone());
-        }
+        places.push((c.id.clone(), (*r).into()));
+        if let Some(size) = size { sizes.push((c.id.clone(), *size)); }
     }
     canophy::step(doc, Intent::Place(places), viewport);
     for (id, size) in sizes { canophy::step(doc, Intent::TerminalSize { id, size }, viewport); }
@@ -49,7 +43,7 @@ pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::View
         let size = cells.iter().find(|(k, _)| k == id).map_or([pane.rect.w, pane.rect.h], |(_, r)| [r[2], r[3]]);
         let occupied: Vec<canophy::Rect> = doc.panes.iter()
             .filter(|p| p.space == pane.space && &p.id != id && !newcomers.contains(&&p.id))
-            .map(|p| { let r = p.rect.array(); match p.size() { Some([w, h]) => [r[0], r[1], w, h], None => r } })
+            .map(canvas::Pane::footprint)
             // Home also holds the space cards.
             .chain(doc.spaces.iter().filter(|_| pane.space.is_none()).map(|s| s.rect))
             .collect();
@@ -57,11 +51,10 @@ pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::View
         let top = occupied.iter().map(|r| r[1]).fold(f32::MAX, f32::min);
         let right = occupied.iter().map(|r| r[0] + r[2]).fold(left, f32::max);
         let [x, y, ..] = canophy::free_spot([left - 24., top - 24., (right - left).max(size[0]) + 48., 0.], &occupied, size);
-        let expanded = pane.size().is_some();
+        let terminal = pane.size().is_some();
         canophy::step(doc, Intent::Place(vec![(id.clone(), canophy::WorldRect::new(x, y, size[0], size[1]))]), viewport);
-        if expanded { canophy::step(doc, Intent::TerminalSize { id: id.clone(), size }, viewport); }
+        if terminal { canophy::step(doc, Intent::TerminalSize { id: id.clone(), size }, viewport); }
     }
-    flipped
 }
 
 impl Tile {
@@ -276,7 +269,7 @@ impl AppWindow {
                 let Some(direction @ (Direction::Right | Direction::Down)) = dir() else {
                     return self.fail("pane.split direction must be right or down");
                 };
-                if state.locked() && tiled.is_none() { return self.fail("Select an expanded pane in tile view to split it"); }
+                if state.locked() && tiled.is_none() { return self.fail("Select a terminal pane in tile view to split it"); }
                 if !args["mod"].is_null() || !args["props"].is_null() { return self.fail("Mod splits need a layout with tabs"); }
                 let rect = pane.rect;
                 let gap = self.person.canvas_gap;
@@ -294,9 +287,9 @@ impl AppWindow {
                 return self.close_canvas_cell(&target, window, cx);
             }
             "pane.zoom" => {
-                if !state.locked() { return self.expand_canvas_cell(&json!({"terminal":id}), window, cx); }
+                if !state.locked() { return self.expand_canvas_cell(&json!({"terminal":id}), person, window, cx); }
                 let Some(tile) = self.canvas_state.tile.as_mut().filter(|t| t.contains(&id)) else {
-                    return self.fail("Select an expanded pane in tile view to zoom it");
+                    return self.fail("Select a terminal pane in tile view to zoom it");
                 };
                 tile.divider_drag = None;
                 tile.zoomed = if tile.zoomed.as_ref() == Some(&id) { None } else { Some(id.clone()) };
@@ -356,7 +349,7 @@ impl AppWindow {
                     px
                 };
                 let Some(tile) = self.canvas_state.tile.as_mut().filter(|t| t.contains(&id)) else {
-                    return self.fail("Select an expanded pane in tile view to resize it");
+                    return self.fail("Select a terminal pane in tile view to resize it");
                 };
                 tile.divider_drag = None;
                 if let Some(tree) = &mut tile.tree {

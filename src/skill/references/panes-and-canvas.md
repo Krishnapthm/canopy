@@ -3,7 +3,7 @@
 ## Pane kinds
 
 Everything on the canvas is a pane. Kinds: terminal and agent panes (ids are core
-addresses like `t7`), sub-agent cells (`sub:<parent>:<id>`), and panes opened with
+addresses like `t7`), and panes opened with
 `canopy pane new`: `file` (text, DOCX, images, PDFs), `browser`, `sim`, and mod panes
 such as `mod:note` (ids `p<N>`, never reused).
 
@@ -41,7 +41,7 @@ palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 
 A wire introduces two panes in the same space so their agents can find each
 other. With no window open, `canopy send` reaches only your parent. Canopy carries no messages; agents use `canopy send`, and a message arrives as
-`<hc from="tN name">...</hc>`. Spawned helpers and sub-agents are wired to their
+`<hc from="tN name">...</hc>`. Spawned helpers are wired to their
 parent already. The person draws a wire by dragging a pane's side "+" onto another.
 
 ```sh
@@ -79,7 +79,7 @@ A terminal you start with `hc` shows in the window only with the label
 `herdr.space=<id>` (and optionally `herdr.tab=<id>`). Leave background workers
 unlabeled.
 
-Expanded terminal and agent panes show their program, folder and branch in the
+Terminal and agent panes show their program, folder and branch in the
 header. The split, zoom and close buttons call the same `pane.*` commands.
 In tile view, drop the grip over another tiled pane to swap their positions.
 

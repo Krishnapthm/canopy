@@ -30,14 +30,8 @@ pub fn pinch_owner(t: &Traits, at: Placement) -> Owner {
 /// never moves under it. Over any other pane it pans the canvas. Cmd/Ctrl+wheel zooms the canvas
 /// before this is asked. Law 12: in tile view the canvas never pans, so a tile gets the wheel
 /// without being entered.
-pub fn wheel_owner(t: &Traits, at: Placement) -> Owner {
-    match at {
-        Placement::Canvas { entered: false } => Owner::Canvas,
-        Placement::Canvas { entered: true } | Placement::Tiled | Placement::Docked | Placement::Popped => match t.enter {
-            Enter::Program | Enter::Content => Owner::Content,
-            Enter::Opens => Owner::Canvas,
-        },
-    }
+pub fn wheel_owner(at: Placement) -> Owner {
+    press_owner(at)
 }
 
 /// Law 11: a press on a pane you have not entered moves it, whatever it holds.
@@ -52,23 +46,22 @@ pub fn press_owner(at: Placement) -> Owner {
 pub fn escape_leaves(t: &Traits) -> bool {
     match t.enter {
         Enter::Content => true,
-        Enter::Program | Enter::Opens => false,
+        Enter::Program => false,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{canvas::{FileRole, Kind, TermView}, canophy::traits};
+    use crate::{canvas::{FileRole, Kind}, canophy::traits};
 
     /// One of every pane kind, with what entering it gives. The match below has no catch-all, so
     /// a new kind does not compile until it is listed.
     fn kinds() -> Vec<(&'static str, Kind, Enter)> {
         let path = String::new;
         let all = vec![
-            ("terminal", Kind::Terminal { size: [400., 250.], view: TermView::Open, agent: None }, Enter::Program),
-            ("agent", Kind::Terminal { size: [400., 250.], view: TermView::Open, agent: Some(crate::canvas::SavedAgent { program: crate::programs::ProgramKey("codex".into()), session: None }) }, Enter::Program),
-            ("sub-agent", Kind::Sub { parent: path(), sub: path() }, Enter::Opens),
+            ("terminal", Kind::Terminal { size: [400., 250.], agent: None }, Enter::Program),
+            ("agent", Kind::Terminal { size: [400., 250.], agent: Some(crate::canvas::SavedAgent { program: crate::programs::ProgramKey("codex".into()), session: None }) }, Enter::Program),
             ("file", Kind::File { path: path(), role: FileRole::Doc }, Enter::Content),
             ("image", Kind::Image { path: path() }, Enter::Content),
             ("pdf", Kind::Pdf { path: path(), highlights: vec![] }, Enter::Content),
@@ -80,7 +73,7 @@ mod tests {
         ];
         for (_, kind, _) in &all {
             match kind {
-                Kind::Terminal { .. } | Kind::Sub { .. } | Kind::File { .. } | Kind::Image { .. } | Kind::Pdf { .. }
+                Kind::Terminal { .. } | Kind::File { .. } | Kind::Image { .. } | Kind::Pdf { .. }
                 | Kind::Browser { .. } | Kind::Visual { .. } | Kind::Sim { .. } | Kind::Mod { .. } => {}
             }
         }
@@ -95,14 +88,13 @@ mod tests {
             assert_eq!(t.enter, enter, "{name}");
             // Not entered: a press moves it and the wheel pans.
             assert_eq!(press_owner(Placement::Canvas { entered: false }), Owner::Canvas, "{name}");
-            assert_eq!(wheel_owner(&t, Placement::Canvas { entered: false }), Owner::Canvas, "{name}");
-            // Entered, tiled or docked: the content takes the wheel, except where there is none.
-            let owner = if enter == Enter::Opens { Owner::Canvas } else { Owner::Content };
+            assert_eq!(wheel_owner(Placement::Canvas { entered: false }), Owner::Canvas, "{name}");
+            // Entered, tiled or docked: the content takes the wheel.
             for at in [Placement::Canvas { entered: true }, Placement::Tiled, Placement::Docked, Placement::Popped] {
                 assert_eq!(press_owner(at), Owner::Content, "{name}");
             }
-            assert_eq!(wheel_owner(&t, Placement::Canvas { entered: true }), owner, "{name}");
-            assert_eq!(wheel_owner(&t, Placement::Tiled), if enter == Enter::Opens { Owner::Canvas } else { Owner::Content }, "{name}");
+            assert_eq!(wheel_owner(Placement::Canvas { entered: true }), Owner::Content, "{name}");
+            assert_eq!(wheel_owner(Placement::Tiled), Owner::Content, "{name}");
             // Escape leaves content, never a program that needs it.
             assert_eq!(escape_leaves(&t), enter == Enter::Content, "{name}");
         }
@@ -115,7 +107,7 @@ mod tests {
         for at in [Placement::Canvas { entered: true }, Placement::Docked, Placement::Popped] {
             assert_eq!(pinch_owner(&browser, at), Owner::Content);
         }
-        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::Terminal { size: [400., 250.], view: TermView::Open, agent: None }] {
+        for kind in [Kind::Pdf { path: String::new(), highlights: vec![] }, Kind::Terminal { size: [400., 250.], agent: None }] {
             assert_eq!(pinch_owner(&traits(&kind), Placement::Canvas { entered: true }), Owner::Canvas);
         }
         assert_eq!(pinch_owner(&browser, Placement::Tiled), Owner::Canvas);

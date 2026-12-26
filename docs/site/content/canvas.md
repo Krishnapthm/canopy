@@ -52,7 +52,7 @@ Press `Cmd+Shift+G` to see the panes on your canvas as one grid at full size. Se
 
 ![Four panes in a grid in tile view](shots/tile-view)
 
-The grid fills the space between the two sides, with one line between cells. The cell you are in is lighter. In the islands layout, a pane's color also glows along the bottom of its cell.
+The grid fills the space between the two sides, with one line between cells. The cell you are in is lighter. Cells show no pane color unless you set `tile.pane_color` to `border` or `haze`.
 
 The toolbar tucks away below the grid, with its top edge showing. Move the pointer to the bottom edge or reach it with the keyboard to bring it up. It never resizes a cell. Set `tile.toolbar` to `"shown"` to keep it up.
 
@@ -76,6 +76,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `dots` | `true` | Show the dot grid on the canvas. |
 | `fit_padding` | `64.0` | Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
+| `pane_color` | `"auto"` | How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light). |
 | `new_browser` | `"tab"` | Where a new browser or simulator opens when nothing says where: tab, or canvas. |
 | `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
@@ -95,6 +96,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | --- | --- | --- |
 | `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
 | `close_dock` | `false` | Hide the file tree when entering tile view. |
+| `pane_color` | `"off"` | How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom). |
 | `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
 | `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |

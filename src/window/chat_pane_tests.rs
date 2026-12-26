@@ -633,7 +633,7 @@ fn names_colors_pins_and_spaces_headless(cx: &mut TestAppContext) {
             {"do": "pane", "pane": "$3", "change": "pin"}
         ]), window, cx);
         assert_eq!(this.model.space(&space).unwrap().name, "site");
-        assert_eq!(this.pill_name(&terminal), "build");
+        assert_eq!(this.terminal_name(&terminal), "build");
         let note = this.canvas_state.doc.panes.iter().find(|p| p.kind_name() == "mod:note").unwrap();
         assert_eq!((note.color, note.pinned.is_some()), (Some(crate::canvas::Hue::Orange), true));
         let note = note.id.clone();

@@ -324,7 +324,7 @@ impl AppWindow {
                 ("icons/file-text.svg".into(), file_name(path)),
             canvas::Kind::Visual { path, .. } => ("icons/layers.svg".into(),
                 crate::visual::Visual::parse(Path::new(path)).map_or_else(|| file_name(path), |v| v.name.as_str().to_owned())),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => {
+            canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } => {
                 return ("icons/x.svg".into(), id.to_owned(), None);
             }
         };
@@ -378,7 +378,7 @@ impl AppWindow {
                 comments = visual_pane::target(path);
                 (None, self.visual_body(pane, path, layout, cx), file_name(path))
             }
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::File { .. } => return None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } => return None,
         };
         let wired = self.wired_agent(id);
         let rename = pane.path().filter(|_| matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }))
@@ -399,7 +399,7 @@ impl AppWindow {
         #[cfg(target_os = "macos")]
         let (actions, shown) = (self.sim_relabel(id, actions, cx), self.sim_relabel(id, shown, cx));
         let label = title;
-        let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.pill_name(agent)));
+        let label = wired.as_ref().map_or(label, |agent| format!("Wired to {}", self.terminal_name(agent)));
         let wired_icon = wired.as_ref().map(|agent| program_icon(self.live.get(agent).unwrap_or(&Value::Null)));
         // Below `fold_controls`' room every action is a menu row with its icon.
         let has_actions = !actions.is_empty();

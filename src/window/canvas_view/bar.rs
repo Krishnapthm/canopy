@@ -63,9 +63,8 @@ impl AppWindow {
             let (name, icon, tint): (String, String, bool) = match &pane.kind {
                 canvas::Kind::Terminal { .. } => {
                     let (icon, tint) = program_icon(self.live.get(&pane.id).unwrap_or(&Value::Null));
-                    (self.pill_name(&pane.id), icon, tint)
+                    (self.terminal_name(&pane.id), icon, tint)
                 }
-                canvas::Kind::Sub { sub, .. } => (format!("sub-agent {sub}"), "icons/bot.svg".into(), true),
                 canvas::Kind::File { path, .. } => (file_name(path), "icons/file-text.svg".into(), true),
                 canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Browser { .. }
                 | canvas::Kind::Sim { .. } | canvas::Kind::Visual { .. } => {

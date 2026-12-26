@@ -333,7 +333,7 @@ mod tests {
     fn destructive_commands_are_marked() {
         const WORDS: [&str; 10] = ["close", "kill", "quit", "reset", "trash", "clear", "forget", "remove", "shutdown", "stop"];
         // Sound destructive and lose nothing: what they close or clear can be shown, run or drawn again.
-        const HARMLESS: [&str; 9] = ["app.zoom_reset", "canvas.zoom_reset", "canvas.pdf_zoom_reset", "canvas.clear_finished", "chat.stop", "orchestrator.clear", "overlay.close", "panel.close", "wire.remove"];
+        const HARMLESS: [&str; 8] = ["app.zoom_reset", "canvas.zoom_reset", "canvas.pdf_zoom_reset", "chat.stop", "orchestrator.clear", "overlay.close", "panel.close", "wire.remove"];
         for c in crate::commands::COMMANDS {
             let verb = c.name.rsplit('.').next().unwrap();
             let sounds = verb.split('_').any(|word| WORDS.contains(&word) || word == "delete") || c.args.iter().any(|a| a.name == "confirmed");

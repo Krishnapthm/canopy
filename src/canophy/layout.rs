@@ -8,7 +8,7 @@ use super::camera::Camera;
 use super::motion::Motion;
 use super::traits::traits;
 use super::units::{Point, Rect};
-use crate::canvas::{Kind, Pane, TermView};
+use crate::canvas::{Kind, Pane};
 use crate::settings::{self, HeaderPosition};
 
 /// The pane frame at 100% zoom.
@@ -66,7 +66,7 @@ pub fn layout(camera: Camera, pane: &Pane) -> Layout {
 /// The header's height in a pane `h` px tall, and whether it follows the body.
 fn header_of(pane: &Pane, h: f32) -> (f32, bool) {
     let (height, bottom) = match pane.kind {
-        Kind::Terminal { view: TermView::Open, .. } => terminal_header(),
+        Kind::Terminal { .. } => terminal_header(),
         _ => (traits(&pane.kind).header.unwrap_or(0.), false),
     };
     (height.min(h), bottom)
@@ -77,7 +77,7 @@ pub fn body_world(pane: &Pane, [w, h]: Point) -> Point {
     [(w - 2. * BORDER).max(0.), (h - header_of(pane, h).0 - 2. * BORDER).max(0.)]
 }
 
-/// Expanded terminal header height in world pixels and whether it follows the body.
+/// Terminal header height in world pixels and whether it follows the body.
 pub fn terminal_header() -> (f32, bool) {
     let settings = settings::get();
     match settings.pane_header_position {
@@ -105,7 +105,7 @@ pub fn pane_camera(motion: &Motion, live: Camera, pane: &Pane) -> Camera {
     }
 }
 
-/// Where world rect `rect` of `pane` (its own, or as drawn: a pill's measured size) lands on
+/// Where world rect `rect` of `pane` (its own, or as drawn) lands on
 /// screen: under the camera, or at its pinned screen size.
 pub fn screen(camera: Camera, pane: &Pane, rect: Rect) -> Rect {
     let [x, y, w, h] = camera.rect_to_screen(rect);

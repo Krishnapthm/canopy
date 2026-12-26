@@ -110,7 +110,7 @@ pub(crate) fn claude_request(payload: &Value, terminal: Option<&str>) -> Result<
     {
         return Ok(None);
     }
-    if terminal.is_some_and(|id| !crate::subs::valid_id(id)) {
+    if terminal.is_some_and(|id| !crate::caller::valid_id(id)) {
         return Err("HC_TERMINAL_ID is missing or invalid".into());
     }
     let path = payload["tool_input"]["planFilePath"]
@@ -122,7 +122,7 @@ pub(crate) fn claude_request(payload: &Value, terminal: Option<&str>) -> Result<
         .map_err(|e| format!("cannot open plan file: {e}"))?;
     let session_id = payload["session_id"]
         .as_str()
-        .filter(|id| crate::subs::valid_id(id))
+        .filter(|id| crate::caller::valid_id(id))
         .ok_or("ExitPlanMode has no valid session_id")?;
     let plan = payload["tool_input"]["plan"]
         .as_str()
@@ -148,9 +148,9 @@ fn codex_proposal(payload: &Value) -> Result<Option<(SessionId, String)>, String
     {
         return Ok(None);
     }
-    let session = payload["session_id"].as_str().filter(|id| crate::subs::valid_id(id))
+    let session = payload["session_id"].as_str().filter(|id| crate::caller::valid_id(id))
         .ok_or("Stop has no valid session_id")?;
-    let turn = payload["turn_id"].as_str().filter(|id| crate::subs::valid_id(id))
+    let turn = payload["turn_id"].as_str().filter(|id| crate::caller::valid_id(id))
         .ok_or("Stop has no valid turn_id")?;
     let transcript = payload["transcript_path"].as_str().filter(|p| Path::new(p).is_absolute())
         .ok_or("Stop has no absolute transcript_path")?;
@@ -236,8 +236,8 @@ fn codex_snapshot(_: &str, _: &SessionId, _: &str, _: &str) -> Result<Option<Pat
 /// Builds the shared review request from Codex's Stop event and current-turn transcript.
 fn codex_request(payload: &Value, terminal: &str) -> Result<Option<Request>, String> {
     if payload["hook_event_name"].as_str() != Some("Stop") { return Ok(None); }
-    if !crate::subs::valid_id(terminal) { return Err("HC_TERMINAL_ID is missing or invalid".into()); }
-    let turn = payload["turn_id"].as_str().filter(|id| crate::subs::valid_id(id)).ok_or("Stop has no valid turn_id")?;
+    if !crate::caller::valid_id(terminal) { return Err("HC_TERMINAL_ID is missing or invalid".into()); }
+    let turn = payload["turn_id"].as_str().filter(|id| crate::caller::valid_id(id)).ok_or("Stop has no valid turn_id")?;
     let Some((session_id, plan)) = codex_proposal(payload)? else { return Ok(None) };
     let Some(path) = codex_snapshot(terminal, &session_id, turn, &plan)? else { return Ok(None) };
     Ok(Some(Request { harness: Harness::Codex, terminal: Some(AgentAddr(terminal.into())), folder: None, session_id, path, sha256: Revision::from_bytes(plan.as_bytes()) }))
