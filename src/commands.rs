@@ -56,6 +56,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.switch", &[req("direction")], "Open the pane switcher, or move it to the next or prev pane. Letting go of the key's modifier picks and Escape leaves things as they were. Only a person can run it."),
     cmd("canvas.go", &[req("direction")], "Select the nearest shown cell left, right, up or down without expanding it."),
     cmd("canvas.space", &[req("direction")], "Go into the next or prev space, space N (1-based, in the spaces strip's order) or a space id, or the recent / oldest one entered; its cells fill the canvas."),
+    cmd("canvas.tab", &[req("index")], "Show tab N of the tab row above the canvas (1-based). 1 is the canvas."),
     cmd("canvas.home", &[], "Leave the space for Home: space cards and cells outside any space."),
     cmd("canvas.select_all", &[], "Select every terminal and agent cell in the current place; only with canvas focus, so an entered terminal keeps its own select-all."),
     cmd("canvas.fit_all", &[], "Fit everything in the current place, whatever is selected; repeat to restore the previous camera."),

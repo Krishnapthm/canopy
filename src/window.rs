@@ -3658,12 +3658,17 @@ impl AppWindow {
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
-            "panel.close" if !person && self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) => {
+            "panel.close" | "canvas.tab" if !person && self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) => {
                 return self.fail("Save or discard the open Source draft first.");
             }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
+            "canvas.tab" => {
+                let n = a["index"].as_u64().unwrap_or(0) as usize;
+                // A number key without a tab does nothing; an agent hears about it.
+                if !self.show_tab(n, window, cx) && !person { return self.fail(format!("no tab {n}")); }
+            }
             "canvas.tile" => self.tile_canvas(true, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
@@ -8020,7 +8025,7 @@ export default class Probe extends View {
         cx.run_until_parked();
         assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp1")));
 
-        let key = |n| if cfg!(target_os = "macos") { format!("cmd-{n}") } else { format!("ctrl-{n}") };
+        let key = |n| if cfg!(target_os = "macos") { format!("cmd-alt-{n}") } else { format!("ctrl-alt-{n}") };
         cx.simulate_keystrokes(&key(2));
         cx.update(|window, cx| view.update(cx, |this, cx| {
             assert!(this.canvas_state.file.is_none(), "a new space opens on its canvas");

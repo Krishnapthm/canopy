@@ -7,7 +7,7 @@ The file column stands left of your canvas. Drag its right edge to resize it, or
 
 Its three segments are **Files**, **Changes** (every uncommitted file, with its added and removed lines) and **Comments** (every [comment](quotes-and-comments) not sent yet). At the foot are the branch and the line totals. Click the totals to open **Changes**.
 
-A file you click opens as a tab in front of the canvas. Click **Canvas**, the first tab, to go back.
+A file you click opens as a tab in front of the canvas. Click **Canvas**, the first tab, to go back. Hold a tab and move it to change the order.
 
 ![A file open in a tab, beside the file tree](shots/files-panel)
 

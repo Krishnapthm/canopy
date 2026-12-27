@@ -182,7 +182,7 @@ two, `docked` (default: panels edge to edge beside the canvas) and `islands`
 buttons, the space's header, the spaces strip and the file column). In both, the spaces
 strip and the file column (Files, Changes and Comments) are on the left, the orchestrator on the right, and one
 row of tabs in the middle: the canvas first, then open files and docked panes.
-Along the bottom are the pane list (every pane of the space by number, the `number` that `canopy pane list` reports; press one to bring it
+Along the bottom are the pane list (the space's agents by number, or every pane with `bar.panes = "all"`; the `number` that `canopy pane list` reports; press one to bring it
 up) and the zoom; the `toolbar` floats on the canvas, between previous and next arrows once there
 are two panes. With two or more panes selected the toolbar offers Grid and Connect instead, and
 with a pane fitted it says which of how many. A pane's number stays its own until it closes.
@@ -799,6 +799,8 @@ successful reload.
 - `terminal.trim_trailing_spaces`: trim trailing spaces on each copied line (default true).
 
 - `app.layout`: `docked` (default), `islands`, or the name of a file in `layouts/`. A change shows at once.
+- `window.drag_strip`: in a layout with floating panels, holding anywhere along the top moves the window (default true). Off: only the bare parts of the panels do.
+- `bar.panes`: what the list at the bottom shows, `"agents"` (default) or `"all"` panes.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
 - `canvas.new_browser`: "tab" (default) opens a new browser or simulator as a tab, "canvas" puts it on the canvas. A command that names a `place` wins.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
@@ -1368,7 +1370,7 @@ Spaces are rooms. Home (`canvas.json` `room` null) shows each space as a fixed-s
 outside any space; double-click a card, or select it and press Enter, to go inside. Inside, only that
 space's cells and previews are drawn and they fill the canvas, with no frame. The toolbar shows
 Home / space; `canvas.home` goes back and `canvas.space {direction: "next" | "prev" | "1".."9"}`
-goes into another space. The app reopens in the space it closed in, and each place keeps its own
+goes into another space. `canvas.tab {index}` shows a tab of the row above the canvas; 1 is the canvas. The app reopens in the space it closed in, and each place keeps its own
 camera (`cameras`). Each pane records its `space`.
 
 Canvas navigation: scroll pans; pinch or Cmd+scroll (Ctrl on Linux) zooms at the cursor. Canvas zoom scales pane content like a picture: terminal grids, PDF pages, web pages (WebKit zoom times canvas zoom, CSS viewport at the world size) and file previews keep their layout; headers and mod panes keep their screen size. Terminal text zoom and PDF page zoom are separate.
