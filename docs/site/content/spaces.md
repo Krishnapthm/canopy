@@ -22,10 +22,10 @@ Click a space in the strip on the left. Widen the strip to see full names and ho
 
 Two tools stay at the foot of the strip:
 
-- **Usage** has a small meter per agent, showing the plan limit closest to running out. Click it to see every limit and when it resets.
+- **Usage** shows, for each agent, how much of the plan limit closest to running out is used.
 - **Quick commands** is the bolt under it. See [quick commands](quick-commands).
 
-Each opens beside the strip, over the files. Click anywhere else to close it.
+Rest the pointer on one to open its card beside the strip, and move away to close it. Usage lists every limit and when it resets. Click, and the card stays until you click anywhere else. Set `spaces.tools_open` to `"click"` to open them only by clicking.
 
 ## edit
 
@@ -58,6 +58,7 @@ When you're done, choose **Remove worktree**. The branch stays, but the checkout
 | --- | --- | --- |
 | `width` | `60.0` | Width of the closed spaces strip in px (52..160). |
 | `text_size` | `11.0` | Size of the space names in the closed strip in px (9..16). |
-| `tools` | `["usage", "quick_commands"]` | The tools at the foot of the spaces strip, top to bottom: usage (a meter per agent) and quick_commands. One left out moves to the tab row's menu. |
+| `tools` | `["usage", "quick_commands"]` | The tools at the foot of the spaces strip, top to bottom: usage (the percent used, per agent) and quick_commands. One left out moves to the tab row's menu. |
+| `tools_open` | `"hover"` | What opens a tool's card: hover (resting the pointer on it, or a click) or click. A click keeps the card open until you click elsewhere. |
 
 <!-- /settings -->

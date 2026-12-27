@@ -839,6 +839,7 @@ successful reload.
 - `browser.show_comments`: keep the person's comments drawn on a page after annotating stops (default true). The comments button beside Annotate writes it, and hides the agent's number and Send all with them.
 - `spaces.width` and `spaces.text_size`: the closed spaces strip's width (default 60, 52..160) and the size of its names (default 11, 9..16), in px.
 - `spaces.tools`: what stands at the strip's foot, top to bottom (default `["usage", "quick_commands"]`). A tool left out is in the tab row's menu.
+- `spaces.tools_open`: what opens a tool's card, `"hover"` (default: resting the pointer on it, or a click) or `"click"`. A click keeps it open until the user clicks elsewhere.
 - `visuals.version_on`: when a visual's working file (`.canopy/visuals/<name>/index.<ext>`) is kept as a new version `v<n>.<ext>`: "turn" (default) once when an agent's turn ends, and before a restore; "save" on every saved change Canopy sees.
 - `visuals.keep`: versions kept per visual (default 50). The oldest are deleted after each new one; 0 keeps all.
 - `visuals.gitignore`: true (default) writes `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.

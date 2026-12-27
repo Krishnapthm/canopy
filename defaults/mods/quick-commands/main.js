@@ -221,7 +221,8 @@ export default class QuickCommands extends View {
 
     if (props()?.list) {
       this.handle = cx.focus_handle();
-      this.handle.focus();
+      // Opened by the pointer resting on its button, the list leaves the keyboard where it is.
+      if (!props().hovered) this.handle.focus();
       return;
     }
     cx.spawn(cx => this.restartAll(cx));

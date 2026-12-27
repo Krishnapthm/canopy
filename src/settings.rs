@@ -519,7 +519,8 @@ person_settings! {
     browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
     spaces_width: f32 = 60., "spaces" => "Width of the closed spaces strip in px (52..160).";
     spaces_text_size: f32 = 11., "spaces" => "Size of the space names in the closed strip in px (9..16).";
-    spaces_tools: Vec<SpacesTool> = vec![SpacesTool::Usage, SpacesTool::QuickCommands], "spaces" => "The tools at the foot of the spaces strip, top to bottom: usage (a meter per agent) and quick_commands. One left out moves to the tab row's menu.";
+    spaces_tools: Vec<SpacesTool> = vec![SpacesTool::Usage, SpacesTool::QuickCommands], "spaces" => "The tools at the foot of the spaces strip, top to bottom: usage (the percent used, per agent) and quick_commands. One left out moves to the tab row's menu.";
+    spaces_tools_open: ToolsOpen = ToolsOpen::Hover, "spaces" => "What opens a tool's card: hover (resting the pointer on it, or a click) or click. A click keeps the card open until you click elsewhere.";
     browser_show_comments: bool = true, "browser" => "Keep your comments drawn on a page after annotating stops. The comments button beside Annotate writes it.";
     visuals_version_on: VisualVersionOn = VisualVersionOn::Turn, "visuals" => "When a visual's working file (index.svg, .png, .html and so on) is kept as a new version: turn (when an agent's turn ends, and before a restore) or save (on every saved change Canopy sees).";
     visuals_keep: u32 = 50, "visuals" => "Versions kept per visual; the oldest are deleted after each new one (0 keeps all).";
@@ -965,6 +966,15 @@ pub enum QuickMenu {
     Section,
     Submenu,
     Off,
+}
+
+/// What opens the card of a tool at the foot of the spaces strip (`[spaces] tools_open`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolsOpen {
+    #[default]
+    Hover,
+    Click,
 }
 
 /// A tool at the foot of the spaces strip.

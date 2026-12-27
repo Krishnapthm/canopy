@@ -4691,7 +4691,7 @@ impl AppWindow {
         let slot = format!("overlay:{id}");
         // The frame takes the keyboard first, so a mod that focuses itself while loading wins.
         let focus = cx.focus_handle();
-        if kind.modal_keys() {
+        if kind.modal_keys() && spec["focus"] != false {
             focus.focus(window, cx);
         }
         if layout.is_none() {
@@ -4825,6 +4825,10 @@ impl AppWindow {
             self.bounds.borrow_mut().remove(&o.slot);
             self.bounds.borrow_mut().remove(&format!("cover:overlay:{}", o.id));
             gpui_shell::forget_menu_covers(&format!("canopy-menu-cover:{}:", o.id));
+            // A card that only opened under the pointer never had the keyboard.
+            let tool = canvas_view::is_tool(&o.id);
+            let had_keys = !tool || o.focus.contains_focused(window, cx);
+            if tool { self.tool_closed(&o.id, window); }
             self.remove_copy(&o.slot, window, cx);
             if o.layout.is_some() {
                 self.sync(window, cx);
@@ -4835,7 +4839,7 @@ impl AppWindow {
             // else the pane, else the window (where the app's keys work). A
             // window in the background had none to give back (one that had it:
             // `restore_focus` runs on its own when its focus goes).
-            if o.kind.modal_keys() {
+            if o.kind.modal_keys() && had_keys {
                 self.restore_focus(window, cx);
             }
             cx.notify();
@@ -5652,14 +5656,18 @@ impl AppWindow {
                         .child(body.focus_trap(SharedString::from(format!("trap-{}", o.id)), &o.focus))
                         .into_any_element(),
                 ),
-                // Stands on the foot of the spaces strip, always as tall, and takes every click until
-                // it closes: one on its own button closes it, and none reaches the files under it.
+                // Stands on the foot of the spaces strip, always as tall. Opened by a click it takes
+                // every click until it closes: one on its own button closes it, and none reaches the
+                // files under it. Opened by the pointer resting there, it goes when the pointer does.
                 OverlayKind::Popup if canvas_view::is_tool(&o.id) && o.above => {
                     let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).map(|_| Bounds::new(o.at, Size::default()));
-                    let body = div().absolute().left(o.at.x).bottom(viewport.height - o.at.y).child(body);
+                    let passes = self.tool_passes(&o.id);
+                    let body = div().absolute().left(o.at.x).bottom(viewport.height - o.at.y).child(body
+                        .on_hover(cx.listener(|this, over: &bool, window, cx| this.hover_card(*over, window, cx)))
+                        .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keep_tool(window, cx))));
                     let close = cx.listener(move |this, _: &MouseDownEvent, w, cx| this.close_overlay(&id, w, cx));
                     out.push(
-                        div().id("tool-backdrop").absolute().inset_0().occlude().on_any_mouse_down(close)
+                        div().id("tool-backdrop").absolute().inset_0().when(!passes, |d| d.occlude().on_any_mouse_down(close))
                             .child(canvas_view::pop(&o.id, drawn, body, window, cx))
                             .into_any_element(),
                     );

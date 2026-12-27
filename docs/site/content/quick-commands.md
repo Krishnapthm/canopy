@@ -3,7 +3,7 @@ title: quick commands
 description: Save the commands you run all day and start them with one click.
 ---
 
-Click the bolt at the foot of the spaces strip to see your saved commands, each with a **Start** or **Stop** button.
+Rest the pointer on the bolt at the foot of the spaces strip, or click it, to see your saved commands, each with a **Start** or **Stop** button.
 
 ![The quick commands dropdown with global and space commands](shots/quick-commands)
 

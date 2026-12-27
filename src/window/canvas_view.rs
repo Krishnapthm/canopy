@@ -764,7 +764,7 @@ impl AppWindow {
         }).collect();
         self.close_overlay(USAGE_POPUP, window, cx);
         self.open_overlay(USAGE_POPUP.into(), json!({
-            "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH, "height": TOOL_HEIGHT, "fit": false,
+            "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH, "height": TOOL_HEIGHT, "fit": false, "focus": !self.tool_passes(USAGE_POPUP),
             "at": {"x": f32::from(at.x), "y": f32::from(at.y), "above": above},
             "props": {"tab": "usage", "readings": readings, "updated": updated},
         }), window, cx);
@@ -773,9 +773,9 @@ impl AppWindow {
     /// Open the quick commands popup at `at`: the global and the shown space's lists, or the editor.
     pub(super) fn open_quick_popup(&mut self, at: Point<Pixels>, above: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open_overlay(QUICK_POPUP.into(), json!({
-            "mod": "quick-commands", "kind": "popup", "width": QUICK_WIDTH, "height": TOOL_HEIGHT, "fit": false,
+            "mod": "quick-commands", "kind": "popup", "width": QUICK_WIDTH, "height": TOOL_HEIGHT, "fit": false, "focus": !self.tool_passes(QUICK_POPUP),
             "at": {"x": f32::from(at.x), "y": f32::from(at.y), "above": above},
-            "props": {"list": true},
+            "props": {"list": true, "hovered": self.tool_passes(QUICK_POPUP)},
         }), window, cx);
     }
 
