@@ -245,6 +245,8 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("pane.helper", "panes"),
     ("pane.title", "panes"),
     ("canvas", "canvas"),
+    ("window", "layouts-and-mods"),
+    ("bar", "canvas"),
     ("changes", "files"),
     ("spaces", "spaces"),
     ("tile", "canvas"),

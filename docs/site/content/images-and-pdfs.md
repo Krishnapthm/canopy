@@ -21,7 +21,7 @@ Double-click the PDF to enter it, then scroll. Press `Esc` or click outside to l
 
 ![A PDF pane with a highlighted passage, wired to an agent](shots/pdf)
 
-Press `/` to find text, and `[` or `]` to change pages.
+A PDF opens with its whole page in view, and `Cmd+0` comes back to that. Press `/` to find text, and `[` or `]` to change pages.
 
 ## quotes
 

@@ -38,6 +38,9 @@ const LIGHTS: f32 = 76.;
 const HEAD: f32 = 44.;
 /// What a toast keeps above the bar and, side by side, from the orchestrator.
 const TOAST: [f32; 2] = [12., 16.];
+/// The bounds of the strip that moves the window. Native web views end at it, and it is not canvas
+/// chrome: the canvas still pans and zooms there.
+pub(super) const DRAG_STRIP: &str = "cover:drag-strip";
 /// How small a side gets as it shrinks into its icon, and the icon as it grows out of nothing.
 const SHUT: [f32; 2] = [0.08, 0.7];
 
@@ -387,11 +390,19 @@ impl AppWindow {
         let canvas_color = c(self.person.canvas_color.as_deref().unwrap_or("canvas"));
         let page = if self.canvas_state.file.is_some() { Some(self.file_page(cx)) } else { self.expanded_browser(canvas_color) };
         let behind = behind && page.is_some();
+        // Floating, the whole top of the window moves it: this lies over the canvas and under the
+        // islands. Scrolling and pinching pass through to the canvas.
+        let grab = (floats && self.person.window_drag_strip).then(|| {
+            let bounds = self.bounds.clone();
+            self.window_drag(div().absolute().top_0().left_0().right_0().h(px(r.page.top.unwrap_or(0.))), cx)
+                .debug_selector(|| "drag-strip".into()).block_mouse_except_scroll()
+                .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(DRAG_STRIP.into(), b); }, |_, _, _, _| {}).absolute().size_full())
+        });
         let mut center = r.canvas.on(div()).flex().overflow_hidden().bg(canvas_color);
         if behind {
             if floats {
                 let [area, _] = area(self, cx);
-                center = center.child(area).child(div().absolute().inset_0().occlude().bg(canvas_color.opacity(0.6))).children(over);
+                center = center.child(area).child(div().absolute().inset_0().occlude().bg(canvas_color.opacity(0.6))).children(grab).children(over);
             } else {
                 // Not drawn, it still has a size: tiles and the camera follow the window.
                 let bounds = self.bounds.clone();
@@ -399,7 +410,7 @@ impl AppWindow {
             }
         } else {
             let [area, controls] = area(self, cx);
-            center = center.child(area).children(over).child(controls);
+            center = center.child(area).children(grab).children(over).child(controls);
         }
 
         let mut root = div().relative().size_full().child(center);
@@ -736,6 +747,7 @@ impl AppWindow {
             let close = self.act(cx, |this, (): (), window, cx| this.collapse_browser(window, cx));
             tabs.push(Tab::new("browser-tab", self.browser_title(pane).0).icon("icons/globe.svg").on_close(move |window, cx| close((), window, cx)));
         }
+        let fixed = tabs.len();
         for tab in state.panel_tabs() {
             if state.file.as_ref() == Some(tab) { selected = tabs.len(); }
             // A file shows its name and folder on hover; a pane without a file, its title.
@@ -762,6 +774,7 @@ impl AppWindow {
                 .tooltip(move |window, cx| tooltip(window, cx))
                 .on_click(move |window, cx| open((), window, cx)).on_close(move |window, cx| close((), window, cx)));
         }
+        let reorder = self.act(cx, move |this, (from, to): (usize, usize), _, cx| this.move_panel_tab(from - fixed, to - fixed, cx));
         let files_hidden = !floats && !self.files_shown();
         let show = self.act(cx, |this, (): (), window, cx| this.run("panel.tree", json!({"on":true}), window, cx));
         let row = self.window_drag(div().size_full().flex().items_center().gap(u(2.)), cx)
@@ -773,7 +786,7 @@ impl AppWindow {
         let row = row.child(self.window_controls(true, cx));
         let row = row.when(files_hidden, |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(IconButton::icon("files-show", "mods/files/folder.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
-            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).flex_1().min_w(u(100.))
+            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).on_move(fixed, move |from, to, window, cx| reorder((from, to), window, cx)).flex_1().min_w(u(100.))
                 .trailing(self.tab_menu_button("tab-new", "plus", "New tab", Self::new_tab_items, false, cx)))
             .child(self.all_tabs_button(cx));
         // Floating panels have the corner icon for this.
@@ -1032,7 +1045,7 @@ mod tests {
             for i in 2..=30 {
                 let pane = json!({"id":format!("t{i}"),"kind":"terminal","props":{"size":[300,200]},"rect":[500,300,300,200],"z":0});
                 this.canvas_state.doc.panes.push(serde_json::from_value(pane).unwrap());
-                this.live.insert(format!("t{i}"), json!({}));
+                this.live.insert(format!("t{i}"), json!({"status":"idle"}));
             }
         });
         for width in [1440., 1100.] {
@@ -1045,6 +1058,66 @@ mod tests {
                 assert!(list.size.width > px(40.), "and it is still there: {list:?}");
             });
         }
+    }
+
+    const TOP: &str = "window::canvas_view::shell::tests::the_top_moves_the_window_and_holds_the_tabs_headless";
+
+    #[test]
+    fn the_top_moves_the_window_and_holds_the_tabs() { in_own_process(TOP); }
+
+    #[gpui::test]
+    fn the_top_moves_the_window_and_holds_the_tabs_headless(cx: &mut TestAppContext) {
+        if !running_alone(TOP) { return; }
+        let (view, cx) = islands(cx, "top");
+        let none = gpui::Modifiers::default();
+        let held = |cx: &mut VisualTestContext, x: f32, y: f32| {
+            cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, none);
+            let held = view.update(cx, |this, _| this.drag_from.take().is_some());
+            cx.simulate_mouse_up(point(px(x), px(y)), gpui::MouseButton::Left, none);
+            held
+        };
+        // Above the islands, between two of them and under them, from edge to edge; not below.
+        for (x, y) in [(2., 3.), (346., 30.), (700., 5.), (700., 55.), (1437., 58.)] { assert!(held(cx, x, y), "{x}, {y}"); }
+        assert!(!held(cx, 700., 70.), "the canvas starts here");
+        let camera = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.camera);
+        let before = camera(cx);
+        cx.simulate_event(gpui::ScrollWheelEvent { position: point(px(700.), px(5.)), delta: gpui::ScrollDelta::Pixels(point(px(0.), px(20.))),
+            modifiers: none, touch_phase: gpui::TouchPhase::Moved });
+        assert_ne!(camera(cx), before, "scrolling there still pans the canvas");
+        view.update(cx, |this, cx| { this.person.window_drag_strip = false; cx.notify(); });
+        frame(&view, cx, 50);
+        assert!(!held(cx, 700., 5.), "window.drag_strip = false");
+
+        // Tabs of this space move among themselves; a tab of another space keeps its place.
+        view.update(cx, |this, cx| {
+            this.model.spaces.push(crate::model::Space { id:"here".into(), name:"here".into(), folder:"/w".into(), machine:None, tabs:vec![], active:None, rest:Default::default() });
+            this.model.active = Some("here".into());
+            this.sync_active_dock();
+            let space = Some(crate::canvas::SpaceId("here".into()));
+            let panel = &mut this.canvas_state.doc.panel;
+            for (path, owner) in [("/w/a.rs", space.clone()), ("/w/far.rs", Some(crate::canvas::SpaceId("far".into()))), ("/w/b.rs", space.clone()), ("/w/c.rs", space)] {
+                panel.tabs.push(crate::canvas::PanelTab::doc(path));
+                panel.file_spaces.insert(path.into(), vec![owner]);
+            }
+            cx.notify();
+        });
+        frame(&view, cx, 50);
+        let order = |cx: &mut VisualTestContext| view.read_with(cx, |this, _|
+            this.canvas_state.doc.panel.tabs.iter().filter_map(|t| t.file().cloned()).collect::<Vec<_>>());
+        let (a, c) = (cx.debug_bounds("panel-tab-/w/a.rs").unwrap().center(), cx.debug_bounds("panel-tab-/w/c.rs").unwrap().center());
+        cx.simulate_mouse_down(a, gpui::MouseButton::Left, none);
+        frame(&view, cx, 50);
+        cx.simulate_mouse_move(c + point(px(2.), px(0.)), gpui::MouseButton::Left, none);
+        cx.simulate_mouse_up(c, gpui::MouseButton::Left, none);
+        assert_eq!(order(cx), ["/w/far.rs", "/w/b.rs", "/w/c.rs", "/w/a.rs"]);
+        let shown = |cx: &mut VisualTestContext, n: usize| view.update_in(cx, |this, window, cx| {
+            this.run_key("canvas.tab", json!({"index":n}), window, cx);
+            this.canvas_state.file_path().cloned()
+        });
+        assert_eq!(shown(cx, 2).as_deref(), Some("/w/b.rs"), "tab 1 is the canvas");
+        assert_eq!(shown(cx, 4).as_deref(), Some("/w/a.rs"));
+        assert_eq!(shown(cx, 5).as_deref(), Some("/w/a.rs"), "a number without a tab does nothing");
+        assert_eq!(shown(cx, 1), None);
     }
 
     #[test]

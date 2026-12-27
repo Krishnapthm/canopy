@@ -104,6 +104,14 @@ Go into the next or prev space, space N (1-based, in the spaces strip's order) o
 |---|---|
 | `direction` | yes |
 
+## `canvas.tab`
+
+Show tab N of the tab row above the canvas (1-based). 1 is the canvas.
+
+| Argument | Required |
+|---|---|
+| `index` | yes |
+
 ## `canvas.home`
 
 Leave the space for Home: space cards and cells outside any space.

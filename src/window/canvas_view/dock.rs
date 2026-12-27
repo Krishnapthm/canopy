@@ -76,6 +76,34 @@ impl State {
 }
 
 impl AppWindow {
+    /// Moves this space's tab `from` to the place of its tab `to`; other spaces' tabs keep theirs.
+    pub(super) fn move_panel_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let here: Vec<_> = state.panel_tabs().cloned().collect();
+        let Some((tab, target)) = here.get(from).zip(here.get(to)).filter(|_| from != to) else { return };
+        let tabs = &mut state.doc.panel.tabs;
+        tabs.retain(|saved| saved != tab);
+        let Some(at) = tabs.iter().position(|saved| saved == target) else { return };
+        tabs.insert(at + usize::from(from < to), tab.clone());
+        self.canvas_changed(cx);
+        cx.notify();
+    }
+
+    /// Shows tab `n` of the tab row, from 1: the canvas, then a page expanded from it, then the
+    /// open tabs. False when there is no such tab.
+    pub(in crate::window) fn show_tab(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let state = &self.canvas_state;
+        let first = 2 + usize::from(state.browser_tab.is_some());
+        if n == 1 { self.show_canvas(window, cx); return true; }
+        if n == 2 && first == 3 {
+            if state.file.is_some() { self.canvas_command("panel.close", window, cx); }
+            return true;
+        }
+        let Some(tab) = n.checked_sub(first).and_then(|n| state.panel_tabs().nth(n)).cloned() else { return false };
+        self.select_panel_tab(tab, window, cx);
+        true
+    }
+
     /// A file tab with unsaved changes that only space `id` owns; closing that space waits for it.
     pub(in crate::window) fn unsaved_only_in(&self, id: &str) -> Option<String> {
         let state = &self.canvas_state;

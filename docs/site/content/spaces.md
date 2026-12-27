@@ -15,7 +15,7 @@ Click a space in the strip on the left. Widen the strip to see full names and ho
 
 **Home** shows every space as a card, with a bell when an agent needs you. Double-click a card to go in, or press `Cmd+Shift+H` to come back.
 
-- `Cmd+1` to `Cmd+9` jump to a space in tab order.
+- `Cmd+Option+1` to `Cmd+Option+9` jump to a space, in the strip's order.
 - `Cmd+K` opens **Go to**, where you type a name.
 
 ## tools

@@ -5143,7 +5143,7 @@ impl AppWindow {
     pub(super) fn render_canvas(&self, owner: &Node, cx: &mut Context<Self>) -> AnyElement {
         self.canvas_state.chrome.borrow_mut().clear();
         self.canvas_state.marquee_cells.borrow_mut().clear();
-        self.bounds.borrow_mut().retain(|key, _| !key.starts_with("cover:canvas-float:"));
+        self.bounds.borrow_mut().retain(|key, _| !key.starts_with("cover:canvas-float:") && key != shell::DRAG_STRIP);
         let over = self.render_floats(owner, cx);
         self.render_shell(Self::canvas_area, over, cx)
     }
@@ -6495,7 +6495,7 @@ fn folder_space<'a>(model: &'a model::Model, folder: &Path, current: Option<&str
         .max_by_key(|space| (Path::new(&space.folder).components().count(), Some(space.id.as_str()) == current))
 }
 
-/// The spaces shown in the spaces strip, in order (⌘1..9 count these).
+/// The spaces shown in the spaces strip, in order (`canvas.space:N` counts these).
 pub(super) fn strip_spaces(model: &model::Model) -> Vec<String> {
     model.spaces.iter().filter(|s| !root_space(s)).map(|s| s.id.clone()).collect()
 }

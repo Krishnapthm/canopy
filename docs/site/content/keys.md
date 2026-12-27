@@ -16,7 +16,8 @@ Press `?` in canvas mode for the full list, or hold `Cmd` to see each button's k
 | `Cmd+Option+B` or `Cmd+Shift+O` | Show or hide the orchestrator on the right |
 | `Cmd+,` | Settings |
 | `Cmd+N` | New space |
-| `Cmd+1` to `Cmd+9` | Go to a space |
+| `Cmd+1` to `Cmd+9` | Go to a tab, `Cmd+1` is the canvas |
+| `Cmd+Option+1` to `Cmd+Option+9` | Go to a space |
 | `Cmd+Shift+H` | Home |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Switch panes |
 | `Cmd+T` | New terminal, or another page next to a selected browser |

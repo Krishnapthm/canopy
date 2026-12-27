@@ -566,6 +566,7 @@ export default class Settings extends View {
     return v_flex().w_full()
       .child(this.group(t, "Panes", [
         this.row(t, "Pane numbers", "Each pane's number at the start of its header.", this.choice("pane_header_show_number", [[true, "Shown"], [false, "Hidden"]])),
+        this.row(t, "Bottom list", "What the numbered list at the bottom shows.", this.choice("bar_panes", [["agents", "Agents"], ["all", "All panes"]])),
         this.row(t, "New browser or simulator", "Where one opens when nothing says where.", this.choice("canvas_new_browser", [["tab", "As a tab"], ["canvas", "On the canvas"]])),
         this.row(t, "Fit padding", "The most room beside a fitted pane.", this.number(t, "canvas_fit_padding", 64, 8, 0, 256, (v) => `${Math.round(v)} px`)),
         this.row(t, "Zoom on pane entry", "Zoom to 100% when you enter a pane, then restore your view when you leave.", this.onOff("zoom_on_enter", true)),

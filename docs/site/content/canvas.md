@@ -16,7 +16,7 @@ Inside a terminal, scrolling moves its output. Pinch still zooms the canvas.
 
 ## bottom bar
 
-Every pane has a number that stays while it is open. The list at the bottom shows the numbers, and pressing one fits that pane. In the docked layout, a pane open as a tab comes to the front.
+Every pane has a number that stays while it is open. The list at the bottom shows the numbers of your agents, and pressing one fits that pane. In the docked layout, a pane open as a tab comes to the front. Set `bar.panes` to `"all"` to list every pane.
 
 The toolbar in the middle follows what you are doing. With two or more panes selected it offers **Grid** and **Connect**. The arrows beside it step through the panes.
 
@@ -85,6 +85,16 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
 | `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
 | `space_fill` | `0.04` | Space card tint on Home (0..1). |
+
+<!-- /settings -->
+
+`[bar]`, the list at the bottom:
+
+<!-- settings: bar -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `panes` | `"agents"` | What the list at the bottom shows: agents, or all (every pane). Switching panes with the keyboard always goes through all of them. |
 
 <!-- /settings -->
 

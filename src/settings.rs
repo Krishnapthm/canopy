@@ -486,6 +486,8 @@ person_settings! {
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
     canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
     canvas_corner_radius: Option<f32> = None, "canvas" => "Pane corner radius on the free canvas in px (0..32); unset follows the layout.";
+    window_drag_strip: bool = true, "window" => "In a layout with floating panels, hold anywhere along the top of the window to move it, canvas included. Off: only the bare parts of the panels do.";
+    bar_panes: BarPanes = BarPanes::Agents, "bar" => "What the list at the bottom shows: agents, or all (every pane). Switching panes with the keyboard always goes through all of them.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
     tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
     tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
@@ -988,6 +990,15 @@ impl KeepCookies {
     fn is_until_quit(&self) -> bool {
         *self == Self::UntilQuit
     }
+}
+
+/// `bar.panes`: what the pane list at the bottom shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BarPanes {
+    #[default]
+    Agents,
+    All,
 }
 
 /// `canvas.pane_color`: how a free pane shows its color.
