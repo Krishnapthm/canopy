@@ -25,6 +25,8 @@ pub enum Violation {
     AnchorMoved { anchor: Point, before: Point, after: Point },
     /// I9: a revealed pane is still not on screen.
     NotRevealed { rect: Rect },
+    /// Law 14: a kept grid has fewer than two panes, or this one is not in its cell.
+    OutOfCell { id: String },
     /// I12: a camera-only action moved or resized a pane.
     PanesMoved,
 }
@@ -42,6 +44,11 @@ pub fn document(doc: &Document) -> Result<(), Violation> {
         if !(r.iter().all(|n| n.is_finite()) && r[2] > 0. && r[3] > 0.) {
             return Err(Violation::BadRect { id: p.id.clone(), rect: r });
         }
+    }
+    for grid in &doc.grids {
+        let cells = grid.cells();
+        let out = cells.iter().find(|(id, cell)| cells.len() < 2 || !doc.panes.iter().any(|p| p.id == *id && p.rect.array() == *cell));
+        if let Some((id, _)) = out { return Err(Violation::OutOfCell { id: id.clone() }); }
     }
     zoom(doc.camera, [ZOOMS[0], ZOOMS[11]])
 }

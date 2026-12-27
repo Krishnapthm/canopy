@@ -91,6 +91,8 @@ impl Rest {
                 .collect(),
         }
     }
+    /// Whether pane `id` is in the snapshot.
+    pub fn holds(&self, id: &str) -> bool { self.panes.iter().any(|(k, _)| k == id) }
     /// Whether the same panes and spaces still have these rectangles.
     pub fn matches(&self, doc: &Document) -> bool {
         self.panes.iter().map(|(id, rect)| (id, *rect)).eq(doc.panes.iter().map(|p| (&p.id, p.rect.array())))
@@ -862,7 +864,55 @@ pub struct Document {
     pub numbers: std::collections::BTreeMap<String, usize>,
     #[serde(default, skip_serializing_if = "OrchestratorDock::is_default")]
     pub orchestrator: OrchestratorDock,
+    /// Grids the user zoomed out of, left standing among the other panes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grids: Vec<Grid>,
 }
+
+/// Where a pane stood before a grid took it in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stood {
+    pub id: String,
+    pub rect: Rect,
+    /// A terminal's own size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<Point>,
+    pub z: u64,
+}
+
+/// A grid left on the canvas (canophy law 14): its panes stand in its cells and move as one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Grid {
+    /// The place it stands in: a space, or None for Home.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
+    pub tree: crate::canophy::Split,
+    /// The whole sheet, world px. Its cells follow from this, the splits, the gap and the scale.
+    pub area: Rect,
+    pub gap: f32,
+    /// The display scale its cells were snapped to, so a terminal keeps its size to the pixel.
+    pub scale: f32,
+    /// The text zoom its terminals share.
+    pub text: f32,
+    /// Where its panes go back to. One that opened in the grid has no entry.
+    pub before: Vec<Stood>,
+}
+
+impl Grid {
+    pub fn cells(&self) -> Vec<(String, Rect)> { self.tree.cells(self.area, self.gap, self.scale) }
+
+    /// Whether a saved grid can be shown.
+    fn sound(&self) -> bool {
+        let real = |r: Rect| r.iter().all(|n| n.is_finite()) && r[2] > 0. && r[3] > 0.;
+        real(self.area) && self.gap.is_finite() && self.gap >= 0. && self.scale.is_finite() && self.scale > 0.
+            && self.text.is_finite() && self.text > 0. && self.tree.sound() && self.cells().iter().all(|(_, r)| real(*r))
+            && self.before.iter().all(|s| real(s.rect) && s.size.is_none_or(|[w, h]| real([0., 0., w, h])))
+    }
+}
+
+/// What a layout leaves free around a pane it seats, world px.
+const SEAT_GAP: f32 = 24.;
+
 impl Default for Document {
     fn default() -> Self {
         Self {
@@ -884,6 +934,7 @@ impl Default for Document {
             groups: Default::default(),
             numbers: Default::default(),
             orchestrator: OrchestratorDock::default(),
+            grids: vec![],
         }
     }
 }
@@ -972,6 +1023,7 @@ pub struct PausedRemote {
     wires: Vec<Wire>,
     cameras: std::collections::HashMap<String, Camera>,
     tabs: Vec<PanelTab>,
+    grids: Vec<Grid>,
 }
 
 impl PausedRemote {
@@ -989,7 +1041,8 @@ impl PausedRemote {
         let cameras = doc.cameras.extract_if(|id, _| remote(id)).collect();
         // Queued remote panes retain their ids even if an older file omitted the watermark.
         doc.file_ids = doc.file_ids.max(hidden.iter().filter_map(|id| id.strip_prefix('p')?.parse::<u64>().ok()).max().unwrap_or(0));
-        Self { spaces, panes, wires, cameras, tabs }
+        let grids = doc.grids.extract_if(.., |g| g.space.as_deref().is_some_and(remote)).collect();
+        Self { spaces, panes, wires, cameras, tabs, grids }
     }
 
     /// Save local changes alongside the dormant records using the released format.
@@ -999,6 +1052,7 @@ impl PausedRemote {
         doc.wires.extend(self.wires.iter().cloned());
         doc.cameras.extend(self.cameras.iter().map(|(id, camera)| (id.clone(), *camera)));
         doc.panel.tabs.extend(self.tabs.iter().cloned());
+        doc.grids.extend(self.grids.iter().cloned());
         doc.prune_wires();
     }
 }
@@ -1125,6 +1179,95 @@ impl Document {
         self.wires.retain(|w| has(&w.a) && has(&w.b));
         before != self.wires.len()
     }
+    /// The kept grid pane `id` stands in.
+    pub fn grid_of(&self, id: &str) -> Option<&Grid> { self.grids.iter().find(|g| g.tree.contains(id)) }
+
+    /// `ids`, and with a pane of a kept grid the rest of that grid: what is dragged or raised as one.
+    pub fn with_grids(&self, mut ids: Vec<String>) -> Vec<String> {
+        for grid in &self.grids {
+            let leaves = grid.tree.leaves();
+            if ids.iter().any(|id| leaves.contains(&id.as_str())) {
+                ids.extend(leaves.into_iter().filter(|id| !ids.iter().any(|k| k == id)).map(str::to_owned).collect::<Vec<_>>());
+            }
+        }
+        ids
+    }
+
+    /// The boxes a layout moves, one per pane: its own footprint. A kept grid is one box, held by
+    /// its first pane; the rest of it is None and follows (`carry_grids`).
+    pub fn bodies(&self) -> Vec<Option<Rect>> {
+        self.panes.iter().map(|p| match self.grid_of(&p.id) {
+            Some(grid) => (grid.tree.first_leaf() == p.id).then_some(grid.area),
+            None => Some(p.footprint()),
+        }).collect()
+    }
+
+    /// Law 14: a change put panes of a kept grid somewhere, so the grid stands where the first of
+    /// them says. Sizes do not count: `seat_grids` gives each cell its own.
+    pub fn carry_grids(&mut self, placed: impl Fn(&str) -> bool) {
+        for grid in &mut self.grids {
+            let Some((id, cell)) = grid.cells().into_iter().find(|(id, _)| placed(id)) else { continue };
+            let Some(pane) = self.panes.iter().find(|p| p.id == id) else { continue };
+            grid.area[0] += pane.rect.x - cell[0];
+            grid.area[1] += pane.rect.y - cell[1];
+        }
+    }
+
+    /// Law 14: the panes of every kept grid stand in its cells. One that closed, became a tab, was
+    /// pinned or went to another space leaves it, and a last one left goes back to its own place.
+    pub fn seat_grids(&mut self) {
+        for mut grid in std::mem::take(&mut self.grids) {
+            let gone: Vec<String> = grid.tree.leaves().into_iter().filter(|id| !self.panes.iter().any(|p|
+                p.id == *id && p.space == grid.space && p.pinned.is_none() && !self.docked(id))).map(str::to_owned).collect();
+            for id in &gone {
+                // A tab comes back to the canvas where it stood before the grid.
+                if self.docked(id) && let Some(stood) = grid.before.iter().find(|s| s.id == *id) { self.stand(stood); }
+                grid.before.retain(|s| s.id != *id);
+                if !grid.tree.remove(id) { break; }
+            }
+            if let crate::canophy::Split::Leaf(last) = &grid.tree {
+                let own = self.panes.iter().find(|p| p.id == *last && !gone.contains(last)).map(Pane::footprint);
+                if let Some(own) = own { self.scatter(&[(last.clone(), own)], &grid.before, true); }
+                continue;
+            }
+            for (id, cell) in grid.cells() { self.seat(&id, cell); }
+            self.grids.push(grid);
+        }
+    }
+
+    /// Gives a pane this box, a terminal's size with it.
+    fn seat(&mut self, id: &str, [x, y, w, h]: Rect) {
+        let Some(pane) = self.panes.iter_mut().find(|p| p.id == id) else { return };
+        pane.rect = WorldRect::new(x, y, w, h);
+        if let Some(size) = pane.size_mut() { *size = [w, h]; }
+    }
+
+    /// Puts a pane back where it stood.
+    fn stand(&mut self, stood: &Stood) {
+        let Some(pane) = self.panes.iter_mut().find(|p| p.id == stood.id) else { return };
+        (pane.rect, pane.z) = (stood.rect.into(), stood.z);
+        if let (Some(size), Some(own)) = (pane.size_mut(), stood.size) { *size = own; }
+    }
+
+    /// Takes a grid apart. Its panes go back where they stood `before`; one that opened in it, and
+    /// with `moved` (other panes may have moved since) one whose place is taken, to the nearest
+    /// free spot.
+    pub fn scatter(&mut self, cells: &[(String, Rect)], before: &[Stood], moved: bool) {
+        for stood in before { self.stand(stood); }
+        let mut waiting: Vec<&str> = if moved { before.iter().map(|s| s.id.as_str()).collect() } else { vec![] };
+        for (id, cell) in cells.iter().filter(|(id, _)| !before.iter().any(|s| s.id == *id)) {
+            self.seat(id, *cell);
+            waiting.push(id);
+        }
+        while !waiting.is_empty() {
+            let id = waiting.remove(0);
+            let Some(pane) = self.panes.iter().find(|p| p.id == id) else { continue };
+            let [x, y, w, h] = pane.footprint();
+            let [x, y] = self.clear_spot([x, y], [w, h], pane.space.as_deref(), SEAT_GAP, |other| other == id || waiting.contains(&other));
+            if let Some(pane) = self.panes.iter_mut().find(|p| p.id == id) { (pane.rect.x, pane.rect.y) = (x, y); }
+        }
+    }
+
     /// Move panes to the front or back, keeping each group's order and saved geometry.
     pub fn stack(&mut self, keys: &[String], front: bool) -> bool {
         if !self.panes.iter().any(|c| keys.contains(&c.id)) { return false; }
@@ -1215,6 +1358,10 @@ impl Document {
         if valid {
             doc.seat_split(split);
             doc.seat_collapsed(&collapsed);
+            // A grid that makes no sense is let go; its panes stay where they are.
+            let mut seen = std::collections::HashSet::new();
+            doc.grids.retain(|g| g.sound() && g.tree.leaves().into_iter().all(|id| seen.insert(id.to_owned())));
+            doc.seat_grids();
         }
         Ok(valid.then_some(doc))
     }

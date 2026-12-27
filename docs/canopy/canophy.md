@@ -74,8 +74,9 @@ area until toggled off. Wheel scroll and presses reach terminal text. Drag a ter
 header grip onto another tiled pane to swap their places. The zoom keys size the text of
 every tiled terminal together (`Tile::text`, which starts at the canvas zoom from
 before entry clamped to 0.5..1, drawn through each terminal's `tile_zoom`
-override), so tiles read alike whatever their canvas text zoom. Leaving tile view
-restores the previous camera, the saved pane positions and each terminal's own text zoom.
+override), so tiles read alike whatever their canvas text zoom. Zooming out leaves the grid on the
+canvas (law 14); ungrouping restores the previous camera, the saved pane positions and each
+terminal's own text zoom.
 Terminals, agents and boxed panes all tile. No wires are drawn. A save made while tiled writes what
 leaving would (`tile::put_back`); a pane the grid took in after it began is placed clear of the rest. Cell edges are snapped to device pixels, so one line
 stays one line. The toolbar rises over the grid and never resizes a cell. When a side moves the
@@ -95,6 +96,16 @@ the camera, and a press on a neighbour steps to it (a double-click enters the pa
 whatever slid under the pointer since). Only the fitted terminal's grid is resized: a
 neighbour keeps its own grid, drawn in the row's box (`Reflow::Keep`). Panes that float (pinned,
 popped out, tabs) are not in the row, and only the pinned ones are drawn over it. A pane that opens or closes joins or leaves the row.
+
+**14. A grid's panes always stand in its cells.** Zooming out of tile view leaves the grid on the
+canvas as a `canvas::Grid`: its split tree, its area, its text zoom and where its panes stood before.
+The cells follow from the tree and the area, so they keep the size they had while open and no
+program hears of a new one. A pane that is put somewhere (`Move`, `Place`, `Restore`, `Adopt`) takes
+the whole area with it (`carry_grids`), a single cell cannot be resized, and push, arrange and undo
+see one body, held by the first pane (`bodies`). `seat_grids` runs in every step: a pane that closed,
+became a tab, was pinned or changed space leaves its grid, and a last pane left goes back to its own
+place. The open grid is the window's `Tile`; it is taken out of the document while open, and saving
+or leaving writes it back (`tile::put_back`).
 
 ## The pieces
 

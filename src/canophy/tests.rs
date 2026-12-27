@@ -497,6 +497,8 @@ enum Op {
     Arrange(&'static str),
     Tile(usize, Option<usize>),
     Pin(usize, Option<Rect>),
+    /// Panes `usize` (mod n) and up to two after it become a kept grid, or the grid the pane is in ends.
+    Grid(usize),
     /// The window resized with pane `usize` (mod n) entered.
     Resized(Point, usize),
 }
@@ -519,9 +521,11 @@ fn ids(doc: &Document) -> Vec<String> { doc.panes.iter().map(|p| p.id.clone()).c
 
 /// After a push the window places what `solve` returned, pinning the pane `i` moved.
 fn push(doc: &mut Document, view: &Viewport, i: usize) -> Result<(), Violation> {
-    let free: Vec<usize> = (0..doc.panes.len()).filter(|j| doc.panes[*j].pinned.is_none()).collect();
+    // A kept grid is one body, held by its first pane.
+    let i = doc.grid_of(&doc.panes[i].id).map_or(i, |g| doc.panes.iter().position(|p| p.id == g.tree.first_leaf()).unwrap());
+    let (free, rs): (Vec<usize>, Vec<Rect>) = doc.bodies().into_iter().enumerate()
+        .filter_map(|(j, body)| body.filter(|_| doc.panes[j].pinned.is_none()).map(|b| (j, b))).unzip();
     let Some(at) = free.iter().position(|j| *j == i) else { return Ok(()) };
-    let rs = rects(doc);
     let solved = solve(&rs, at, rs[at], GAP, |_| false);
     check::apart(&solved, GAP)?;
     let places = free.iter().zip(&solved).map(|(j, r)| (doc.panes[*j].id.clone(), (*r).into())).collect();
@@ -570,11 +574,13 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
             let i = i % n;
             step(doc, Intent::Resize { id: doc.panes[i].id.clone(), zone, world: d, screen: d }, view);
             let p = &doc.panes[i];
+            if doc.grid_of(&p.id).is_some() { check::untouched(&rects_before, &rects(doc))?; }
             check::at_least(p.pinned.map_or([p.rect.w, p.rect.h], |s| [s[2], s[3]]), MIN)?;
             push(doc, view, i)?;
         }
         Op::Arrange(layout) => {
-            let free_ids: Vec<_> = doc.panes.iter().filter(|p| p.pinned.is_none()).map(|p| p.id.clone()).collect();
+            let (free_ids, free): (Vec<_>, Vec<Rect>) = doc.panes.iter().zip(doc.bodies())
+                .filter_map(|(p, body)| body.filter(|_| p.pinned.is_none()).map(|b| (p.id.clone(), b))).unzip();
             let out = arrange(&free, &vec![None; free.len()], &[], layout, 24.);
             check::apart(&out, 24.)?;
             step(doc, Intent::Place(free_ids.into_iter().zip(out.into_iter().map(Into::into)).collect()), view);
@@ -585,6 +591,25 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
             check::apart(&out, GAP)?;
         }
         Op::Pin(i, screen) => { step(doc, Intent::Pin { id: doc.panes[i % n].id.clone(), screen }, view); }
+        Op::Grid(i) => {
+            let id = doc.panes[i % n].id.clone();
+            if let Some(at) = doc.grids.iter().position(|g| g.tree.contains(&id)) {
+                let grid = doc.grids.remove(at);
+                doc.scatter(&grid.cells(), &grid.before, true);
+            } else {
+                let members: Vec<_> = doc.panes.iter().skip(i % n).filter(|p| p.pinned.is_none() && doc.grid_of(&p.id).is_none()).take(3).collect();
+                if members.len() > 1 {
+                    let ids: Vec<_> = members.iter().map(|p| p.id.clone()).collect();
+                    let before = members.iter().map(|p| crate::canvas::Stood { id: p.id.clone(), rect: p.rect.array(), size: None, z: p.z }).collect();
+                    let tree = super::Split::from_order(&ids, super::Arrangement::Grid, 3).unwrap();
+                    doc.grids.push(crate::canvas::Grid { space: None, tree, area: [10.3, -7.7, 1201., 801.], gap: 1., scale: 2., text: 1., before });
+                    doc.seat_grids();
+                }
+            }
+            // Law 14 survives a save, exactly.
+            let text = serde_json::to_vec(&*doc).unwrap();
+            assert_eq!(Document::parse(&text).unwrap().unwrap().grids, doc.grids);
+        }
         Op::Resized(size, i) => {
             *view = Viewport::whole(size);
             let id = doc.panes.get(i % n.max(1)).map(|p| p.id.clone());
@@ -626,6 +651,7 @@ fn op() -> impl Strategy<Value = Op> {
         prop_oneof![Just("tidy"), Just("row"), Just("column")].prop_map(Op::Arrange),
         (0usize..10, proptest::option::of(0usize..10)).prop_map(|(n, a)| Op::Tile(n, a)),
         (0usize..16, pin).prop_map(|(i, s)| Op::Pin(i, s)),
+        (0usize..16).prop_map(Op::Grid),
         (400f32..2400., 300f32..1400., 0usize..16).prop_map(|(w, h, i)| Op::Resized([w, h], i)),
     ]
 }

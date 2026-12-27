@@ -103,6 +103,8 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     ring::record(&intent);
     let before = doc.camera;
     let mut panes = false;
+    // Law 14: what closed or left its grid since the last step is out before this one reads it.
+    doc.seat_grids();
     // 1. apply, with the size law where the intent changes a size.
     match &intent {
         Intent::Pan(d) => doc.camera.pan(*d),
@@ -118,6 +120,8 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
                 panes = true;
             }
         }
+        // Law 14: a cell of a kept grid has the size its splits give it.
+        Intent::Resize { id, .. } if doc.grid_of(id).is_some() => {}
         Intent::Resize { id, zone, world, screen } => {
             if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) {
                 let min = traits(&p.kind).min.into();
@@ -161,6 +165,16 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     // Size law: a resized or unpinned pane is at least its kind's minimum on both axes (an
     // unpinned pane's world size was its screen size over the zoom, which can be smaller).
     if let Intent::Resize { id, .. } | Intent::Pin { id, screen: None } = &intent { at_least_min(doc, id); }
+    // Law 14: a kept grid goes where its pane was put, whole.
+    match &intent {
+        Intent::Move { ids, .. } => doc.carry_grids(|id| ids.iter().any(|k| k == id)),
+        Intent::Place(rects) => doc.carry_grids(|id| rects.iter().any(|(k, _)| k == id)),
+        Intent::Restore(rest) => doc.carry_grids(|id| rest.holds(id)),
+        Intent::Adopt { id: placed, .. } => doc.carry_grids(|id| id == placed),
+        Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Camera(_) | Intent::Go(_) | Intent::Resize { .. }
+        | Intent::TerminalSize { .. } | Intent::Undock { .. } | Intent::Pin { .. } | Intent::ViewportChanged { .. } => {}
+    }
+    doc.seat_grids();
     // 2. camera laws: the zoom never leaves `ZOOMS`.
     doc.camera = doc.camera.clamped();
     let camera = doc.camera != before;
