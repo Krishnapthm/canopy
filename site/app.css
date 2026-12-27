@@ -39,11 +39,8 @@
 .canvas.tiled { background: var(--side) !important; }
 .canvas.tiled :is(.wires, .port) { display: none; }
 .canvas.tiled .pane { border-radius: 0; border-color: #0000; box-shadow: 0 0 0 1px var(--line); }
-.tilebar { position: absolute; bottom: 0; height: 32px; display: none; align-items: center; gap: 14px; padding: 0 12px; overflow: hidden; border-top: 1px solid var(--line); background: var(--side); font-size: 12px; color: var(--t2); white-space: nowrap; }
-.tilebar span { display: flex; align-items: center; gap: 6px; } .tilebar em { font-style: normal; color: var(--t3); }
-.canvas.tiled .tilebar { display: flex; }
-/* the toolbar tucks under the grid with its top edge showing */
-.tiled ~ .tools { bottom: 32px; translate: -50% 34px; clip-path: inset(0 0 34px 0); }
+/* the toolbar gets out of the grid's way */
+.tiled ~ .tools { opacity: 0; pointer-events: none; }
 
 /* panes */
 .pane { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; background: var(--term); border: 1px solid var(--edge); border-radius: 16px; box-shadow: var(--sh); transition: box-shadow .25s; }

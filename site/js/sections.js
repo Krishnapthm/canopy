@@ -32,25 +32,21 @@ const web = (page = '3000/dispatch') => ({ icon: 'i-globe', title: 'Dispatch', s
 const phone = (k) => ({ icon: 'i-phone', title: 'iPhone 17 Pro', sub: 'iOS 27', body: `<div class="sim" style="--k:${k}">${P.driver()}</div>` });
 
 // Tile view as the app draws it: tmux's grid (the short last row stretches), flush cells at full size with one
-// line between them, no wires, and the panes listed along the bottom. A phone takes a full height column on
+// line between them and no wires. A phone takes a full height column on
 // the right and the others tile beside it, in the order given. Returns at(p), 0 loose to 1 tiled.
 // `loose` is the camera outside the grid; l, r and t keep the grid clear of the window's sides.
 function tiler(canvas, ids, loose, { l = 0, r = 0, t = 0, zoom = () => 1 } = {}) {
   const root = canvas.root, pick = ({ x, y, w, h }) => ({ x, y, w, h });
-  root.insertAdjacentHTML('beforeend', `<div class="tilebar" style="left:${l}px;right:${r}px"></div>`);
-  const bar = root.lastChild;
   const side = ids.find((id) => canvas.panes[id].el.querySelector('.sim')), rest = ids.filter((id) => id !== side);
   let from;
   return (p) => {
     if (!from) {
       if (!p) return;
       from = Object.fromEntries(ids.map((id) => [id, pick(canvas.panes[id])]));
-      bar.innerHTML = [...ids].sort((a, b) => canvas.panes[a].el.querySelector('.no').textContent - canvas.panes[b].el.querySelector('.no').textContent).map((id) => { const el = canvas.panes[id].el, at = (s) => el.querySelector(s); return `<span><em>${at('.no').textContent}</em><i class="${at('.st')?.className || 'st'}"></i>${at('.ttl').textContent}</span>`; }).join('') + '<i class="grow"></i><span>Grid</span>';
     }
-    const W = root.clientWidth, H = root.clientHeight, z = zoom(W), cols = Math.ceil(Math.sqrt(rest.length)), rows = Math.ceil(rest.length / cols), tall = H - t - 32 * z;
+    const W = root.clientWidth, H = root.clientHeight, z = zoom(W), cols = columns?.() ?? Math.ceil(Math.sqrt(rest.length)), rows = Math.ceil(rest.length / cols), tall = H - t;
     // As wide as the phone needs at that height.
     const sw = side ? Math.min(((tall / z - 60) * 432 / 904 + 20) * z, (W - l - r) * .45) : 0;
-    bar.style.zoom = z; // the list is part of the window, so it shrinks with it
     canvas.cam = mixCam(loose(), { x: W / 2 / z, y: H / 2 / z, z }, p);
     const move = (id, x, y, w, h) => {
       const to = { x: x / z, y: y / z, w: w / z, h: h / z }, pane = canvas.panes[id];
