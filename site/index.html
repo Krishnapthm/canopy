@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="canopy is a free, open source app where coding agents, terminals, browsers and iOS simulators share one open canvas. for macOS on Apple silicon.">
-  <meta property="og:title" content="canopy, an agentic development environment for macOS">
-  <meta property="og:description" content="one open canvas for coding agents and what they are building. free and open source.">
+  <meta name="description" content="canopy is an agentic development environment. your coding agents and everything they build, run and test stay on a canvas where you can see it all. free and open source.">
+  <meta property="og:title" content="canopy - agentic development environment">
+  <meta property="og:description" content="a canvas for your coding agents and everything they build, run and test. free and open source.">
   <meta property="og:image" content="https://krishnapthm.github.io/canopy/img/og.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131312">
-  <title>canopy, an agentic development environment for macOS</title>
+  <title>canopy - agentic development environment</title>
   <script>
     // Before the first paint: the theme, and Apple's own font on Apple devices (Inter elsewhere).
     let saved;
@@ -55,7 +55,7 @@
 
   <main>
     <section class="hero gutter" aria-labelledby="hero-title">
-      <h1 id="hero-title" class="t-display">room to check what your agents made <span class="quiet">canopy is one open canvas for coding agents and what they're building. when something new comes along, make it a pane</span></h1>
+      <h1 id="hero-title" class="t-display">the agentic development environment <span class="quiet">canopy is a canvas for your agents and everything they work on. the app, the phone it runs on, the logs behind it. if it runs, they can test it there and you can watch</span></h1>
       <a class="pill dark" href="#install">get canopy</a>
     </section>
 
@@ -66,27 +66,53 @@
       </div>
     </section>
 
+    <section class="why gutter" id="why" aria-label="Why canopy">
+      <h2 class="t-display">agents write the code. you still have to believe it</h2>
+      <p class="t-display">an agent says it's done. so you open the page, boot the phone, read the logs and run the tests, each in a window of its own. canopy keeps all of that in the same place, where your agents can reach it too. they run what they built, tap through it and fix what broke, and you see it happen</p>
+      <h2 class="t-display">ready for whatever comes next</h2>
+      <p class="t-display">it began with terminals. then came browsers, then phones, then panes people made for themselves. the idea stays the same: anything that can be run or tested belongs on the canvas, so agents can work with it and you can keep an eye on everything from a single place</p>
+    </section>
+
     <section class="point gutter" id="orchestrator" aria-labelledby="orchestrator-t">
-      <div class="plate desk-plate" role="img" aria-label="The orchestrator takes four requests and changes the canvas"><div class="app ui desk"></div></div>
+      <div class="plate desk-plate" role="img" aria-label="The orchestrator takes five requests and changes the canvas"><div class="app ui desk"></div></div>
       <div class="intro">
         <h2 id="orchestrator-t" class="t-display">meet the orchestrator <span class="quiet">it runs on your Claude Code or Codex plan, an api key or a local model</span></h2>
-        <p class="t-display quiet">anything you can do, it can do too. it <span class="does">restyles your canvas</span>, <span class="does">wires up a phone</span>, <span class="does">tells you who needs you</span>, <span class="does">tidies it all up</span>, runs your agents and tunes every last setting</p>
+        <p class="t-display quiet">anything you can do, it can do too. it <span class="does">restyles your canvas</span>, <span class="does">wires up a phone</span>, <span class="does">names your sessions</span>, <span class="does">tells you who needs you</span>, <span class="does">tidies it all up</span>, runs your agents and tunes every last setting</p>
       </div>
     </section>
 
     <section class="point gutter" id="status" aria-labelledby="status-t">
-      <div class="plate macro" role="img" aria-label="Six agents. The first is done, the second needs you, the others run on past the edge"><div class="ui chips-big"></div><div class="ui tipbox"><div class="tip"><b>Codex needs you</b>Can I run the migration on staging?</div></div></div>
-      <h2 id="status-t" class="t-display">see what needs you <span class="quiet">amber has a question, green is done and blue is still working, so you only step in where it counts</span></h2>
+      <div class="plate macro" role="img" aria-label="The bottom of the window up close. A tooltip over the pane list says Codex needs you and what it asks"><div class="app ui crop"></div></div>
+      <h2 id="status-t" class="t-display">see what needs you <span class="quiet">every agent keeps its number down here. when one has a question it asks from there, and the rest carry on without you</span></h2>
     </section>
 
     <section class="point gutter" id="changes" aria-labelledby="changes-t">
-      <div class="plate macro tall" role="img" aria-label="A comment on a changed line, sent to Claude Code"><div class="ui diff-big" data-diff></div><div class="ui sendbar"></div></div>
+      <div class="plate macro tall" role="img" aria-label="Two comments on changed lines, sent to Claude Code together. It fixes both"><div class="ui diff-big" data-diff></div><div class="ui sendbar"></div></div>
       <h2 id="changes-t" class="t-display">comment on the line that bothers you <span class="quiet">save up a few, then send them as one</span></h2>
     </section>
 
     <section class="point gutter" id="plan" aria-labelledby="plan-t">
       <div class="plate " role="img" aria-label="Claude Code in plan mode. Its plan opens as a page beside it, takes a comment and is revised"></div>
       <h2 id="plan-t" class="t-display">fix the plan while it's still cheap <span class="quiet">Claude Code and Codex plans open as pages. edit one with Ctrl+G, or comment and send it back</span></h2>
+    </section>
+
+    <section class="speed gutter" aria-labelledby="speed-t">
+      <h2 id="speed-t" class="t-display">light enough to leave open all day <span class="quiet">written in Rust, drawn on the GPU. nothing polls while you're idle</span></h2>
+      <ul class="numbers">
+        <li><strong>~4 ms</strong> to draw a frame of a busy canvas. a 120 Hz screen allows 8.3</li>
+        <li><strong>56 MB</strong> of memory at launch, helpers and terminal engine included</li>
+        <li><strong>88 MB</strong> with four shells, a streaming agent, a note, a file and a 30-page PDF open</li>
+        <li><strong>0.1%</strong> CPU while idle</li>
+      </ul>
+      <div class="weigh">
+        <p class="quiet">memory with an empty window open</p>
+        <ul>
+          <li class="us">canopy <span style="--n:.0366">56 MB</span></li>
+          <li>VS Code <span style="--n:.4344">665 MB</span></li>
+          <li>Cursor <span style="--n:1">1,531 MB</span></li>
+        </ul>
+      </div>
+      <p class="t-ui quieter">measured on a MacBook Air (M2, 16 GB), macOS 27.2. VS Code 1.148 and Cursor 3.34 with new profiles, no extensions added and no folder open, every process counted. frame time is render to paint, before the GPU. idle CPU is from a debug build. <a class="link" href="docs/performance/">how we measured</a></p>
     </section>
 
     <section class="point gutter" id="grid" aria-labelledby="grid-t">
@@ -102,16 +128,6 @@
       </div>
     </section>
 
-    <section class="speed gutter" aria-labelledby="speed-t">
-      <h2 id="speed-t" class="t-display">written in Rust, drawn on the GPU <span class="quiet">nothing polls while you're idle</span></h2>
-      <ul class="numbers">
-        <li><strong>~4 ms</strong> to draw a frame with four shells, a streaming agent, a note, a file and a 30-page PDF open</li>
-        <li><strong>56 MB</strong> of memory at launch, with its helpers and the terminal engine</li>
-        <li><strong>0.1%</strong> CPU while idle</li>
-      </ul>
-      <p class="t-ui quieter">measured on a MacBook Air (Apple silicon), macOS 27.2. frame time is render to paint, before the GPU. idle CPU is from a debug build. <a class="link" href="docs/performance/">how we measured</a></p>
-    </section>
-
     <section class="faq gutter" aria-labelledby="faq-title">
       <h2 id="faq-title" class="t-display">questions</h2>
       <div class="faq-list">
@@ -125,7 +141,7 @@
         </details>
         <details>
           <summary>which platforms are supported?</summary>
-          <p>macOS on Apple silicon. Linux is not tested yet. the simulator is iOS only for now, with Android and Windows support on the way.</p>
+          <p>macOS on Apple silicon today, with Linux and Windows on the way. the simulator pane runs iOS, and Android is coming too.</p>
         </details>
         <details>
           <summary>can i make my own panes?</summary>
@@ -133,13 +149,13 @@
         </details>
         <details>
           <summary>how is canopy related to herdr?</summary>
-          <p>canopy is a fork of <a class="link" href="https://herdr.dev" target="_blank" rel="noopener">herdr</a>. it uses <a class="link" href="https://github.com/herdrdev/herdr-core" target="_blank" rel="noopener">herdr-core</a> under the hood for the terminal sessions and coding agents.</p>
+          <p>it started as a fork of <a class="link" href="https://herdr.dev" target="_blank" rel="noopener">herdr</a>, a home for agents in terminals. terminals are now a part of canopy, next to the browsers, phones, files and panes of your own that agents build and test in. it still uses <a class="link" href="https://github.com/herdrdev/herdr-core" target="_blank" rel="noopener">herdr-core</a> under the hood for the terminal sessions and coding agents.</p>
         </details>
       </div>
     </section>
 
     <section class="install gutter" id="install" aria-labelledby="install-title">
-      <h2 id="install-title" class="t-display">paste one line and bring your agents <span class="quiet">macOS on Apple silicon</span></h2>
+      <h2 id="install-title" class="t-display">paste one line and bring your agents <span class="quiet">on macOS today, Linux and Windows on the way</span></h2>
       <div class="install-body">
         <div class="command">
           <code id="install-command">curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh</code>

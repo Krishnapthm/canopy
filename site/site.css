@@ -46,7 +46,7 @@ svg { display: block; }
 .header nav { display: flex; align-items: center; gap: 1.5rem; } .header nav a { color: var(--quiet); } @media (hover: hover) { .header nav a:hover { color: var(--ink); } }
 .theme { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; margin-right: -.6rem; border: 0; border-radius: 50%; background: none; }
 .theme .sun, [data-theme="dark"] .theme .moon { display: none; } [data-theme="dark"] .theme .sun { display: inline; }
-.hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 2rem 4rem; padding-block: clamp(2rem, 5vh, 3.5rem) clamp(1.75rem, 4vh, 2.75rem); }
+.hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 2rem 4rem; padding-block: clamp(2rem, 5vh, 3.5rem) clamp(1.75rem, 4vh, 2.75rem); }
 
 /* the long canvas: the pin stays while #canvas scrolls by (run.js sets its height) */
 #canvas { position: relative; height: 1100vh; }
@@ -64,7 +64,7 @@ svg { display: block; }
 .plate.canvas { position: relative; inset: auto; }
 .macro { background: var(--stage); }
 .plate > .desk { position: absolute; right: 0; bottom: 0; width: 1280px; height: 760px; transform-origin: 100% 100%; transform: scale(var(--s, 1)); }
-.desk .tabs { right: 296px; } .desk .tools { left: calc(50% - 143px); } .desk > .canvas { transition: background-color 1.2s; }
+.desk .tabs { right: 296px; } .desk .tools { left: calc(50% - 143px); } .desk > .canvas { transition: background-color 1.1s; }
 /* The orchestrator, introduced. What it does stays faint until its prompt has been typed. */
 .intro { margin-top: 1.5rem; } .intro p { margin: 1.5rem 0 0; }
 .does { color: var(--quieter); transition: color .4s; } .does.on { color: var(--ink); }
@@ -78,31 +78,38 @@ svg { display: block; }
 
 /* The pane list names its current pane, so the header window's toolbar keeps clear of it. */
 @media (min-width: 901px) { #canvas .app .tools { left: max(calc(50% - 40px), 724px); } }
-#status .plate { height: min(50svh, 30vw, 400px); }
 /* Side by side on a wide screen: words on the left, the close-up on the right, their tops level. */
 @media (min-width: 721px) {
-  #status { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
+  #status { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
   #status > * { grid-row: 1; }
   #status > h2 { grid-column: 1; max-width: 13em; margin-top: 0; text-box: trim-start cap alphabetic; }
-  #status > div.plate { grid-column: 2; height: min(50svh, 30vw, 400px); }
+  #status > div.plate { grid-column: 2; justify-self: end; width: min(100%, 100svh); height: auto; aspect-ratio: 4 / 3; }
 }
-/* Words on the left, the diff in a square on the right. */
+/* The window on the left, its words on the right, their tops level. */
+@media (min-width: 901px) {
+  #plan { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
+  #plan > .plate { height: min(84svh, 60vw, 820px); }
+  #plan > h2 { margin-top: 0; text-box: trim-start cap alphabetic; }
+}
+/* Words on the left, the diff on the right. */
 @media (min-width: 721px) {
   #changes { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
   #changes > * { grid-row: 1; }
   #changes > h2 { grid-column: 1; max-width: 13em; margin-top: 0; text-box: trim-start cap alphabetic; }
-  #changes > div.plate { grid-column: 2; justify-self: end; width: min(100%, 84svh); height: auto; aspect-ratio: 1; }
+  #changes > div.plate { grid-column: 2; justify-self: end; width: min(100%, 84svh); height: auto; aspect-ratio: 1 / 1.08; }
 }
-/* One scale (--macro) for the pane list and its tooltip, so both read as the same window seen very close. */
-.chips-big { position: absolute; left: 11%; top: 70%; height: 42px; margin-top: -21px; transform-origin: 0 50%; scale: var(--macro, 1); }
-.chips-big .isle { position: static; width: max-content; gap: 4px; }
-.tipbox { position: absolute; z-index: 3; left: calc(11% + 50px * var(--macro, 1)); top: calc(70% - 21px * var(--macro, 1)); width: max-content; translate: -50% -100%; transform-origin: 50% 100%; scale: max(.85, var(--macro, 1) * .5); }
-.tip { margin-bottom: 9px; padding: 8px 12px; border-radius: 10px; background: var(--solid); color: color-mix(in srgb, var(--on) 72%, transparent); opacity: 0; }
-.tip b { display: block; font-weight: 400; color: var(--on); } .tip::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 2px; background: var(--solid); rotate: 45deg; }
-.diff-big { position: absolute; left: 5%; top: 11%; width: 860px; transform-origin: 0 0; scale: var(--macro, 1); }
-.diff-big .hold { overflow: hidden; height: 0; } .diff-big .card { margin: 8px 24px 10px 94px; font: 400 14px/1.5 Geist, sans-serif; white-space: normal; box-shadow: none; }
-.diff-big [data-at] { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--wire) calc(var(--hit, 0) * 100%), transparent); }
-.sendbar { position: absolute; left: 50%; bottom: 7%; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 18px; translate: -50%; border-radius: 16px; border: 1px solid rgb(var(--f) / .1); background: var(--raised); box-shadow: var(--sh); font-size: 16px; opacity: 0; white-space: nowrap; } .sendbar .btn { height: 38px; padding: 0 14px !important; border-radius: 10px; }
+/* The close-ups: app pixels under one scale (--macro). The window is cut on all four sides. */
+.crop { position: absolute !important; left: calc(-196px * var(--macro, 1)); bottom: 0; width: 820px; height: 600px; transform-origin: 0 100%; scale: var(--macro, 1); }
+.crop .talk { justify-content: flex-end; }
+.tip { position: absolute; z-index: 9; bottom: 62px; width: max-content; max-width: 270px; padding: 8px 12px; border-radius: 10px; background: var(--solid); color: color-mix(in srgb, var(--on) 72%, transparent); box-shadow: 0 10px 24px -8px rgb(0 0 0 / .45); opacity: 0; transform-origin: var(--at) 100%; }
+.tip b { display: block; font-weight: 400; color: var(--on); } .tip i { position: absolute; left: var(--at); bottom: -5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 2px; background: var(--solid); rotate: 45deg; }
+.diff-big { position: absolute; left: 3%; top: 2.5%; width: 900px; transform-origin: 0 0; scale: var(--macro, 1); }
+.diff-big .hold { overflow: hidden; height: 0; } .diff-big .card { width: 316px; margin: 7px 0 10px 94px; font: 400 13.5px/1.5 Geist, sans-serif; white-space: normal; box-shadow: none; }
+.diff-big .ln { position: relative; overflow: hidden; transition: height .4s, background-color .6s; height: 21px; } .diff-big [data-at] { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--wire) calc(var(--hit, 0) * 100%), transparent); }
+.diff-big .fixed { background: color-mix(in oklab, var(--add) 30%, transparent); }
+.pin-no { position: absolute; left: 7px; top: 2px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50% 50% 50% 4px; background: var(--wire); color: #fff; font: 400 11px Geist, sans-serif; }
+.sendbar { position: absolute; z-index: 3; right: 4%; bottom: 5%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 18px; border-radius: 16px; border: 1px solid rgb(var(--f) / .1); background: var(--raised); box-shadow: var(--sh); font-size: 16px; opacity: 0; white-space: nowrap; } .sendbar:has(.btn) { padding-right: 8px; } .sendbar .btn { height: 38px; padding: 0 14px !important; border-radius: 10px; }
+.md table { width: 100%; border-collapse: collapse; font-size: 13.5px; } .md td { padding: 5px 0; border-top: 1px solid var(--line); } .md td:first-child { font: 400 12.5px "JetBrains Mono", monospace; } .md td + td { color: var(--t2); text-align: right; } .md .late { background: color-mix(in oklab, var(--add) 16%, transparent); border-radius: 4px; }
 #plan [data-mark] { background: linear-gradient(#ffd54a66, #ffd54a66) 0 0 / var(--m, 0) 100% no-repeat; }
 
 .keycaps { position: absolute; z-index: 12; left: 50%; bottom: 7%; display: flex; gap: 8px; translate: -50%; }
@@ -116,8 +123,16 @@ svg { display: block; }
 .board kbd { display: grid; place-items: center; width: calc(var(--w) * var(--u) - var(--u) * .1); height: calc(var(--u) * .9); margin: calc(var(--u) * .05); border-radius: calc(var(--u) * .17); background: rgb(255 255 255 / .06); color: rgb(255 255 255 / .55); font: 400 calc(var(--u) * .27) var(--font); transition: background .22s, color .22s; }
 .board .on { background: #f1efe9; color: #161614; }
 
-.speed { padding-top: clamp(6rem, 15vh, 10rem); } .numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: clamp(2.5rem, 7vh, 4.5rem) 0 2rem; }
-.numbers li { max-width: 21em; color: var(--quiet); } .numbers strong { display: block; margin-bottom: .6rem; font-size: clamp(3.25rem, 7.5vw, 7.5rem); font-weight: 400; line-height: 1; letter-spacing: -.055em; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* what canopy is for: the claim on the left, the reason on the right, their tops level */
+.why { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(2.5rem, 8vh, 5rem) 4rem; padding-top: clamp(7rem, 20vh, 13rem); padding-bottom: clamp(1rem, 6vh, 4rem); }
+.why p { color: var(--quiet); }
+.speed { padding-top: clamp(6rem, 15vh, 10rem); } .numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2rem; margin: clamp(2.5rem, 7vh, 4.5rem) 0 2rem; }
+.numbers li { max-width: 21em; color: var(--quiet); } .numbers strong { display: block; margin-bottom: .6rem; font-size: clamp(3rem, 5.6vw, 6rem); font-weight: 400; line-height: 1; letter-spacing: -.055em; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* memory of an empty window, one bar an app, all from zero */
+.weigh { display: grid; gap: .85rem; margin: clamp(2.5rem, 7vh, 4rem) 0 1.5rem; } .weigh > p { margin-bottom: .4rem; }
+.weigh li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); align-items: center; color: var(--quiet); } .weigh span { display: flex; align-items: center; gap: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.weigh span::before { content: ""; width: calc((100% - 6rem) * var(--n)); height: 1.1rem; border-radius: 0 4px 4px 0; background: var(--ink); opacity: .16; } .weigh .us { color: var(--ink); } .weigh .us span::before { opacity: 1; }
+.weigh ul { display: grid; gap: .55rem; }
 .faq { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 1.75rem 4rem; padding-top: clamp(5rem, 13vh, 9rem); }
 .faq details { padding: 1.1rem 0; box-shadow: 0 1px 0 var(--line); } .faq details:first-child { padding-top: .35rem; }
 .faq summary { display: flex; justify-content: space-between; gap: 1rem; font-size: var(--t-body); font-weight: 400; letter-spacing: -.012em; list-style: none; cursor: pointer; } .faq summary::-webkit-details-marker { display: none; }
@@ -174,9 +189,9 @@ svg { display: block; }
 
 @media (max-width: 900px) {
   .hero { flex-direction: column; align-items: flex-start; }
-  .plate { height: min(84svh, 178vw); border-radius: 16px; } .desk-plate { height: auto; } #status .plate { height: 74vw; } #changes .plate { height: auto; aspect-ratio: 1; } #grid .plate { height: 62vw; }
+  .plate { height: min(84svh, 178vw); border-radius: 16px; } .desk-plate { height: auto; } #status .plate { height: auto; aspect-ratio: 1; } #changes .plate { height: auto; aspect-ratio: 1 / 1.1; } #grid .plate { height: 62vw; }
   .keycaps { scale: .7; }
-  .numbers, .faq, .install { grid-template-columns: minmax(0, 1fr); } .install { align-content: center; }
+  .faq, .install, .why { grid-template-columns: minmax(0, 1fr); } .why { row-gap: 1.25rem; } .why p + h2 { margin-top: 2rem; } .numbers { grid-template-columns: 1fr 1fr; } .weigh li { grid-template-columns: 6.5rem minmax(0, 1fr); } .install { align-content: center; }
   .command code { white-space: normal; overflow-wrap: anywhere; }
   .header nav { gap: 1.1rem; } .header nav a[href="docs/changelog/"] { display: none; }
   .cut { flex-direction: column; text-align: center; }
