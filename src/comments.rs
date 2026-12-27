@@ -40,7 +40,16 @@ impl Revision {
     }
 }
 
-/// The part of a pane a comment refers to.
+/// The page element an area is on: the area keeps its place in it when the page around it moves.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub(crate) struct Within {
+    pub(crate) selector: String,
+    /// The area's top left from the element's, CSS px.
+    pub(crate) offset: [f32; 2],
+}
+
+/// The part of a pane a comment refers to. On a web page a rectangle counts from the top left of
+/// the document, so it holds however far the page is scrolled.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum Anchor {
@@ -52,6 +61,8 @@ pub(crate) enum Anchor {
     },
     Region {
         rect: [f32; 4],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        within: Option<Within>,
     },
     Element {
         selector: String,
@@ -73,6 +84,25 @@ pub(crate) enum Anchor {
         line: u32,
         quote: String,
     },
+}
+
+impl Anchor {
+    /// The rectangle a comment on a web page, an image or a visual marks.
+    pub(crate) fn rect(&self) -> Option<[f32; 4]> {
+        match self {
+            Self::Region { rect, .. } | Self::Element { rect, .. } => Some(*rect),
+            Self::Text { .. } | Self::Page { .. } | Self::PageQuote { .. } | Self::Line { .. } => None,
+        }
+    }
+
+    /// The same anchor with its rectangle `by` px further.
+    pub(crate) fn moved(mut self, by: [f32; 2]) -> Self {
+        match &mut self {
+            Self::Region { rect, .. } | Self::Element { rect, .. } => { rect[0] += by[0]; rect[1] += by[1]; }
+            Self::Text { .. } | Self::Page { .. } | Self::PageQuote { .. } | Self::Line { .. } => {}
+        }
+        self
+    }
 }
 
 /// Which version of a file a diff line's number counts in.
@@ -339,6 +369,7 @@ pub(crate) fn format(set: &CommentSet) -> String {
                     _,
                     Anchor::Region {
                         rect: [x, y, width, height],
+                        ..
                     },
                 ) => format!("@{source} region {x},{y} {width}x{height}"),
                 (_, Anchor::Element { selector, .. }) => format!("@{source} {selector}"),
@@ -383,7 +414,7 @@ fn format_visual(dir: &Path, comments: &[Comment]) -> String {
             let rect = |[x, y, w, h]: [f32; 4]| format!("[{},{},{},{}]", x.round(), y.round(), w.round(), h.round());
             let at = match &comment.anchor {
                 Anchor::Element { selector, rect: r } => format!("{selector} {}", rect(*r)),
-                Anchor::Region { rect: r } | Anchor::Page { rect: r, .. } => rect(*r),
+                Anchor::Region { rect: r, .. } | Anchor::Page { rect: r, .. } => rect(*r),
                 Anchor::Text { quote, .. } | Anchor::PageQuote { quote, .. } | Anchor::Line { quote, .. } => format!("\"{}\"", quote.lines().next().unwrap_or_default()),
             };
             block.push_str(&format!("\n{number}. {at}: {}", comment.text.trim().replace('\n', " ")));
@@ -518,7 +549,7 @@ mod tests {
         std::fs::write(dir.join("v2.svg"), "<svg/>").unwrap();
         let mut on_latest = comment(Anchor::Element { selector: "#cta".into(), rect: [10.2, 20., 40., 18.6] }, "make this\nsecondary");
         on_latest.on = Some("latest".into());
-        let mut on_v2 = comment(Anchor::Region { rect: [0., 0., 5., 5.] }, "too dark");
+        let mut on_v2 = comment(Anchor::Region { rect: [0., 0., 5., 5.], within: None }, "too dark");
         on_v2.on = Some("v2".into());
         let set = CommentSet { target: Target::Visual(dir.clone()), revision: Revision::default(), comments: vec![on_latest, on_v2] };
         assert_eq!(format(&set), format!(
@@ -668,6 +699,7 @@ mod tests {
             comment(
                 Anchor::Region {
                     rect: [2., 3., 4., 5.],
+                    within: None,
                 },
                 "area",
             ),

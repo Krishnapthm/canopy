@@ -32,6 +32,7 @@ Each section is explained on the page of the feature it changes.
 | `[pane.title]` | [panes](panes#config) |
 | `[canvas]` | [canvas](canvas#config) |
 | `[changes]` | [files](files#config) |
+| `[spaces]` | [spaces](spaces#config) |
 | `[tile]` | [canvas](canvas#config) |
 | `[browser]` | [browser](browser#config) |
 | `[visuals]` | [visuals](visuals#config) |

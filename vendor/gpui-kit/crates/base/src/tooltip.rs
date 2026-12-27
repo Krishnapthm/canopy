@@ -12,6 +12,16 @@ use crate::{Placement, Positioner};
 const TOOLTIP_PRIORITY: usize = 200;
 const WINDOW_MARGIN: Pixels = px(4.);
 
+thread_local! {
+    static COVER: std::cell::Cell<Option<(Bounds<Pixels>, Pixels)>> = const { std::cell::Cell::new(None) };
+}
+
+/// HERDR: the box and corner radius of the tooltip laid out since the last call. The host cuts
+/// native views away under it; tooltips are laid out last, so ask while painting.
+pub fn take_tooltip_cover() -> Option<(Bounds<Pixels>, Pixels)> {
+    COVER.take()
+}
+
 type TooltipBuilder = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 type TooltipRenderer = Rc<dyn Fn(AnyView, TooltipTransition, &mut Window, &mut App) -> AnyElement>;
 
@@ -45,8 +55,20 @@ impl ParentElement for Tooltip {
 }
 
 impl RenderOnce for Tooltip {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        self.base
+    fn render(mut self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        let rem = window.rem_size();
+        let style = self.base.style();
+        let px_of = |length: Option<gpui::AbsoluteLength>| length.map_or(px(0.), |l| l.to_pixels(rem));
+        let (border, radius) = (px_of(style.border_widths.top), px_of(style.corner_radii.top_left));
+        // An absolute child fills the box inside the border.
+        self.base.child(
+            gpui::canvas(
+                move |bounds, _, _| COVER.set(Some((bounds.dilate(border), radius))),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
     }
 }
 
