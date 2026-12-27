@@ -199,7 +199,10 @@ impl AppWindow {
                 None if kind == "browser" => { let [x, y] = self.view_center(window); [x - super::browser::SIZE[0] / 2., y - super::browser::SIZE[1] / 2.] }
                 None => self.view_center(window),
             };
-            let space = if home == Home::Panel {
+            let space = if !a["space"].is_null() {
+                let id = a["space"].as_str().filter(|id| self.model.space(id).is_some()).ok_or("canvas.pane_new: space must be a space ID")?;
+                Some(id.to_owned())
+            } else if home == Home::Panel {
                 self.canvas_state.active_dock_space().map(str::to_owned)
             } else {
                 doc.room.clone()

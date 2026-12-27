@@ -1910,10 +1910,11 @@ impl AppWindow {
         let tab_shown = self.shows_tab();
         let revealed = tab_shown && !self.tab_shown;
         self.tab_shown = tab_shown;
+        // On the canvas only from nobody or another terminal: a text field (the chat, a browser
+        // address, a rename) keeps the keyboard, whatever an agent opens, and releasing Cmd after a
+        // paste does not pull it out mid-edit.
+        let free = window.focused(cx).is_none_or(|f| self.terms.values().any(|term| term.focus == f));
         if self.has_canvas() && !self.canvas_state.mode && let Some(t) = self.focused_cell() {
-            // Only from nobody or another terminal: a text field (a browser address, a rename)
-            // keeps the keyboard, or releasing Cmd after a paste would pull it out mid-edit.
-            let free = window.focused(cx).is_none_or(|f| self.terms.values().any(|term| term.focus == f));
             if no_dialog && free { t.focus.focus(window, cx); }
         } else if terminal_block(&self.chrome, focused.as_deref()).is_some() {
             if pane_changed && no_dialog && let Some(f) = focused.as_deref().and_then(|p| self.pane_focus(p, cx)) {
@@ -1932,7 +1933,7 @@ impl AppWindow {
             self.agent = None;
             // A mod pane takes the keyboard on a click; until then the window holds
             // it, so another tab's terminal can't keep it (and pull its tab back).
-            if no_dialog {
+            if no_dialog && (free || !self.has_canvas()) {
                 focused.and_then(|p| self.pane_focus(&p, cx)).unwrap_or_else(|| self.focus.clone()).focus(window, cx);
             }
         } else if revealed {

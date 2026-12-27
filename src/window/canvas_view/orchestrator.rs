@@ -846,9 +846,11 @@ impl Hands<'_, '_> {
     /// core's next listing replaces the record made here.
     fn new_terminal(&mut self, mut args: Value) -> Result<PaneId, String> {
         if args["folder"].is_null() && let Some(folder) = self.folder().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
-        // Where the user is looking; on Home, the active space.
-        if let Some(room) = &self.app.canvas_state.doc.room { args["space"] = json!(room); }
+        let (space, active) = (self.space(), self.app.model.active.clone());
+        if let Some(space) = &space { args["space"] = json!(space); }
         let reply = self.command("tab.new", args)?;
+        // A tab made in a space the user is not in must not take them there.
+        if space.is_some() && space != self.app.canvas_state.doc.room { self.app.model.active = active; }
         let addr = reply["terminal"].as_str().ok_or("the terminal did not start")?.to_owned();
         self.record(&addr);
         self.app.sync(self.window, self.cx);
@@ -863,6 +865,13 @@ impl Hands<'_, '_> {
     /// The folder new things start in: the space the list went to, else the thread's.
     fn folder(&self) -> Option<std::path::PathBuf> {
         self.app.chat.going().unwrap_or_else(|| self.app.chat.current()).folder.clone()
+    }
+
+    /// The space new things open in: the turn's own, by its folder, even when the user has gone to
+    /// another since. Two spaces on one folder: the one on screen. Without one, where the user is.
+    fn space(&self) -> Option<String> {
+        let room = self.app.canvas_state.doc.room.clone();
+        self.folder().and_then(|folder| super::folder_space(&self.app.model, &folder, room.as_deref())).map(|space| space.id.clone()).or(room)
     }
 
     /// Runs a step that may switch spaces; the chat follows when its turn ends.
@@ -890,6 +899,8 @@ impl Canvas for Hands<'_, '_> {
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
         };
+        let mut args = args;
+        if let Some(space) = self.space() { args["space"] = json!(space); }
         let before: Vec<String> = self.app.canvas_state.doc.panes.iter().map(|p| p.id.clone()).collect();
         let reply = self.command("canvas.pane_new", args)?;
         let pane = reply["pane"].as_str().ok_or("the pane did not open")?.to_owned();
