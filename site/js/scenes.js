@@ -1,0 +1,153 @@
+// What happens inside panes while an agent works: somebody points at a mistake and sends it, an agent taps
+// through the phone. Each scene is a function of its agent's clock, so the two can never drift apart.
+import { SESSIONS, COMPOSE, NEXT, TESTS } from './content.js';
+import { calm, tui } from './tui.js';
+import { comment, logLine } from './parts.js';
+
+export const clamp = (n, a = 0, b = 1) => Math.min(b, Math.max(a, n));
+export const step = (t, a, b) => { const p = clamp((t - a) / (b - a)); return p * p * (3 - 2 * p); };
+const mix = (a, b, p) => a + (b - a) * p;
+const POINTER = '<svg class="ptr" viewBox="0 0 22 22" aria-hidden="true"><path d="M4 2.500v14.200l3.700-3.300 2.500 5.700 2.800-1.200-2.500-5.600h5z"/></svg>';
+
+// Where `el` sits inside `root`, in root's own pixels, whatever the zoom.
+const spot = (el, root) => {
+  const a = el.getBoundingClientRect(), b = root.getBoundingClientRect(), k = root.offsetWidth / b.width;
+  return { x: (a.left - b.left) * k, y: (a.top - b.top) * k, w: a.width * k, h: a.height * k };
+};
+
+/* A person marks `target` in one pane, says what is wrong and sends it down the wire. The agent has it at 6 s after
+   `lead`, which is counted back from the prompt that carries it. */
+function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, sent }) {
+  const body = canvas.panes[from].el.querySelector('.body');
+  body.insertAdjacentHTML('beforeend', comment(text, agent) + POINTER);
+  const card = body.querySelector('.cm'), words = card.querySelector('p'), send = card.querySelector('[data-send]'), ptr = body.querySelector('.ptr');
+  words.innerHTML = '<span></span><i class="caret"></i>';
+  const lead = self.lead = self.when(sent) - 6.6;
+  let at, go;
+  return (now) => {
+    const t = now - lead;
+    if (!at && body.getBoundingClientRect().width) {
+      at = spot(body.querySelector(target), body);
+      const w = body.offsetWidth, below = at.y + at.h + 150 < body.offsetHeight;
+      card.style.left = `${clamp(at.x + at.w - 250, 10, w - 280)}px`;
+      card.style.top = `${below ? at.y + at.h + 12 : at.y - 112}px`;
+      go = spot(send, body);
+    }
+    if (!at) return;
+    const shown = step(t, 2.3, 2.6) * (1 - step(t, 5.5, 5.8)), aim = step(t, .3, 1.4), press = step(t, 4.7, 5.2);
+    mark(body, step(t, 1.4, 2.2), at, t);
+    card.style.opacity = shown;
+    card.style.transform = `translateY(${(1 - shown) * 8}px)`;
+    words.firstChild.textContent = text.slice(0, Math.round(text.length * clamp((t - 2.6) / 2)));
+    ptr.style.opacity = step(t, .2, .6) * (1 - step(t, 5.6, 6));
+    const tx = at.x + at.w * .8, ty = at.y + at.h * .7;
+    ptr.style.transform = `translate(${mix(mix(body.offsetWidth * .7, tx, aim), go.x + go.w * .6, press)}px,${mix(mix(body.offsetHeight * .8, ty, aim), go.y + go.h * .5, press)}px)`;
+    canvas.send(`${from}-${to}`, t > 5.35 && t < 6.3 ? step(t, 5.35, 6.3) : null);
+    on(body, now > self.when(fixed, true));
+  };
+}
+
+const HOOKS = {
+  eta: (self, canvas) => {
+    const web = canvas.panes.web.el.querySelector('.web'), badge = web.querySelector('[data-pick]');
+    badge.innerHTML = '<span></span><i class="pick"></i>';
+    const small = self.when(/viewport/), fix = self.when(/table.css/, true), shots = [self.when(/pane shot/) + .6, fix + .6];
+    const run = point(self, canvas, { from: 'web', to: 'eta', target: '[data-pick]', agent: 'claude', text: 'Marta is 12 minutes behind. This should say late.', sent: /span.badge/, fixed: /test eta/,
+      mark: (b, p, at, t) => { badge.lastChild.style.opacity = p * (1 - step(t, 6, 6.5)); },
+      on: (b, done) => { badge.firstChild.textContent = done ? '12 min late' : 'on time'; badge.classList.toggle('late', done); } });
+    // Then the same page at a phone's size.
+    return (t) => {
+      run(t);
+      web.classList.toggle('narrow', t > small + .4);
+      web.classList.toggle('stacked', t > fix + .2);
+      web.style.filter = shots.some((s) => t > s && t < s + .22) ? 'brightness(1.4)' : '';
+    };
+  },
+  slide: (self, canvas) => {
+    const phone = canvas.panes.phone.el, body = phone.querySelector('.body');
+    body.insertAdjacentHTML('beforeend', '<i class="box"></i>');
+    const box = body.lastChild, move = slider(body), scr = body.querySelector('.screen'), dot = body.querySelector('.tap'), note = body.querySelector('[data-note]'), old = note.textContent, said = 'left with neighbour';
+    const swipe = self.when(/pane swipe/), tap = self.when(/pane tap/), type = self.when(/pane type/), seen = self.when(/pane type/, true), fixed = self.when(/note.tsx/, true);
+    const run = point(self, canvas, { from: 'phone', to: 'slide', target: '.slide', agent: 'claude', text: 'Too easy to hit by accident. Make it a slide.', sent: /marked area/, fixed: /apps\/driver\/stop.tsx/,
+      mark: (b, p, at, t) => { Object.assign(box.style, { opacity: p ? 1 - step(t, 6, 6.5) : 0, left: `${at.x - 6}px`, top: `${at.y - 6}px`, width: `${(at.w + 12) * p}px`, height: `${(at.h + 12) * p}px` }); },
+      on: (b, done) => b.classList.toggle('slid', done && self.now > swipe - .4) });
+    // After the fix it goes through the stop like a driver: every tap lands where its command says, in device points.
+    return (t) => {
+      self.now = t;
+      run(t);
+      const s = step(t, swipe + .4, swipe + 1.5), tapping = t > tap && t < type;
+      const on = tapping ? step(t, tap + .3, tap + .7) * (1 - step(t, tap + 1.2, tap + 1.6)) : step(t, swipe, swipe + .3) * (1 - step(t, swipe + 1.6, swipe + 1.9));
+      move(s);
+      dot.style.opacity = on;
+      dot.style.transform = `translate(${tapping ? 201 : mix(60, 340, s)}px,${tapping ? 604 : 798}px) scale(${1.25 - .25 * on})`;
+      const typed = said.slice(0, Math.round(said.length * clamp((t - type - .2) / 1.6)));
+      note.textContent = t < tap + .8 ? old : t > fixed ? said : typed.length > 12 ? `${typed.slice(0, 12)}…` : typed || ' ';
+      scr.style.filter = t > seen && t < seen + .25 ? 'brightness(1.5)' : '';
+      if (t > tap) canvas.send('phone-slide', wave(t, [tap, type]));
+    };
+  },
+  resume: (self, canvas) => {
+    const m = canvas.panes.pdf.el.querySelector('mark');
+    return point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'What should I change here?', sent: /page 1/, fixed: /typst compile/,
+      mark: (b, p, at, t) => m.style.setProperty('--m', `${p * (1 - step(t, 7, 7.6)) * 100}%`),
+      on: (b, done) => b.classList.toggle('new', done) });
+  },
+  maker: (self, canvas) => {
+    const body = canvas.panes.linear.el, a = self.when(/pane new mod/, true);
+    return (t) => body.classList.toggle('loading', t < a);
+  },
+  worker: (self, canvas) => { const a = self.when(/pane read/); return (t) => canvas.send('compose-worker', t > a && t < a + 1.3 ? step(t, a, a + 1.3) : null); },
+
+  // Codex is played from Claude's clock, so a message leaves one and lands in the other.
+  release: (self, canvas) => {
+    const other = () => canvas.panes.search.el.querySelector('.tui').tui, out = [self.when(/send t2 "Read/), self.when(/send t2 "Fixed/)];
+    let shift;
+    return (t) => {
+      shift ??= out[0] + 1.6 - other().when(/Read my refund/);
+      other().seek(t - shift);
+      const back = other().when(/send t1/) + shift, go = out.find((a) => t > a + .4 && t < a + 1.8);
+      canvas.send('release-search', go ? step(t, go + .4, go + 1.8) : t > back + .4 && t < back + 1.8 ? 1 - step(t, back + .4, back + 1.8) : null);
+    };
+  },
+};
+const wave = (t, starts) => { const a = starts.find((s) => t > s && t < s + .8); return a === undefined ? null : step(t, a, a + .8); };
+const slider = (root) => {
+  const knob = root.querySelector('.knob'), words = root.querySelector('.slide .new');
+  return (p) => { knob.style.transform = `translateX(${p * 290}px)`; words.textContent = p > .95 ? 'Delivered' : 'Slide when delivered'; };
+};
+// How many terminal cells a pane of this size holds.
+const grid = (w, h) => [Math.floor((w - 34) / 8.5), Math.floor((h - 52) / 18.5)];
+// Draws a pane at its new size: the phone scales with it and an agent's terminal reflows.
+export function sizePane(p) {
+  Object.assign(p.el.style, { width: `${p.w}px`, height: `${p.h}px` });
+  p.el.querySelector('.sim')?.style.setProperty('--k', Math.min((p.h - 60) / 904, (p.w - 20) / 432));
+  p.el.querySelector('.tui')?.tui.resize(...grid(p.w, p.h));
+}
+
+/* Starts every agent and log inside a canvas. */
+export function play(canvas, { drive = {}, onState } = {}) {
+  const ready = []; // scenes start once every agent is there: one may drive another
+  for (const el of canvas.root.querySelectorAll('[data-tui]')) {
+    const name = el.dataset.tui, pane = el.closest('.pane'), dot = pane.querySelector('.st'), p = canvas.panes[pane.dataset.id];
+    let hook, self;
+    self = tui(el, { ...SESSIONS[name], cols: grid(p.w, p.h)[0], rows: grid(p.w, p.h)[1], driven: name in drive, focused: pane.classList.contains('lit'),
+      onState: (s) => { dot.className = `st ${s}`; onState?.(pane.dataset.id, s); },
+      onFrame: (t) => hook?.(t) });
+    ready.push(() => { hook = HOOKS[name]?.(self, canvas); if (self.lead && !calm) self.seek(self.lead); else self.draw(); });
+  }
+  ready.forEach((start) => start());
+  for (const el of canvas.root.querySelectorAll('[data-log]')) log(el);
+}
+
+/* Servers that keep printing. The first lines are a start-up; the rest repeat. */
+const LOGS = { compose: [COMPOSE, 4, 900], next: [NEXT, 9, 1700], tests: [TESTS, 99, 0] };
+function log(el) {
+  const [lines, from, every] = LOGS[el.dataset.log];
+  el.innerHTML = lines.map(logLine).join('');
+  if (!every || calm) return;
+  let i = from, timer = 0;
+  new IntersectionObserver(([e]) => {
+    clearInterval(timer);
+    timer = e.isIntersecting && setInterval(() => { el.insertAdjacentHTML('beforeend', logLine(lines[i])); el.firstChild.remove(); i = i + 1 < lines.length ? i + 1 : from; }, every);
+  }).observe(el);
+}
