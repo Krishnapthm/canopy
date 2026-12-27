@@ -754,7 +754,8 @@ pub(super) const SPACE_DIALOG: &str = "space-new";
 impl AppWindow {
     /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
     pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, above: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.usage = crate::usage::readings();
+        // A test never looks for installed agents.
+        if !cfg!(test) { self.usage = crate::usage::readings(); }
         let updated = crate::usage::updated_text(&self.usage);
         let readings: Vec<_> = self.usage.iter().map(|reading| {
             let limits: Vec<_> = reading.limits().into_iter().map(|limit| json!({
