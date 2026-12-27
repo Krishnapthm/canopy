@@ -8,7 +8,7 @@
 //! - Law 2. Panes the person opens ease the camera to 100%. Panes agents open leave it in place.
 //! - Law 3. Panels beside the canvas shrink it.
 //! - Law 4. Terminal grids reflow during resize.
-//! - Law 5. Entering with zoom-on-enter enabled eases to 100%; leaving restores the prior view unless it changed.
+//! - Law 5. Entering with zoom-on-enter enabled fits the pane (law 13); leaving restores the prior view unless it changed.
 //! - Law 6. New file-backed panes use `open_size` to fit their content to the visible canvas at 100%.
 //! - Law 7. Content with its own zoom gets the pinch when entered, docked or popped out (`input::pinch_owner`).
 //! - Law 8. Panes use `pane_camera` to keep layout independent of camera zoom.
@@ -19,6 +19,8 @@
 //! - Law 13. A fitted pane sits at 100% centered between the canvas's sides (`open::smart_fit`) and
 //!   follows them, the others in one row beside it (`open::fit_row`). The fit is a view: it ends
 //!   on a pan or zoom, and every pane's saved place and size come back.
+//! - Law 14. A grid's panes always stand in its cells (`canvas::Grid`): they move as one body and keep
+//!   their open size (`Document::seat_grids`, `carry_grids`).
 //!
 //! # Step order
 //!

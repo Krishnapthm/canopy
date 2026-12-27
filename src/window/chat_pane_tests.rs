@@ -149,6 +149,48 @@ fn helpers_across_a_switch_headless(cx: &mut TestAppContext) {
     });
 }
 
+const AWAY: &str = "window::chat_pane::window_tests::a_turn_left_running_headless";
+
+#[test]
+fn a_turn_opens_things_in_its_own_space_and_leaves_the_keyboard() { in_own_process(AWAY); }
+
+/// The user goes to another space and writes on while a turn runs.
+#[gpui::test]
+fn a_turn_left_running_headless(cx: &mut TestAppContext) {
+    if !running_alone(AWAY) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-away");
+    let new_space = view.update_in(cx, |this, window, cx| {
+        let new_space = this.run_as("space.new", json!({"folder": home.new}), true, window, cx)["space"].as_str().unwrap().to_owned();
+        this.run_as("space.select", json!({"id": home.old_space}), true, window, cx);
+        new_space
+    });
+    cx.run_until_parked();
+    std::fs::write(home.old.join("notes.txt"), "kept").unwrap();
+    std::fs::write(home.old.join("plan.md"), "# Plan\n").unwrap();
+    view.update_in(cx, |this, window, cx| {
+        this.chat_follow_space(window, cx);
+        say(this, "start a helper", window, cx);
+        this.run_as("space.select", json!({"id": new_space}), true, window, cx);
+        let writing = cx.focus_handle();
+        writing.focus(window, cx);
+        act(this, json!([
+            {"do": "delegate", "agent": "claude", "name": "there", "brief": "review"},
+            {"do": "open", "kind": "file", "path": "notes.txt"},
+        ]), window, cx);
+        let helper = this.chat.helpers().pop().expect("this thread's helper").0;
+        let space = |this: &AppWindow, id: &str| this.canvas_state.doc.panes.iter().find(|p| p.id == id || p.path().is_some_and(|path| path.ends_with(id))).unwrap().space.clone();
+        assert_eq!(space(this, &helper), Some(home.old_space.clone()));
+        assert_eq!(space(this, "notes.txt"), Some(home.old_space.clone()));
+        assert_eq!(this.canvas_state.doc.room, Some(new_space.clone()), "the user stays where they are");
+        // An agent's docked pane, and a plan in a tab, leave the keyboard too.
+        this.person.agents_plan_view = crate::settings::PlanView::Tab;
+        this.run_as("canvas.pane_new", json!({"kind": "browser", "place": "panel"}), false, window, cx);
+        this.run_as("canvas.pane_new", json!({"kind": "plan", "path": home.old.join("plan.md")}), false, window, cx);
+        assert!(this.canvas_state.file.is_some());
+        assert!(writing.is_focused(window), "nothing an agent opens takes the keyboard");
+    });
+}
+
 const ELSEWHERE: &str = "window::chat_pane::window_tests::a_helper_after_go_headless";
 
 #[test]

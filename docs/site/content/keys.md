@@ -23,10 +23,12 @@ Press `?` in canvas mode for the full list, or hold `Cmd` to see each button's k
 | `Cmd+T` | New terminal, or another page next to a selected browser |
 | `Cmd+Shift+T` | New terminal like the selected one |
 | `Cmd+D` / `Cmd+Shift+D` | Split right / down |
+| `Cmd+W` | Close the open tab, or on the canvas the selected pane |
 | `Cmd+Shift+W` | Close the selected pane |
 | `Cmd+Shift+F` | Fit the selection |
 | `Cmd+Shift+G` | Tile view |
 | `Cmd+Shift+Enter` | Zoom one split |
+| `Cmd+Option+=` | Split a grid evenly |
 | `Cmd+Option` + arrows | Focus the pane in that direction |
 | `Cmd+Shift+A` / `Cmd+Z` | Arrange / undo layout |
 | `Cmd+=` / `Cmd+-` / `Cmd+0` | Zoom in / out / 100% |

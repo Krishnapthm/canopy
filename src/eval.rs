@@ -289,7 +289,7 @@ impl Canvas for World {
     }
     fn arrange(&mut self, layout: Layout) -> Result<Option<Geometry>, String> {
         self.check("arrange")?;
-        let before = Geometry { rest: Default::default(), tiled: self.tiled.then(Vec::new) };
+        let before = Geometry { rest: Default::default(), grids: vec![], tiled: self.tiled.then(Vec::new) };
         self.tiled = layout == Layout::Tile;
         Ok(Some(before))
     }

@@ -113,7 +113,7 @@ impl AppWindow {
         let [x, y, w, h] = canophy::layout(camera, page).screen;
         // WebKit's native hit test also needs to leave the GPUI resize grips exposed.
         let border = canophy::layout::BORDER;
-        let grips: Vec<R> = if state.locked() { vec![] } else {
+        let grips: Vec<R> = if state.locked() || doc.grid_of(&page.id).is_some() { vec![] } else {
             grip_rects([w - 2. * border, h - 2. * border]).into_iter()
                 .map(|(_, [gx, gy, gw, gh])| [x + border + gx, y + border + gy, gw, gh]).collect()
         };

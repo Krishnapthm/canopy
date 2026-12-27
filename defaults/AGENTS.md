@@ -812,16 +812,18 @@ successful reload.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
+- `tile.zoom_out`: what zooming out of a grid does. `"keep"` (default) leaves it on the canvas as one block; `"ungroup"` locks zooming, so only the Grid button leaves it and its panes go back to their places.
+- `tile.open_on`: what opens a grid left on the canvas, a `"click"` (default) or a `"double_click"` on any of its panes.
 - `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
 - `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). Tile view has its own, `tile.focus_border_color`.
 - `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
-- `tile.animate_drop`: slide the drag preview between targets (default true).
+- `tile.animate_drop`: slide the drag preview between targets, for panes and tabs (default true).
 - `canvas.corner_radius`: pane corners in px (default unset, which follows the layout; range 0..32). Cells in tile view are square.
 - `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
 - `tile.divider_color`: a theme token or hex color (default `"border"`).
 - `tile.focus_border_color` and `tile.focus_border_width`: the ring around the active cell, a theme token or hex color (default `"#3b82f6"`) and px (default 2, 0 draws none). It follows the grid's rounded corners.
 - `tile.text_zoom`: text size in the grid when it opens (default 0.85). Cmd+= and Cmd+- change it there, Cmd+0 returns to it.
-- `tile.drop_color`: preview color while dragging a pane over another, a theme token or hex color (default `"#3b82f6"`).
+- `tile.drop_color`: color of the preview while dragging a pane over another, or a tab along its row, a theme token or hex color (default `"#3b82f6"`).
 - `tile.dim_inactive`: opacity of unselected tiled panes (default 1.0, range 0.3..1).
 - `tile.min_pane`: minimum split size when resizing in px (default 80, range 1..1024).
 - `tile.split_ratio`: share given to the new pane (default 0.5, range 0.05..0.95).
@@ -837,13 +839,15 @@ successful reload.
 - `browser.show_comments`: keep the person's comments drawn on a page after annotating stops (default true). The comments button beside Annotate writes it, and hides the agent's number and Send all with them.
 - `spaces.width` and `spaces.text_size`: the closed spaces strip's width (default 60, 52..160) and the size of its names (default 11, 9..16), in px.
 - `spaces.tools`: what stands at the strip's foot, top to bottom (default `["usage", "quick_commands"]`). A tool left out is in the tab row's menu.
+- `spaces.tools_open`: what opens a tool's card, `"hover"` (default: resting the pointer on it, or a click) or `"click"`. A click keeps it open until the user clicks elsewhere.
 - `visuals.version_on`: when a visual's working file (`.canopy/visuals/<name>/index.<ext>`) is kept as a new version `v<n>.<ext>`: "turn" (default) once when an agent's turn ends, and before a restore; "save" on every saved change Canopy sees.
 - `visuals.keep`: versions kept per visual (default 50). The oldest are deleted after each new one; 0 keeps all.
 - `visuals.gitignore`: true (default) writes `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.
 - `visuals.open_live`: where an HTML visual goes live when entered: "pane" (default) inside its pane, where the platform embeds a web view (macOS; Linux uses the system browser), or "external" for the system browser.
 - `visuals.new_version_toast`: toast a visual's new version: "away" (default) only when its pane is off screen, "always" or "off".
-- `agents.open_plans`: true opens supported plan reviews in a tab. Set false to use the agent's terminal chooser.
+- `agents.open_plans`: true opens supported plan reviews in Canopy. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve or Approve with comments in a Canopy plan review: `auto` (default), `accept_edits` or `manual`. Codex keeps its own chooser.
+- `agents.plan_view`: where a session's plan opens. `"grid"` (default) puts it on the canvas beside its session, both filling the space between the sides, and approving goes back to the earlier view; while the user works in something else a toast opens the grid. `"tab"` opens it as a tab. A plan whose session has no pane on the canvas always gets a tab.
 - `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
@@ -1345,12 +1349,16 @@ including a small herdr-core skill you can install with the user's permission.
   needs it.
 
 Use `canvas.color` to override the theme with a hex color. Omit it to use the theme.
-Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.expand`, `panel.close`.
+Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.ungroup`, `canvas.expand`, `panel.close`.
 Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
 Tile view (`canvas.tile`) shows the panes on the canvas (two or more selected ones, else all but pinned and popped out
 ones) as one grid between the sides, and locks the canvas camera and pane positions. Drag a split divider to resize
 its two sides, or use `pane.resize` and `pane.equalize`. Use `pane.split`, `pane.close`, `pane.zoom`,
 `pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown.
+Zooming out (pinch, Cmd/Ctrl+wheel, Cmd+Esc or `canvas.fit_all`) leaves the grid on the canvas as one block: its panes
+keep their sizes and move together, and one pane of it cannot be resized alone. A click on any of them, or `canvas.tile`
+with one selected, opens it again; with panes of another grid selected too, they become one even grid. `canvas.tile` in the open grid, or `canvas.ungroup` with a `pane`, takes it apart and
+puts the panes back.
 
 Canvas mouse (Figma style): click selects, drag moves the selection, a drag on empty canvas draws a
 selection box (Shift adds), double-click enters a cell (focuses its terminal; on a
@@ -1570,7 +1578,7 @@ Right-click empty canvas and choose **New Sticky Note**, or press Option+Cmd+N (
 
 Canvas zoom preserves the pane's layout at 100%, while resizing changes the space available to its content.
 
-Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" (shows the orchestrator; no pane) | "mod:<name>", path?, url?, udid?, wire?, point?, place?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
+Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" (shows the orchestrator; no pane) | "mod:<name>", path?, url?, udid?, wire?, point?, place?, space?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim, PDF, image, visual or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
 `canvas.pane_shot {pane, path?}`, `canvas.pane_open {pane, target, tab?}` (browser panes load the URL, or open it in a new pane next to them with `tab: "new"`; sim panes take a udid,
 `booted` or a URL to open on the device; a script's reply waits for the page to load or the
 device to be ready and names the new pane when one was asked for. A newer simulator open or device selection cancels the previous pending open), `canvas.close {pane}`. Mods read `canvasPanes()` and `paneKinds()`; `panes()` is
@@ -1646,6 +1654,7 @@ adds a note or opens the shared editor with empty text.
 `canvas.pane_comment_send {target, to?, id?}` sends one comment by ID or the
 full target set.
 
+`plan.show {plan, session}` opens a session's pane and its plan's pane as one grid, as the Plan ready toast does. Only the user can run it.
 A plan under review is decided with `plan.decide {path, review, action}`: `accept`,
 `accept_with_comments` or `{"request_changes": null}`. `review` is the number of the
 review shown, so an old button cannot decide a newer plan. Only the user can run it: an
@@ -1709,7 +1718,7 @@ every selected pane (else the focused one) behind one dialog that lists them, wi
 "Cancel". With `terminal.confirm_close = false` in config.toml (default true) and no agent among them they close
 without asking. `canvas.close {terminal}` closes one cell: running agents ask "Terminate agent?", plain terminals
 "Close this terminal?".
-`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the active Files tab or the one selected pane, and a Files tab with unsaved changes asks first. `panel.select_tab {space, path}` goes into a space and shows one of its Files tabs. `panel.show {tab}` shows a tab of the current space: a file path, `pane:<id>`, or `mod:<kind>` (docking a new pane if none is open). `panel.to_canvas` moves the active Files tab onto the canvas as a pane, and `panel.tree {on?}` shows or hides the Files tree (no `on` toggles it: `cmd-b`, `ctrl-shift-b` off macOS). Closing a space closes the Files tabs only it owned, and refuses while one of them has unsaved changes.
+`canvas.close_focused` (Cmd+W) and `panel.close_tab {path}` are for the person only: they close the tab in front, or on the canvas the one selected pane, and a Files tab with unsaved changes asks first. `panel.select_tab {space, path}` goes into a space and shows one of its Files tabs. `panel.show {tab}` shows a tab of the current space: a file path, `pane:<id>`, or `mod:<kind>` (docking a new pane if none is open). `panel.to_canvas` moves the active Files tab onto the canvas as a pane, and `panel.tree {on?}` shows or hides the Files tree (no `on` toggles it: `cmd-b`, `ctrl-shift-b` off macOS). Closing a space closes the Files tabs only it owned, and refuses while one of them has unsaved changes.
 `canvas.front` and `canvas.back` raise or lower the selected panes; the order is saved.
 `canvas.sync` turns sync input on for the selected panes (typing in one reaches all) or off.
 `canvas.equalize` gives the selected panes (else the focused one) the standard `terminal.size`; `canvas.new` opens a terminal pane on a free spot near the view's top left.

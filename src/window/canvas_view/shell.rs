@@ -7,7 +7,7 @@
 //! docs/site/content/layouts-and-mods.md explains it.
 use super::*;
 use crate::layout::Shell;
-use crate::settings::SpacesTool;
+use crate::settings::{SpacesTool, ToolsOpen};
 use super::scaled::Picture;
 use super::surface::Placement;
 use crate::menu::Item;
@@ -20,8 +20,27 @@ const STRIP_OPEN: f32 = 208.;
 const ROW: f32 = 40.;
 const FOOT: f32 = 32.;
 /// A meter and a button above the foot.
-const METER: f32 = 32.;
+const METER: f32 = 24.;
 const TOOL: f32 = 34.;
+/// How long the pointer rests on a tool before its card opens, and how long it may be away from
+/// both before the card closes: enough to cross from one to the other.
+const CARD_OPENS: Duration = Duration::from_millis(120);
+const CARD_CLOSES: Duration = Duration::from_millis(280);
+
+/// The strip's tool the pointer is on, and the card that opened because of it.
+#[derive(Default)]
+pub(super) struct ToolHover {
+    over: Option<&'static str>,
+    /// It is on the open card.
+    on_card: bool,
+    /// An open card that closes when the pointer leaves. A press in it or on its button keeps it.
+    passing: Option<&'static str>,
+    /// Closed with the pointer still on its button, which has to leave before resting opens it again.
+    shut: Option<&'static str>,
+    /// The opening or closing about to happen.
+    next: Option<Task<()>>,
+}
+
 /// Side by side, what stands under the line of the strip's header and of the file column's.
 const STRIP_HEAD_GAP: f32 = 10.;
 const FILES_HEAD_GAP: f32 = 8.;
@@ -375,7 +394,7 @@ impl AppWindow {
 
     /// Whether an open tab stands in front of the canvas, and so what is on it takes no input.
     pub(super) fn canvas_behind(&self) -> bool {
-        self.canvas_state.file.is_some() || self.canvas_state.browser_tab.is_some()
+        !matches!(self.canvas_state.front(), Front::Canvas)
     }
 
     /// The whole shell around the canvas `area`. `over` draws on the canvas but above an open tab's
@@ -690,29 +709,23 @@ impl AppWindow {
         }).collect()
     }
 
-    /// A small meter per agent: how much of its plan is used, by the limit nearest to its end.
+    /// A line per agent: how much of its plan is used, in percent, by the limit nearest to its end.
     fn usage_meters(&self, open: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (selected, hover, muted, track) = { let t = Tokens::of(cx); (t.selected, t.accent, t.muted_foreground, c("foreground").opacity(0.1)) };
+        let (selected, hover, muted) = { let t = Tokens::of(cx); (t.selected, t.accent, t.muted_foreground) };
         let on = self.overlays.iter().any(|overlay| overlay.id == USAGE_POPUP);
-        let tip = self.usage.iter().map(|reading| {
-            let limits: Vec<_> = reading.limits().iter().map(|l| format!("{} {}, {}", l.title, l.value, l.reset.to_lowercase())).collect();
-            if limits.is_empty() { reading.hint().unwrap_or_default() } else { format!("{}: {}", reading.name, limits.join("; ")) }
-        }).collect::<Vec<_>>().join("\n");
         div().id("strip-usage").debug_selector(|| "strip-usage".into()).role(gpui::Role::Button).aria_label("Usage")
             .flex_none().flex().flex_col().mx(u(6.)).rounded(u(8.)).cursor_pointer().text_size(u(11.)).line_height(u(14.)).text_color(muted)
             .map(|d| if on { d.bg(selected) } else { d.hover(|d| d.bg(hover)) })
-            .tooltip(strip_tooltip(tip, None))
+            .relative().child(self.measured(format!("strip-tool:{USAGE_POPUP}")))
+            .on_hover(cx.listener(|this, over: &bool, window, cx| this.hover_tool(USAGE_POPUP, *over, window, cx)))
             .on_click(cx.listener(|this, _, window, cx| this.toggle_tool_popup(USAGE_POPUP, window, cx)))
             .children(self.usage.iter().map(|reading| {
                 let program = crate::programs::of(Some(&reading.agent), &[]);
                 let used = reading.most_used();
-                div().h(u(METER)).px(u(5.)).flex().flex_col().justify_center().gap(u(4.))
-                    .child(div().flex().items_center().justify_between().gap(u(4.))
-                        .child(icon_element(program["icon"].as_str().unwrap_or("icons/agent.svg"), program["tint"].as_bool().unwrap_or(true), u(13.), c("foreground")))
-                        .when(open, |d| d.child(div().flex_1().min_w_0().truncate().child(reading.name.clone())))
-                        .child(used.map_or("-".into(), |used| format!("{used:.0}%"))))
-                    .child(div().h(u(3.)).w_full().rounded_full().overflow_hidden().bg(track)
-                        .child(div().h_full().w(gpui::relative(used.unwrap_or(0.).clamp(0., 100.) / 100.)).rounded_full().bg(c("accent"))))
+                div().h(u(METER)).px(u(5.)).flex().items_center().justify_between().gap(u(4.))
+                    .child(icon_element(program["icon"].as_str().unwrap_or("icons/agent.svg"), program["tint"].as_bool().unwrap_or(true), u(13.), c("foreground")))
+                    .when(open, |d| d.child(div().flex_1().min_w_0().truncate().child(reading.name.clone())))
+                    .child(used.map_or("-".into(), |used| format!("{used:.0}%")))
             }))
     }
 
@@ -728,8 +741,10 @@ impl AppWindow {
         let on = self.overlays.iter().any(|overlay| overlay.id == QUICK_POPUP);
         let toggle = self.act(cx, |this, (): (), window, cx| this.toggle_tool_popup(QUICK_POPUP, window, cx));
         div().flex().flex_none().items_center().h(u(TOOL)).px(u(8.)).when(!open, |d| d.justify_center())
-            .child(div().relative().debug_selector(|| "strip-quick".into())
-                .child(IconButton::icon("strip-quick-commands", "icons/zap.svg", "Quick commands").tooltip("Quick commands").selected(on)
+            .child(div().id("strip-quick").relative().debug_selector(|| "strip-quick".into())
+                .child(self.measured(format!("strip-tool:{QUICK_POPUP}")))
+                .on_hover(cx.listener(|this, over: &bool, window, cx| this.hover_tool(QUICK_POPUP, *over, window, cx)))
+                .child(IconButton::icon("strip-quick-commands", "icons/zap.svg", "Quick commands").selected(on)
                     .on_click(move |_, window, cx| toggle((), window, cx)))
                 .children(dot.map(|color| div().absolute().top(u(5.)).right(u(5.)).size(u(5.)).rounded_full().bg(c(color)))))
     }
@@ -786,7 +801,8 @@ impl AppWindow {
         let row = row.child(self.window_controls(true, cx));
         let row = row.when(files_hidden, |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(IconButton::icon("files-show", "mods/files/folder.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
-            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).on_move(fixed, move |from, to, window, cx| reorder((from, to), window, cx)).flex_1().min_w(u(100.))
+            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).on_move(fixed, move |from, to, window, cx| reorder((from, to), window, cx))
+                .mark(settings::color_or_literal(&self.person.tile_drop_color), self.person.tile_animate_drop).flex_1().min_w(u(100.))
                 .trailing(self.tab_menu_button("tab-new", "plus", "New tab", Self::new_tab_items, false, cx)))
             .child(self.all_tabs_button(cx));
         // Floating panels have the corner icon for this.
@@ -868,10 +884,90 @@ impl AppWindow {
         items
     }
 
-    /// Opens the Usage or quick commands popup beside the foot of the spaces strip, or closes it.
-    /// Without a strip it hangs from the menu that lists it.
-    pub(in crate::window) fn toggle_tool_popup(&mut self, popup: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the Usage or quick commands popup, or closes it. One the pointer only rests on stays.
+    pub(in crate::window) fn toggle_tool_popup(&mut self, popup: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.fields.tools.next = None;
+        if self.tool_passes(popup) { return self.keep_tool(window, cx); }
         if self.overlays.iter().any(|overlay| overlay.id == popup) { return self.close_overlay(popup, window, cx); }
+        self.open_tool(popup, window, cx);
+    }
+
+    /// Whether `popup` is open only while the pointer is on it or its button.
+    pub(in crate::window) fn tool_passes(&self, popup: &str) -> bool { self.fields.tools.passing == Some(popup) }
+
+    /// The open card stays until it is closed, and takes the keyboard.
+    pub(in crate::window) fn keep_tool(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.fields.tools.passing.take() else { return };
+        self.fields.tools.next = None;
+        if let Some(card) = self.overlays.iter().find(|overlay| overlay.id == popup) { card.focus.focus(window, cx); }
+        cx.notify();
+    }
+
+    /// The pointer came to a tool's button or left it.
+    fn hover_tool(&mut self, popup: &'static str, over: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let tools = &mut self.fields.tools;
+        if !over {
+            // Straight on to the other tool: its button heard first, and its card replaces this one.
+            if tools.over != Some(popup) { return; }
+            (tools.over, tools.shut, tools.next) = (None, None, None);
+            return self.tool_left(window, cx);
+        }
+        if tools.shut != Some(popup) { tools.shut = None; }
+        tools.over = Some(popup);
+        if self.tool_passes(popup) { self.fields.tools.next = None; return; }
+        let tools = &self.fields.tools;
+        // A dialog, a menu or a kept card is not swept away by a pointer passing by.
+        let busy = self.overlays.iter().any(|overlay| overlay.kind.modal_keys() && tools.passing != Some(overlay.id.as_str()));
+        if tools.shut == Some(popup) || busy || self.person.spaces_tools_open == ToolsOpen::Click { return; }
+        self.tool_after(CARD_OPENS, window, cx, move |this, window, cx| {
+            if this.fields.tools.over != Some(popup) { return; }
+            if let Some(other) = this.fields.tools.passing.take() { this.close_overlay(other, window, cx); }
+            this.fields.tools.passing = Some(popup);
+            this.open_tool(popup, window, cx);
+        });
+    }
+
+    /// The pointer came to the open card or left it.
+    pub(in crate::window) fn hover_card(&mut self, over: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.fields.tools.on_card = over;
+        if !over { self.tool_left(window, cx); }
+    }
+
+    /// Closes a card nobody pressed, unless the pointer is on it or its button by then.
+    fn tool_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(popup) = self.fields.tools.passing else { return };
+        self.tool_after(CARD_CLOSES, window, cx, move |this, window, cx| {
+            let tools = &this.fields.tools;
+            if this.tool_passes(popup) && !tools.on_card && tools.over != Some(popup) { this.close_overlay(popup, window, cx); }
+        });
+    }
+
+    fn tool_after(&mut self, wait: Duration, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static) {
+        self.fields.tools.next = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update_in(cx, f);
+        }));
+    }
+
+    /// A tool's card closed, however it did.
+    pub(in crate::window) fn tool_closed(&mut self, popup: &str, window: &Window) {
+        let popup = if popup == USAGE_POPUP { USAGE_POPUP } else { QUICK_POPUP };
+        let on_button = self.bounds.borrow().get(&format!("strip-tool:{popup}")).is_some_and(|b| b.contains(&window.mouse_position()));
+        let tools = &mut self.fields.tools;
+        if tools.passing == Some(popup) { tools.passing = None; }
+        tools.on_card = false;
+        tools.shut = on_button.then_some(popup);
+    }
+
+    /// Notes where its parent is drawn, as `name`.
+    fn measured(&self, name: String) -> gpui::Canvas<()> {
+        let bounds = self.bounds.clone();
+        canvas(move |b, _, _| { bounds.borrow_mut().insert(name, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+    }
+
+    /// Opens a tool's popup beside the foot of the spaces strip. Without a strip it hangs from the
+    /// menu that lists it.
+    fn open_tool(&mut self, popup: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menus(window, cx);
         if let Some(strip) = self.shell.strip.and_then(|_| self.bounds.borrow().get("cover:canvas-float:region-strip").copied()) {
             let at = point(strip.right() + settings::z(6.), strip.bottom() - settings::z(8.));
@@ -1010,6 +1106,35 @@ mod tests {
         // A click on the files under it only closes it, and so does one on its own button.
         cx.simulate_click(quick.center(), Default::default());
         assert_eq!(open(cx, "quick-commands").0, 0);
+
+        // Resting on a button opens its card without taking the keyboard, and leaving closes it.
+        let none = gpui::Modifiers::default();
+        let away = point(px(900.), px(400.));
+        let rest = |cx: &mut VisualTestContext, at| { cx.simulate_mouse_move(at, None, none); for _ in 0..8 { frame(&view, cx, 50); } };
+        let typing = view.update_in(cx, |this, window, cx| { this.focus.focus(window, cx); this.focus.clone() });
+        rest(cx, away);
+        rest(cx, usage.center());
+        let card = open(cx, "agent-usage").1.expect("resting on the meters opens the limits");
+        assert!(cx.update(|window, _| typing.is_focused(window)), "the keyboard stays where it was");
+        rest(cx, quick.center());
+        assert!(open(cx, "agent-usage").1.is_none() && open(cx, "quick-commands").1.is_some(), "one card at a time");
+        assert!(cx.update(|window, _| typing.is_focused(window)));
+        rest(cx, card.center());
+        assert_eq!(open(cx, "quick-commands").0, 1, "the pointer may go to the card");
+        rest(cx, away);
+        assert_eq!(open(cx, "quick-commands").0, 0);
+        assert!(cx.update(|window, _| typing.is_focused(window)));
+        // A click keeps it; the next one closes it, and it stays closed until the pointer comes back.
+        rest(cx, usage.center());
+        cx.simulate_click(usage.center(), none);
+        rest(cx, away);
+        assert_eq!(open(cx, "agent-usage").0, 1, "a kept card does not go with the pointer");
+        rest(cx, usage.center());
+        cx.simulate_click(usage.center(), none);
+        rest(cx, usage.center() + point(px(1.), px(0.)));
+        assert_eq!(open(cx, "agent-usage").0, 0);
+        rest(cx, away);
+
         view.update_in(cx, |this, window, cx| this.toggle_tool_popup(super::USAGE_POPUP, window, cx));
         let limits = open(cx, "agent-usage").1.unwrap();
         assert_eq!((limits.bottom(), limits.size.height, limits.left()), (commands.bottom(), commands.size.height, commands.left()));
@@ -1077,7 +1202,7 @@ mod tests {
             held
         };
         // Above the islands, between two of them and under them, from edge to edge; not below.
-        for (x, y) in [(2., 3.), (346., 30.), (700., 5.), (700., 55.), (1437., 58.)] { assert!(held(cx, x, y), "{x}, {y}"); }
+        for (x, y) in [(2., 3.), (331., 30.), (700., 5.), (700., 55.), (1437., 58.)] { assert!(held(cx, x, y), "{x}, {y}"); }
         assert!(!held(cx, 700., 70.), "the canvas starts here");
         let camera = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.camera);
         let before = camera(cx);
@@ -1118,6 +1243,43 @@ mod tests {
         assert_eq!(shown(cx, 4).as_deref(), Some("/w/a.rs"));
         assert_eq!(shown(cx, 5).as_deref(), Some("/w/a.rs"), "a number without a tab does nothing");
         assert_eq!(shown(cx, 1), None);
+
+        // Cmd+W closes the tab in front however it got there, one a press, and then the selected
+        // pane. A pane behind a tab is safe.
+        let picture = crate::mods::app_dir().join("a.png");
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([90, 90, 90, 255])).save(&picture).unwrap();
+        view.update_in(cx, |this, window, cx| {
+            crate::keys::install(crate::keys::parse(include_str!("../../../defaults/keys.macos.json")).unwrap(), cx);
+            let pane = |id: &str, x: f32| serde_json::from_value(json!({"id":id,"kind":"image","props":{"path":picture},"space":"here","rect":[x,0,200,150],"z":1})).unwrap();
+            this.canvas_state.doc.panes.extend([pane("p1", 0.), pane("p2", 400.)]);
+            this.dock_pane("p1", window, cx);
+            this.canvas_state.selected = vec!["p2".into()];
+            this.run_key("canvas.tab", json!({"index":2}), window, cx);
+        });
+        frame(&view, cx, 50);
+        cx.simulate_keystrokes("cmd-w");
+        frame(&view, cx, 50);
+        assert_eq!(order(cx), ["/w/far.rs", "/w/c.rs", "/w/a.rs"]);
+        let kept = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.panes.iter().filter(|p| p.boxed()).map(|p| p.id.clone()).collect::<Vec<_>>());
+        assert_eq!(kept(cx), ["p1", "p2"]);
+
+        // A picture's tab, now in front, moves onto the canvas, which comes forward with it.
+        view.update_in(cx, |this, window, cx| {
+            assert_eq!(this.canvas_state.active_panel_pane(), Some("p1"));
+            this.run_key("canvas.pane_dock", json!({"pane":"p1","docked":false}), window, cx);
+            assert!(!this.canvas_state.doc.docked("p1") && !this.canvas_behind());
+            this.canvas_state.selected = vec!["p2".into()];
+            this.run_key("canvas.tab", json!({"index":2}), window, cx);
+        });
+        frame(&view, cx, 50);
+        for left in [vec!["/w/far.rs", "/w/a.rs"], vec!["/w/far.rs"]] {
+            cx.simulate_keystrokes("cmd-w");
+            frame(&view, cx, 50);
+            assert_eq!((order(cx), kept(cx)), (left.into_iter().map(String::from).collect(), vec!["p1".into(), "p2".into()]));
+        }
+        cx.simulate_keystrokes("cmd-w");
+        frame(&view, cx, 50);
+        assert_eq!(kept(cx), ["p1"], "with no tab in front, the selected pane");
     }
 
     #[test]
