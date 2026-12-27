@@ -122,8 +122,12 @@ fn read_error(path: &Path, error: &io::Error) {
 }
 
 /// The latest plan limits each installed agent left on disk.
-pub fn readings() -> Vec<Reading> {
-    crate::programs::usage_programs()
+pub fn readings() -> Vec<Reading> { readings_of(crate::programs::usage_programs()) }
+
+/// `readings` for programs found earlier, so that it can run off the UI thread, whose programs
+/// table no other thread has.
+pub fn readings_of(programs: Vec<(String, String, Usage)>) -> Vec<Reading> {
+    programs
         .into_iter()
         .map(|(agent, name, usage)| {
             let mut reading = Reading { agent, name, five_hour: None, week: None, as_of: None };
@@ -517,6 +521,11 @@ impl Reading {
     pub fn hint(&self) -> Option<String> {
         (self.five_hour.is_none() && self.week.is_none())
             .then(|| format!("Limits appear after your next {} reply", self.name))
+    }
+
+    /// The limit nearest to its end, in percent.
+    pub fn most_used(&self) -> Option<f32> {
+        [&self.five_hour, &self.week].into_iter().flatten().map(|limit| limit.used_percent).reduce(f32::max)
     }
 
     pub fn limits(&self) -> Vec<LimitRow> {

@@ -606,6 +606,8 @@ pub struct AppWindow {
     chat_view: Option<chat_pane::ChatSlot>,
     /// The orchestrator's surface at the window's edge (window/canvas_view/surface.rs).
     surface: canvas_view::Surface,
+    /// Each agent's plan limits as last read, for the spaces strip's meters (`read_usage`).
+    usage: Vec<crate::usage::Reading>,
     /// Where the shell's regions go this frame.
     shell: canvas_view::Regions,
     sides: canvas_view::Sides,
@@ -752,6 +754,7 @@ impl AppWindow {
             toast_clock: None,
             chat: crate::chat::Chat::new(crate::thread::Store::new(crate::thread::default_root()), true),
             chat_view: None,
+            usage: Vec::new(),
             surface: canvas_view::Surface::new(cx),
             shell: Default::default(),
             sides: Default::default(),
@@ -2595,6 +2598,7 @@ impl AppWindow {
             changed |= self.model.set_turn(addr, turn, label.max(self.written_seen.get(addr).copied()));
         }
         self.written_seen.retain(|a, _| self.live.contains_key(a));
+        if !self.listed_once || !turned.is_empty() { self.read_usage(cx); }
         if !turned.is_empty() {
             // Harnesses without hooks: what the agent drew this turn opens now.
             self.visuals_changed(turned.clone(), window, cx);
@@ -4668,7 +4672,7 @@ impl AppWindow {
             _ => above.unwrap_or(self.pointer),
         };
         let top = (spec.get("at").and_then(Value::as_str) == Some("top")).then(|| num("offset", 0.0));
-        let fit = layout.is_none() && (matches!(kind, OverlayKind::Popup | OverlayKind::Toast) || (matches!(kind, OverlayKind::Dialog | OverlayKind::Window) && spec.get("height").is_none()));
+        let fit = layout.is_none() && spec.get("fit") != Some(&Value::Bool(false)) && (matches!(kind, OverlayKind::Popup | OverlayKind::Toast) || (matches!(kind, OverlayKind::Dialog | OverlayKind::Window) && spec.get("height").is_none()));
         if kind == OverlayKind::Window && place.is_none() && spec.get("at").is_some_and(|v| v.get("x").is_some()) {
             place = Some(at);
         }
@@ -5638,6 +5642,18 @@ impl AppWindow {
                         .child(body.focus_trap(SharedString::from(format!("trap-{}", o.id)), &o.focus))
                         .into_any_element(),
                 ),
+                // Stands on the foot of the spaces strip, always as tall, and takes every click until
+                // it closes: one on its own button closes it, and none reaches the files under it.
+                OverlayKind::Popup if canvas_view::is_tool(&o.id) && o.above => {
+                    let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).map(|_| Bounds::new(o.at, Size::default()));
+                    let body = div().absolute().left(o.at.x).bottom(viewport.height - o.at.y).child(body);
+                    let close = cx.listener(move |this, _: &MouseDownEvent, w, cx| this.close_overlay(&id, w, cx));
+                    out.push(
+                        div().id("tool-backdrop").absolute().inset_0().occlude().on_any_mouse_down(close)
+                            .child(canvas_view::pop(&o.id, drawn, body, window, cx))
+                            .into_any_element(),
+                    );
+                }
                 OverlayKind::Popup => {
                     let at = match o.top {
                         // Centered, hanging from `offset` px below the top (a drop-down from a bar).

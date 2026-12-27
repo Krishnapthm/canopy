@@ -709,16 +709,21 @@ pub(in crate::window) const QUICK_POPUP: &str = "quick-commands";
 
 /// The quick commands popup's width.
 pub(super) const QUICK_WIDTH: f32 = 340.;
+/// Both popups' height, whatever is in them.
+const TOOL_HEIGHT: f32 = 320.;
+
+/// Whether overlay `id` is a tool of the spaces strip.
+pub(in crate::window) fn is_tool(id: &str) -> bool { id == USAGE_POPUP || id == QUICK_POPUP }
 
 /// The New space dialog's overlay id.
 pub(super) const SPACE_DIALOG: &str = "space-new";
 
 impl AppWindow {
     /// Open the Usage popup at `at` with fresh readings; `usage.refresh` reopens it in place.
-    pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let readings = crate::usage::readings();
-        let updated = crate::usage::updated_text(&readings);
-        let readings: Vec<_> = readings.into_iter().map(|reading| {
+    pub(super) fn open_usage_popup(&mut self, at: Point<Pixels>, above: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.usage = crate::usage::readings();
+        let updated = crate::usage::updated_text(&self.usage);
+        let readings: Vec<_> = self.usage.iter().map(|reading| {
             let limits: Vec<_> = reading.limits().into_iter().map(|limit| json!({
                 "title": limit.title, "percent": limit.percent, "value": limit.value, "reset": limit.reset,
             })).collect();
@@ -726,31 +731,42 @@ impl AppWindow {
         }).collect();
         self.close_overlay(USAGE_POPUP, window, cx);
         self.open_overlay(USAGE_POPUP.into(), json!({
-            "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH,
-            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
+            "mod": "usage", "kind": "popup", "width": crate::usage::WIDTH, "height": TOOL_HEIGHT, "fit": false,
+            "at": {"x": f32::from(at.x), "y": f32::from(at.y), "above": above},
             "props": {"tab": "usage", "readings": readings, "updated": updated},
         }), window, cx);
     }
 
-    /// Open the quick commands dropdown at `at`, tall enough for the global and the shown space's
-    /// lists, or the editor.
-    pub(super) fn open_quick_popup(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let global = crate::quick_command::saved(&settings::path().with_file_name("quick-commands.json")).len();
-        let local = self.model.active_space().filter(|s| s.machine.is_none() && !s.folder.is_empty())
-            .map_or(0, |s| crate::quick_command::saved(&std::path::Path::new(&s.folder).join(".canopy/commands.json")).len());
-        let height = (230 + 32 * (global + local)).clamp(300, 560);
+    /// Open the quick commands popup at `at`: the global and the shown space's lists, or the editor.
+    pub(super) fn open_quick_popup(&mut self, at: Point<Pixels>, above: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open_overlay(QUICK_POPUP.into(), json!({
-            "mod": "quick-commands", "kind": "popup", "width": QUICK_WIDTH, "height": height,
-            "at": {"x": f32::from(at.x), "y": f32::from(at.y)},
+            "mod": "quick-commands", "kind": "popup", "width": QUICK_WIDTH, "height": TOOL_HEIGHT, "fit": false,
+            "at": {"x": f32::from(at.x), "y": f32::from(at.y), "above": above},
             "props": {"list": true},
         }), window, cx);
     }
 
     /// Reread every agent's limits in the open Usage popup; nothing happens when it is closed.
     pub(super) fn refresh_usage_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(at) = self.overlays.iter().find(|overlay| overlay.id == USAGE_POPUP).map(|overlay| overlay.at) {
-            self.open_usage_popup(at, window, cx);
-        }
+        let Some((at, above)) = self.overlays.iter().find(|overlay| overlay.id == USAGE_POPUP).map(|overlay| (overlay.at, overlay.above)) else { return };
+        // It is the same popup to the user, so it does not open again: `pop` goes by these bounds.
+        let cover = format!("cover:overlay:{USAGE_POPUP}");
+        let drawn = self.bounds.borrow().get(&cover).copied();
+        self.open_usage_popup(at, above, window, cx);
+        if let Some(drawn) = drawn { self.bounds.borrow_mut().insert(cover, drawn); }
+    }
+
+    /// Reads the plan limits for the strip's meters off the UI thread: once at the start and when an
+    /// agent's turn ends, never on a timer.
+    pub(super) fn read_usage(&mut self, cx: &mut Context<Self>) {
+        // A test never looks for installed agents.
+        if cfg!(test) { return; }
+        let programs = crate::programs::usage_programs();
+        let read = cx.background_executor().spawn(async move { crate::usage::readings_of(programs) });
+        cx.spawn(async move |this, cx| {
+            let usage = read.await;
+            let _ = this.update(cx, |this, cx| { this.usage = usage; cx.notify(); });
+        }).detach();
     }
 
     /// A cell's own menu (`canvas-card` in the menu mod): from its header or terminal.
