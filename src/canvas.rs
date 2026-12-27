@@ -32,8 +32,6 @@ impl SaveSchedule {
 pub const SPACE_CARD: Point = [260., 120.];
 /// A pane's header strip at zoom 1.
 pub const HEADER: f32 = 40.;
-/// A browser pane's header: a row of tabs over a row of navigation and the address field.
-pub const BROWSER_HEADER: f32 = 66.;
 /// The header height of a pane of this kind, in screen px at every zoom (0 without one).
 pub fn header_height(kind: &Kind) -> f32 { traits(kind).header.unwrap_or(0.) }
 
@@ -1512,8 +1510,6 @@ mod tests {
     use super::*;
     use crate::canophy::intersects;
 
-    fn blank_page() -> Tab { Tab { id: "t1".into(), url: String::new(), title: String::new() } }
-
     #[test]
     fn resume_agent_round_trips_and_old_terminal_props_load() {
         let mut doc = Document::default();
@@ -1559,13 +1555,6 @@ mod tests {
         assert_eq!(doc.panes.len(), 2);
         assert!(doc.docked("p12") && doc.wires[0].joins("host/t1", "p12"));
         assert_eq!(doc.cameras[&room], camera);
-    }
-
-    #[test]
-    fn browser_panes_have_the_taller_header() {
-        let browser = Kind::Browser { page: blank_page(), home: String::new(), viewport: None, source: None };
-        assert_eq!(header_height(&browser), BROWSER_HEADER);
-        assert_eq!(header_height(&Kind::File { path: "/a.md".into(), role: FileRole::Doc }), HEADER);
     }
 
     #[test]

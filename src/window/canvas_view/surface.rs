@@ -321,10 +321,10 @@ mod tests {
             let room = window_width - view.read_with(cx, |this, _| this.shell.beside);
             let (strip, tabs) = (cx.debug_bounds("region-strip").unwrap(), cx.debug_bounds("region-tabs").unwrap());
             assert_eq!(f32::from(tabs.right()), room, "{at}");
-            assert_eq!(f32::from(strip.size.width), 76., "{at}: the spaces always show");
+            assert_eq!(f32::from(strip.size.width), 60., "{at}: the spaces always show");
             // The file column gives way before the center gets too narrow.
             let shown = view.read_with(cx, |this, _| this.files_shown());
-            assert_eq!(shown, window_width >= 820. && room - 1. - 76. - files.unwrap_or(256.) >= 359., "{at}");
+            assert_eq!(shown, window_width >= 820. && room - 1. - 60. - files.unwrap_or(256.) >= 359., "{at}");
             assert!(f32::from(tabs.size.width) >= if shown { 359. } else { 0. }, "{at}: {tabs:?}");
             // A tool that does not fit wraps out of the row; one in it stays inside.
             let tile = cx.debug_bounds("tab-menu").unwrap();
@@ -408,28 +408,28 @@ mod tests {
             settle(cx);
         };
         settle(cx);
-        assert_eq!(canvas(cx), (76., 1524., 1524.), "after the spaces strip");
+        assert_eq!(canvas(cx), (60., 1540., 1540.), "after the spaces strip");
         let camera = view.read_with(cx, |this, _| this.canvas_state.doc.camera);
         assert!(view.update_in(cx, |this, window, cx| this.run_as("chat.toggle", json!({}), false, window, cx))["error"].is_string(), "not for agents");
 
         toggle(cx);
-        assert_eq!(canvas(cx), (76., 1103., 1103.), "420 and its line on the right");
+        assert_eq!(canvas(cx), (60., 1119., 1119.), "420 and its line on the right");
         assert_eq!(cx.debug_bounds("orchestrator").unwrap().left(), px(1180.));
         assert_eq!(cx.debug_bounds("orchestrator").unwrap().size.height, px(900.), "full height");
         assert!(view.update_in(cx, |this, window, cx| this.surface.has_focus(window, cx)), "the input has the keyboard");
         assert_eq!(view.read_with(cx, |this, _| this.canvas_state.doc.camera), camera);
         toggle(cx);
-        assert_eq!(canvas(cx), (76., 1524., 1524.));
+        assert_eq!(canvas(cx), (60., 1540., 1540.));
         assert!(view.update_in(cx, |this, window, _| this.focus.is_focused(window)), "the keyboard is back");
 
         // The shortcut works from the chat's own input.
         let shortcut = if cfg!(target_os = "macos") { "cmd-shift-o" } else { "ctrl-alt-o" };
         cx.simulate_keystrokes(shortcut);
         settle(cx);
-        assert_eq!(canvas(cx).1, 1103.);
+        assert_eq!(canvas(cx).1, 1119.);
         cx.simulate_keystrokes(shortcut);
         settle(cx);
-        assert_eq!(canvas(cx).1, 1524.);
+        assert_eq!(canvas(cx).1, 1540.);
 
         // The files stand on the other side.
         let files = |cx: &mut gpui::VisualTestContext, hidden: bool| {
@@ -438,7 +438,7 @@ mod tests {
         };
         files(cx, false);
         toggle(cx);
-        assert_eq!(canvas(cx), (333., 846., 846.), "strip, files, canvas, orchestrator");
+        assert_eq!(canvas(cx), (317., 862., 862.), "strip, files, canvas, orchestrator");
         files(cx, true);
 
         // Tiles keep to the canvas, and follow the surface as it comes and goes.
@@ -451,7 +451,7 @@ mod tests {
         });
         settle(cx);
         let beside = screen(cx);
-        assert!(beside <= 1103.);
+        assert!(beside <= 1119.);
         toggle(cx);
         assert_eq!(screen(cx), beside + 421.);
         toggle(cx);
@@ -484,8 +484,8 @@ mod tests {
         // The file column's edge is the same.
         files(cx, false);
         let edge = |cx: &mut gpui::VisualTestContext| f32::from(cx.debug_bounds("region-tabs").unwrap().left());
-        assert_eq!(edge(cx), 333.);
-        for (from, to, expected) in [(333., 393., 393.), (393., 100., 301.)] {
+        assert_eq!(edge(cx), 317.);
+        for (from, to, expected) in [(317., 377., 377.), (377., 100., 285.)] {
             cx.simulate_mouse_down(gpui::point(px(from - 2.), px(250.)), gpui::MouseButton::Left, none);
             settle(cx);
             cx.simulate_mouse_move(gpui::point(px(to - 2.), px(250.)), gpui::MouseButton::Left, none);
@@ -500,14 +500,14 @@ mod tests {
         view.update_in(cx, |this, _, cx| { this.surface.expanded = true; cx.notify(); });
         settle(cx);
         assert_eq!(cx.debug_bounds("orchestrator").unwrap().size.width, px(1600.));
-        assert_eq!((canvas(cx).1, screen(cx)), (1103., beside));
+        assert_eq!((canvas(cx).1, screen(cx)), (1119., beside));
         view.update_in(cx, |this, window, cx| { this.run_as("chat.toggle", json!({"expand": true}), true, window, cx); });
 
         // A narrow window: over the canvas, which keeps its size.
         cx.simulate_resize(size(px(700.), px(900.)));
         settle(cx);
         assert_eq!(cx.debug_bounds("orchestrator").unwrap().size.width, px(700.));
-        assert_eq!(canvas(cx).1, 624.);
+        assert_eq!(canvas(cx).1, 640.);
 
         // A narrow window: what the user asks to see is not left behind the surface.
         let open = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.orchestrator.open);

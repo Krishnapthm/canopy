@@ -59,6 +59,8 @@
     "cmd-0": "app.zoom_reset",
     "cmd-f": "file.find",
     "cmd-shift-o": "chat.toggle",
+    "cmd-b": "panel.tree",
+    "cmd-alt-b": "chat.toggle",
     "cmd-shift-space": "voice.toggle"
   },
   "terminal": {

@@ -248,6 +248,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("window", "layouts-and-mods"),
     ("bar", "canvas"),
     ("changes", "files"),
+    ("spaces", "spaces"),
     ("tile", "canvas"),
     ("browser", "browser"),
     ("visuals", "visuals"),

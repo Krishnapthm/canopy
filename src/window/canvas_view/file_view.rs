@@ -397,7 +397,7 @@ impl AppWindow {
                 .into_any_element();
         }
         let (x, y): (gpui::DefiniteLength, gpui::DefiniteLength) = if panel {
-            (px(24.).into(), px(20.).into())
+            (px(24.).into(), ai_elements::u(8.).into())
         } else {
             (wpx(canophy::traits::FILE_PAD_X).into(), wpx(12.).into())
         };
@@ -435,7 +435,7 @@ impl AppWindow {
                 .when(panel, |view| {
                     let width = self.bounds.borrow().get(&format!("file-comments:{target:?}")).map_or(0., |b| f32::from(b.size.width));
                     let rem = settings::ui_font_size() / ai_elements::REM;
-                    view.px(px(((width - 760. * rem) / 2.).max(0.) + 32. * rem)).pt(ai_elements::u(18.)).pb(ai_elements::u(70.))
+                    view.px(px(((width - 760. * rem) / 2.).max(0.) + 32. * rem))
                 })
                 .image_source(move |url| match image_ref(url, &folder) {
                     // shortcut: one stat per drawn image per frame, cache by path if long image galleries scroll slowly.
@@ -529,7 +529,7 @@ impl AppWindow {
         let height = bounds.map_or(140., |bounds| f32::from(bounds.size.height));
         let card_width = (width - 16.).clamp(0., 360.);
         let left = at[0].clamp(8., (width - card_width - 8.).max(8.));
-        let top = (at[1] + 8.).clamp(8., (height - 136.).max(8.));
+        let top = (at[1] + 8.).clamp(8., (height - 200.).max(8.));
         // A diff line's card is drawn by the Changes tab, never here as well: one input, one place.
         let active = self.canvas_state.text_comment_editor.as_ref().filter(|(open, id)| open == target && !self.diff_comments().iter().any(|c| &c.3 == id)).cloned();
         Some(div().absolute().top_0().left_0().size_full()

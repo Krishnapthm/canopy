@@ -18,6 +18,15 @@ Click a space in the strip on the left. Widen the strip to see full names and ho
 - `Cmd+Option+1` to `Cmd+Option+9` jump to a space, in the strip's order.
 - `Cmd+K` opens **Go to**, where you type a name.
 
+## tools
+
+Two tools stay at the foot of the strip:
+
+- **Usage** has a small meter per agent, showing the plan limit closest to running out. Click it to see every limit and when it resets.
+- **Quick commands** is the bolt under it. See [quick commands](quick-commands).
+
+Each opens beside the strip, over the files. Click anywhere else to close it.
+
 ## edit
 
 Click the space's name above the file column, type, and press `Enter`. `Escape` keeps the old name, and an empty name calls the space after its folder again.
@@ -38,3 +47,17 @@ Two agents editing one checkout trip over each other. A worktree space gives eac
 Canopy creates the branch if needed, puts the checkout under `~/.canopy/worktrees` and opens it. **Open worktree** on the same menu reopens an existing one. These appear only for Git repositories.
 
 When you're done, choose **Remove worktree**. The branch stays, but the checkout folder and its terminals go, along with any uncommitted changes.
+
+## config
+
+`[spaces]` in `config.toml`:
+
+<!-- settings: spaces -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `width` | `60.0` | Width of the closed spaces strip in px (52..160). |
+| `text_size` | `11.0` | Size of the space names in the closed strip in px (9..16). |
+| `tools` | `["usage", "quick_commands"]` | The tools at the foot of the spaces strip, top to bottom: usage (a meter per agent) and quick_commands. One left out moves to the tab row's menu. |
+
+<!-- /settings -->

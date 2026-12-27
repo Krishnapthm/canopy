@@ -16,7 +16,7 @@ Panes move, select, wire and close the same way. The kinds are [terminal](termin
 
 **Browser** and **Simulator** on the toolbar open on the canvas. From the tab row's **+** menu they open as tabs, and so does **Open file** on the canvas. **Add to canvas** pulls a tab out, and **Open as tab** puts it back.
 
-The tab row starts with **Canvas**. The arrow at its end lists every tab and holds Usage, Quick commands, Tile view and the orchestrator.
+The tab row starts with **Canvas**. The arrow at its end lists every tab and holds Tile view and the orchestrator.
 
 ## enter and leave
 

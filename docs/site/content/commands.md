@@ -1740,7 +1740,7 @@ No arguments.
 
 ## `usage.open`
 
-Show every agent's plan limits under the tab row's arrow; calling again closes it.
+Show every agent's plan limits beside the spaces strip; calling again closes it.
 
 No arguments.
 
@@ -1752,7 +1752,7 @@ No arguments.
 
 ## `quick_commands.open`
 
-Show the quick commands under the tab row's arrow; calling again closes it.
+Show the quick commands beside the spaces strip; calling again closes it.
 
 No arguments.
 

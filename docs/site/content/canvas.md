@@ -124,7 +124,9 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `open_on` | `"click"` | What opens a grid that was left on the canvas: a click on any of its panes, or a double_click. |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
-| `focus_border_color` | unset | Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none. |
+| `focus_border_color` | `"#3b82f6"` | Ring around the selected tiled pane, as a theme token or #rrggbb[aa]. |
+| `focus_border_width` | `2.0` | Width of that ring in px (0..8); 0 draws none. |
+| `text_zoom` | `0.85` | Text zoom of the tiles when tile view opens (0.5..4, 1 is full size). Cmd+= and Cmd+- change it until you leave, Cmd+0 comes back to it. |
 | `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
 | `drop_color` | `"#3b82f6"` | Color of the preview while dragging a pane over another, or a tab along its row, as a theme token or #rrggbb[aa]. |
 | `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |

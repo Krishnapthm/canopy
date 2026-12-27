@@ -81,7 +81,7 @@ fn cells(window: &mut Window, cx: &mut App, tint: Option<Tint>) -> Div {
     let cell = |state, color: Option<Hsla>, tint| {
         let frame = PaneFrame { state, color, target: false, cell: Some(Cell::default()), tint };
         let header = PaneHeader { number: Some(NumberBadge::new(1).into_any_element()), title: Some(div().child("zsh").into_any_element()), ..Default::default() }
-            .build(frame.background(&surface, &t), cx).h(u(40.));
+            .build(surface.background, cx).h(u(40.));
         frame.paint(div().relative().w(u(270.)).h(u(150.)), &surface, &t, rem).child(header).children(frame.cell_tint(rem))
     };
     div().size_full().p(u(24.)).flex().bg(t.surfaces.canvas.background)

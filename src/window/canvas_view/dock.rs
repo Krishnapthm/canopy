@@ -367,14 +367,14 @@ impl AppWindow {
     /// The row under the tabs that holds a docked page's or device's controls.
     pub(super) fn page_row_height() -> f32 { if crate::settings::get().shell.floats() { 44. } else { 38. } }
 
-    /// The button that puts a docked page or device on the canvas.
-    pub(super) fn add_to_canvas(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The button that puts a docked page or device on the canvas; without its `label`, the icon alone.
+    pub(super) fn add_to_canvas(&self, id: &str, label: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = id.to_owned();
         div().id("add-to-canvas").debug_selector(|| "add-to-canvas".into()).role(gpui::Role::Button).aria_label("Add to canvas")
             .flex().flex_none().items_center().gap(px(6.)).h(px(28.)).px(px(10.)).rounded(px(ui::RADIUS)).border_1().border_color(c("border"))
             .text_size(px(13.)).text_color(c("foreground")).cursor_pointer().hover(|d| d.bg(c("hover")))
             .child(svg().path("icons/layout-grid.svg").size(px(16.)).text_color(c("muted-foreground")))
-            .child("Add to canvas")
+            .map(|d| if label { d.child("Add to canvas") } else { d.tooltip(strip_tooltip("Add to canvas".into(), None)) })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_dock", json!({"pane": id, "docked": false}), window, cx)))
     }
@@ -388,7 +388,7 @@ impl AppWindow {
         let mut comments = None;
         // A browser's row under the tabs is its navigation; every other kind has a title row.
         let (chrome, body, title) = match &pane.kind {
-            canvas::Kind::Browser { .. } => (Some(self.browser_navigation(id, browser::Host::Pane, cx)), self.browser_body(pane, layout, cx), String::new()),
+            canvas::Kind::Browser { .. } => (Some(self.browser_header(id, browser::Host::Pane, measured[0], None, cx).h(px(Self::page_row_height())).into_any_element()), self.browser_body(pane, layout, cx), String::new()),
             canvas::Kind::Sim { .. } => (None, self.sim_card_body(pane, layout, cx), self.sim_title(pane, cx).0),
             canvas::Kind::Mod { .. } => {
                 let label = self.mod_pane_hint(pane)?.label.clone();
@@ -469,7 +469,7 @@ impl AppWindow {
             .children((!shown.is_empty()).then(|| self.toolbar(id, shown, false, cx)))
             .child(self.pane_color_swatch(id, cx))
             .child(controls)
-            .children(device.then(|| self.add_to_canvas(id, cx)));
+            .children(device.then(|| self.add_to_canvas(id, true, cx)));
         // Its buttons' own 8 px padding puts their text on the toolbar's 12 px inset.
         // The send strip shows once there is something to send, as on a file or image.
         let comments = comments.filter(|target| self.canvas_state.has_comments(target))

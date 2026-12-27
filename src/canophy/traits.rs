@@ -1,7 +1,7 @@
 //! How each pane kind behaves, declared once. The match in `traits` has no catch-all, so a new
 //! kind does not compile until it says what it is.
 use super::units::WorldSize;
-use crate::canvas::{BROWSER_HEADER, HEADER, Kind, MIGRATED_TERMINAL_SIZE};
+use crate::canvas::{HEADER, Kind, MIGRATED_TERMINAL_SIZE};
 
 /// What a pane's body draws, which decides how it follows zoom and resize.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,7 +96,7 @@ pub fn traits(kind: &Kind) -> Traits {
             let shape = crate::mods::pane_shape(kind).unwrap_or_default();
             Traits { default: shape.size, min: shape.min, header: shape.header.then_some(HEADER), dockable: shape.dock, content: Content::Mod, ..base }
         }
-        Kind::Browser { .. } => Traits { default: BROWSER, header: Some(BROWSER_HEADER), dockable: true, zooms: true, enter: Enter::Program, content: Content::Page, ..base },
+        Kind::Browser { .. } => Traits { default: BROWSER, dockable: true, zooms: true, enter: Enter::Program, content: Content::Page, ..base },
         // An HTML visual rests as a still and goes live once entered, like a page after that.
         Kind::Visual { page: Some(_), .. } => Traits { default: BROWSER, dockable: true, zooms: true, enter: Enter::Program, content: Content::Page, ..base },
         // SVG and images draw like an image (the body takes region drags); an HTML visual's still
