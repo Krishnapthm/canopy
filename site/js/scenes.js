@@ -15,14 +15,14 @@ const spot = (el, root) => {
   return { x: (a.left - b.left) * k, y: (a.top - b.top) * k, w: a.width * k, h: a.height * k };
 };
 
-/* A person marks `target` in one pane, says what is wrong and sends it down the wire. The agent has it at 6 s after
-   `lead`, which is counted back from the prompt that carries it. */
+/* A person marks `target` in one pane, says what is wrong and sends it down the wire while the agent finishes what
+   it was doing. The agent has it at 6 s after `lead`, which is counted back from the prompt that carries it. */
 function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, sent }) {
   const body = canvas.panes[from].el.querySelector('.body');
   body.insertAdjacentHTML('beforeend', comment(text, agent) + POINTER);
   const card = body.querySelector('.cm'), words = card.querySelector('p'), send = card.querySelector('[data-send]'), ptr = body.querySelector('.ptr');
   words.innerHTML = '<span></span><i class="caret"></i>';
-  const lead = self.lead = self.when(sent) - 6.6;
+  const lead = self.when(sent) - 6.6;
   let at, go;
   return (now) => {
     const t = now - lead;
@@ -87,14 +87,26 @@ const HOOKS = {
     };
   },
   resume: (self, canvas) => {
-    const m = canvas.panes.pdf.el.querySelector('mark');
-    return point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'What should I change here?', sent: /page 1/, fixed: /typst compile/,
+    const { el } = canvas.panes.pdf, m = el.querySelector('mark'), built = self.when(/typst compile/, true);
+    const run = point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'What should I change here?', sent: /page 1/, fixed: /--pages/,
       mark: (b, p, at, t) => m.style.setProperty('--m', `${p * (1 - step(t, 7, 7.6)) * 100}%`),
       on: (b, done) => b.classList.toggle('new', done) });
+    return (t) => { el.classList.toggle('built', t > built); run(t); }; // wren joins the page before anybody points
   },
   maker: (self, canvas) => {
-    const body = canvas.panes.linear.el, a = self.when(/pane new mod/, true);
-    return (t) => body.classList.toggle('loading', t < a);
+    const { el } = canvas.panes.linear, a = self.when(/canopy check/, true);
+    return (t) => el.classList.toggle('agents', t > a);
+  },
+  // The agent writes into the two panes it is wired to: a function in the file, a line in the note.
+  offline: (self, canvas) => {
+    const lines = [...canvas.panes.file.el.querySelectorAll('.ln')].slice(-3, -1), said = 'Claude: drivers, set "Show queue" on and send me the log after a day.';
+    canvas.panes.note.el.querySelector('.note').insertAdjacentHTML('beforeend', '\n\n<b></b>');
+    const words = canvas.panes.note.el.querySelector('.note b'), edit = self.when(/queue\.ts/, true), note = self.when(/line to your note/);
+    return (t) => {
+      lines.forEach((l) => { l.classList.toggle('add', t > edit); l.style.display = t > edit ? '' : 'none'; });
+      words.textContent = said.slice(0, Math.round(said.length * clamp((t - note) / 2.2)));
+      canvas.send('note-offline', t > note - .4 && t < note + .5 ? 1 - step(t, note - .4, note + .5) : null);
+    };
   },
   worker: (self, canvas) => { const a = self.when(/pane read/); return (t) => canvas.send('compose-worker', t > a && t < a + 1.3 ? step(t, a, a + 1.3) : null); },
 
@@ -133,18 +145,18 @@ export function play(canvas, { drive = {}, onState } = {}) {
     self = tui(el, { ...SESSIONS[name], cols: grid(p.w, p.h)[0], rows: grid(p.w, p.h)[1], driven: name in drive, focused: pane.classList.contains('lit'),
       onState: (s) => { dot.className = `st ${s}`; onState?.(pane.dataset.id, s); },
       onFrame: (t) => hook?.(t) });
-    ready.push(() => { hook = HOOKS[name]?.(self, canvas); if (self.lead && !calm) self.seek(self.lead); else self.draw(); });
+    ready.push(() => { hook = HOOKS[name]?.(self, canvas); self.draw(); });
   }
   ready.forEach((start) => start());
   for (const el of canvas.root.querySelectorAll('[data-log]')) log(el);
 }
 
 /* Servers that keep printing. The first lines are a start-up; the rest repeat. */
-const LOGS = { compose: [COMPOSE, 4, 900], next: [NEXT, 9, 1700], tests: [TESTS, 99, 0] };
+const LOGS = { compose: [COMPOSE, 4, 900], next: [NEXT, 9, 1700], tests: [TESTS, 12, 1300] };
 function log(el) {
   const [lines, from, every] = LOGS[el.dataset.log];
   el.innerHTML = lines.map(logLine).join('');
-  if (!every || calm) return;
+  if (calm) return;
   let i = from, timer = 0;
   new IntersectionObserver(([e]) => {
     clearInterval(timer);

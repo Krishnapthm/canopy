@@ -5,7 +5,7 @@
 // Script lines: `> prompt`, `^ prompt` (pasted at once), `>> ` (queued while it works), `$ command`,
 // `read|search|write path`, `edit path` with an indented diff, `agent Name: task`, `plan [x] a | [>] b`,
 // `ask command`, `planned` (the plan file was written), `think 2`, `wait 2`, `done`, `<< message` (from a peer, mid-turn), `here` (the page opens at this
-// point and loops back to it). Anything else is the agent talking. `[3s]` sets a duration.
+// point and loops back to it; `age` and `tokens` count for what came before). Anything else is the agent talking. `[3s]` sets a duration.
 
 /* The CLIs' own colours. Claude Code: its dark and light themes. Codex: codex-rs/tui/src/style.rs. */
 const DARK = { bg: '#151515', faint: '#4a4a4a', fg: '#eaeaea', dim: '#9e9e9e', clay: '#d77757', clayHi: '#f0a688', green: '#4eba65', red: '#ff6b80', code: '#b1b9f9', amber: '#ffb807', rule: '#7c7c7c', sent: '#373737',
@@ -112,6 +112,9 @@ function fold(items) {
 const prefix = (t, item) => { const n = Math.floor(item.x.length * clamp((t - item.t0) / item.dur, 0, 1)); return item.recall ? item.x : item.x.slice(0, n); };
 const shown = (tl, t) => { let typing = null, turn = null, title = false; for (const i of tl.items) { if (i.k === 'type' && t >= i.t0 && t < i.t1) typing = i; } for (const r of tl.turns) if (t >= r.t0 && t < r.t1) turn = r; return { typing, turn }; };
 
+// Time and tokens spent before the page opened belong to the turn that was running then, not to a later one.
+const before = (tl, turn, n) => (turn.t0 <= (tl.here ?? Infinity) ? n : 0);
+
 /* ---------- Claude Code ---------- */
 const GLYPH = ['·', '·', '·', '✢', '✳', '✶', '✻', '✽', '✽', '✽', '✻', '✶', '✳', '✢'];
 function claude(tl, t, o) {
@@ -162,7 +165,7 @@ function claude(tl, t, o) {
       blocks.push([[S(0, '●', C.green), S(2, 'Updated plan', C.fg)], [S(2, '⎿', C.dim), S(5, '/plan to preview', C.dim)]]);
     } else if (it.k === 'ask') { if (t < it.t1) ask = it; else blocks.push([clip([S(0, '●', C.green), S(2, 'Bash(' + it.x + ')', C.fg)], cols, C.fg), [S(2, '⎿', C.dim), S(5, 'Allowed', C.dim)]]); }
     else if (it.k === 'think') think = Math.max(1, Math.round(it.t1 - it.t0));
-    else if (it.k === 'end') blocks.push([[S(0, '✻', C.dim), S(2, o.pastWord + ' for ' + secs(o.age + it.t0 - it.turn.t0) + ' · done ' + o.clockText, C.dim)]]);
+    else if (it.k === 'end') blocks.push([[S(0, '✻', C.dim), S(2, o.pastWord + ' for ' + secs(before(tl, it.turn, o.age) + it.t0 - it.turn.t0) + ' · done ' + o.clockText, C.dim)]]);
   }
   const last = tl.items[tl.items.length - 1];
   const body = []; blocks.forEach((b, i) => { if (i) body.push([]); body.push(...b); });
@@ -173,7 +176,7 @@ function claude(tl, t, o) {
     if (t > turn.t1 - 0.6) hook = 'Stop hooks… ' + (1 + Math.floor((t - turn.t1 + 0.6) / 0.21)) + '/3';
     const g = [S(0, GLYPH[Math.floor(clock / 0.12) % GLYPH.length], C.clay)];
     g.push(...segs([...word].map((ch, i) => [ch, Math.abs(i - pos) < 1 ? C.clayHi : Math.abs(i - pos) < 2 ? mix(C.clay, C.clayHi, 0.55) : C.clay]), 2));
-    const inner = [hook && 'running ' + hook, secs(o.age + e), e > 1.2 && '↓ ' + toks(o.tokens + Math.floor(e * 7) * 9.4 + 8) + ' tokens', !hook && tl.items.some((i) => i.k === 'think' && t >= i.t0 && t < i.t1) ? 'thinking with ' + o.effort + ' effort' : !hook && think ? 'thought for ' + think + 's' : ''].filter(Boolean).join(' · ');
+    const inner = [hook && 'running ' + hook, secs(before(tl, turn, o.age) + e), e > 1.2 && '↓ ' + toks(before(tl, turn, o.tokens) + Math.floor(e * 7) * 9.4 + 8) + ' tokens', !hook && tl.items.some((i) => i.k === 'think' && t >= i.t0 && t < i.t1) ? 'thinking with ' + o.effort + ' effort' : !hook && think ? 'thought for ' + think + 's' : ''].filter(Boolean).join(' · ');
     foot.push([], clip([...g, S(n + 3, '(' + inner + ')', C.dim)], cols, C.dim));
   }
   foot.push([]);
@@ -243,7 +246,7 @@ function codex(tl, t, o) {
   if (turn && !ask) {
     const e = t - turn.t0, chars = [...status], pos = ((clock % 2.6) / 0.9) * (chars.length + 4) - 2, rev = (t - st0) * 28, p = clock % 2.2, dim = p > 1.5 ? Math.sin(((p - 1.5) / 0.7) * Math.PI) : 0;
     foot.push([], cut([S(0, '•', mix(C.fg, C.faint, dim)), ...segs(chars.map((ch, i) => [ch, i > rev ? C.bg : mix(C.xlow, C.fg, Math.max(clamp(1 - Math.abs(i - pos) / 2.4, 0, 1), rev < chars.length + 3 ? clamp(1 - (rev - i) / 3, 0, 1) : 0))]), 2),
-      ...run(chars.length + 3, ['(' + secs(o.age + e) + ' • ', D], ['esc', C.fg], [' to interrupt)', D], [hook ? ' · Running hooks' : bg ? ' · 1 background terminal running · /ps to view · /stop to close' : '', D])], cols));
+      ...run(chars.length + 3, ['(' + secs(before(tl, turn, o.age) + e) + ' • ', D], ['esc', C.fg], [' to interrupt)', D], [hook ? ' · Running hooks' : bg ? ' · 1 background terminal running · /ps to view · /stop to close' : '', D])], cols));
     if (tip) foot.push([S(2, '└', D), S(4, 'Tip:', C.tip), ...segs(rich(tip, D, C.key), 9)]);
   }
   foot.push([]);
@@ -315,18 +318,18 @@ function tick(now) {
 
 // Plays `script` in `el`. Only sessions on screen run. `onFrame(t, len)` follows its clock, so a scene
 // (a quote flying in) stays in step with what the agent types. `onState` hears 'work', 'need', 'done' and '' (nothing asked yet).
-export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, start = 0, age = 0, tokens = 0, driven = false, onFrame, onState }) {
+export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, age = 0, tokens = 0, driven = false, onFrame, onState }) {
   const o = { ...DEFAULTS[kind], mode, effort: 'medium', cols, rows, cwd, banner, focused, age, tokens };
   const tl = compile(script), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
-  const from = tl.here ?? start, back = tl.here ?? 0; // a session that opens mid-task stays mid-task
+  const from = tl.here ?? 0; // a session that opens mid-task stays mid-task
   let t = calm && !driven ? tl.end + 1 : from, clock = t, html = '', state;
   // The logo stays put: an icon redrawn with every frame would never finish loading.
   el.innerHTML = `<div class="cells"></div><svg class="clawd" style="top:${PY + RH}px"><use href="icons.svg#i-clawd"/></svg>`;
   const [cells, logo] = el.children;
   const self = {
-    len, end: tl.end,
-    // When the first line matching `re` starts, or ends: a scene hangs its own steps on it.
-    when: (re, end) => { const i = tl.items.find((q) => q.k !== 'type' && re.test(q.x || q.lines?.join(' ') || '')); return end ? i.t1 : i.t0; },
+    len, end: tl.end, here: from,
+    // When the first line matching `re` starts, or ends, once the page is open: a scene hangs its own steps on it.
+    when: (re, end) => { const i = tl.items.find((q) => q.t0 >= from && q.k !== 'type' && re.test(q.x || q.lines?.join(' ') || '')); return end ? i.t1 : i.t0; },
     draw() {
       const v = paint(view(tl, t, { ...o, clock }), o);
       logo.style.visibility = kind === 'claude' && banner && v.cutTop < 1 ? '' : 'hidden';
@@ -338,7 +341,7 @@ export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '
       if (now !== state) onState?.(state = now);
       onFrame?.(t, len);
     },
-    step(dt) { clock += dt; t += dt; if (t > len) t = loop ? back : len; self.draw(); },
+    step(dt) { clock += dt; t += dt; if (t > len) t = loop ? from : len; self.draw(); },
     seek(to) { t = to; self.draw(); },
     resize(c, r) { if (c === o.cols && r === o.rows) return; o.cols = c; o.rows = r; self.draw(); },
     show(on) { if (calm) return; if (on && !playing.has(self)) { playing.add(self); if (playing.size === 1) requestAnimationFrame(tick); } else if (!on) playing.delete(self); },

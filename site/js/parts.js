@@ -1,6 +1,6 @@
 // The app's parts, each a function that returns HTML. Sizes, colours and names follow the islands design;
 // their styles are in app.css. Every section of the page is built from these.
-import { DIFF, FILES, NOTE, PLAN, TREE } from './content.js';
+import { DIFF, FILES, NOTE, PLAN, REMARKS, TREE } from './content.js';
 
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 export const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="icons.svg#${id}"/></svg>`;
@@ -21,6 +21,8 @@ export const file = (name) => `<div class="code">${FILES[name].split('\n').map((
 /* ---------- panes ---------- */
 const AGENT = { claude: ['i-claude', 'Claude Code'], codex: ['i-codex', 'Codex'] };
 export const nameOf = ({ agent, title }) => (agent ? AGENT[agent][1] : title);
+// A pane named inside a sentence, as the orchestrator writes it.
+export const mention = (n, agent, name) => `<span class="at"><em>${n}</em>${icon(AGENT[agent][0], 'mark')}${esc(name)}</span>`;
 const PORTS = ['n', 'e', 's', 'w'].map((s) => `<i class="port ${s}">${icon('i-plus')}</i>`).join('');
 // st: 'work' (spinner), 'need' (amber), 'done' (green) or '' (idle). Bodies fill the rest of the pane.
 export function pane({ id, n, agent, icon: ic, title, sub = '', st = '', w, h, body = '', acts = '', cls = '' }) {
@@ -86,34 +88,40 @@ export const driver = (mark = '') => iphone(`<div class="drive"><div class="dmap
 
 const STOPS = [['8412', '18 Mill Lane', 'Marta', '18:20', 'on time', 1], ['8413', '4 Quay Street', 'Jonas', '18:24', 'on time'], ['8409', '77 Alder Row', 'Priya', '18:02', 'delivered'], ['8416', '9 Station Road', 'Jonas', '18:41', 'on time'], ['8417', '31 Harbour View', 'Marta', '18:52', 'on time']];
 const spark = (pts) => `<svg viewBox="0 0 80 24" aria-hidden="true"><path d="M${pts.map((y, i) => `${i * 80 / (pts.length - 1)} ${24 - y}`).join('L')}"/></svg>`;
-export const dispatch = `<div class="web-app"><nav><b class="logo">${icon('i-bolt')}wren</b>${[['i-canvas', 'Dispatch', 1], ['i-box', 'Orders', 0, 38], ['i-bot', 'Drivers', 0, 6], ['i-globe', 'Zones'], ['i-chat', 'Support', 0, 2], ['i-gauge', 'Reports']].map(([i, t, on, c]) => `<span class="${on ? 'on' : ''}">${icon(i)}${t}${c ? `<em>${c}</em>` : ''}</span>`).join('')}<span class="grow"></span><span class="me2"><b>AO</b>Adaeze O.</span></nav>
-  <main><div class="bar1"><h4>Dispatch</h4><span class="find">${icon('i-search')}Order, street or driver<kbd>/</kbd></span><span class="btn">Today</span><span class="btn solid">${icon('i-plus')}New delivery</span></div>
+export const dispatch = `<div class="web-app"><nav><b class="logo">${icon('i-bolt')}<b>wren</b></b>${[['i-canvas', 'Dispatch', 1], ['i-box', 'Orders', 0, 38], ['i-bot', 'Drivers', 0, 6], ['i-globe', 'Zones'], ['i-chat', 'Support', 0, 2], ['i-gauge', 'Reports']].map(([i, t, on, c]) => `<span class="${on ? 'on' : ''}">${icon(i)}<b>${t}</b>${c ? `<em>${c}</em>` : ''}</span>`).join('')}<span class="grow"></span><span class="me2"><i>AO</i><b>Adaeze O.</b></span></nav>
+  <main><div class="bar1"><h4>Dispatch</h4><span class="find">${icon('i-search')}Order, street or driver<kbd>/</kbd></span><span class="btn day">Today</span><span class="btn solid">${icon('i-plus')}<b>New delivery</b></span></div>
   <div class="kpis"><div><small>On the road</small><b>38</b>${spark([4, 7, 6, 11, 13, 12, 18])}</div><div><small>Average delivery</small><b>51 min</b>${spark([19, 18, 15, 15, 11, 9, 7])}</div><div><small>On time</small><b>94%</b>${spark([10, 12, 11, 14, 13, 17, 18])}</div></div>
   <div class="mapbox">${map}<span class="legend"><i class="r0"></i>Marta<i class="r1"></i>Jonas<i class="r2"></i>Priya</span></div>
   <table>${STOPS.map(([id, a, d, t, s, pick]) => `<tr><td class="num">${id}</td><td>${a}</td><td>${d}</td><td class="num">${t}</td><td><span class="badge ${s === 'delivered' ? 'ok' : ''}" ${pick ? 'data-pick' : ''}>${s}</span></td></tr>`).join('')}</table></main></div>`;
 
-/* ---------- a PDF: a resume, of somebody who does not exist ---------- */
-export const resume = `<div class="pdf"><article class="paper"><h3>Noor Halvorsen</h3><p class="contact">Product engineer &nbsp; Lisbon, open to remote &nbsp; hello@example.com</p>
+/* ---------- a PDF: a resume, of somebody who does not exist. Wren joins it when the agent has compiled it ---------- */
+export const resume = `<div class="pdf"><article class="paper"><h3>Noor Halvorsen</h3><p class="contact"><u>hello@example.com</u> - Lisbon, open to remote - <u>noor.example</u> - <u>GitHub</u> - <u>LinkedIn</u></p>
+  <h5>Summary</h5><p>Product engineer who takes things from the first sketch to the driver at the door. At home in the app, the API and the servers under them, and happiest working next to the people who use it.</p>
   <h5>Experience</h5>
-  <div class="job"><b>Fernway</b><span>Product engineer, 2024 to now</span></div>
-  <ul><li>Built the driver app from the first sketch to 12 screens, and rebuilt it when the product changed.</li><li data-line><mark><span class="was">Responsible for various improvements to the dispatch system.</span><span class="now">Cut the average delivery from 74 to 51 minutes by rewriting how dispatch groups its stops.</span></mark></li><li>Moved 140 endpoints to a new framework without a day of downtime.</li><li>Looked after the servers, the backups and the release pipeline.</li></ul>
-  <div class="job"><b>Tidemark Labs</b><span>Software engineer, 2022 to 2024</span></div>
-  <ul><li>Wrote the import that turns scanned textbooks into searchable chapters.</li><li>Added a review step that caught duplicate uploads before they were stored.</li></ul>
+  <div class="job"><span><b>Founding Engineer, Fernway</b> - <u>fernway.example</u></span><b>Mar 2025 - Present</b></div><p class="stack">TypeScript, React Native, FastAPI, PostgreSQL, Redis, AWS, GitHub Actions</p>
+  <ul><li>Built the courier app from the first sketch to production across 12 screens, and rebuilt it when the product changed.</li><li data-line><mark><span class="was">Responsible for various improvements to the dispatch system.</span><span class="now">Cut the average delivery from 74 to 51 minutes by rewriting how dispatch groups its stops.</span></mark></li><li>Moved 140 endpoints from Flask to FastAPI behind a flag, with no downtime and nothing to change for the clients.</li><li>Looked after AWS, the backups and the release pipeline, and took a deploy from 25 minutes to 6.</li></ul>
+  <div class="job"><span><b>Software Engineer, Tidemark Labs</b></span><b>Jul 2022 - Feb 2025</b></div><p class="stack">Python, FastAPI, pgvector, React, Docker</p>
+  <ul><li>Wrote the import that turns scanned textbooks into searchable chapters, 40,000 pages a day.</li><li>Added a review step that catches duplicate uploads, by file and by content, before they are stored.</li></ul>
   <h5>Projects</h5>
-  <ul><li><b>Pantry</b>, a grocery helper that reorders the brand you usually buy.</li><li><b>Ward</b>, a voice assistant that takes notes before a clinic visit.</li></ul>
-  <h5>Skills</h5><p>TypeScript, Python, Rust, React Native, PostgreSQL, Docker, evals, coding agents</p>
-  <h5>Education</h5><p>MSc Computer Science, Northfield University, 2022</p></article></div>`;
+  <div class="fresh">  <div class="job"><span><b>Wren, same-day delivery for small shops</b> - <u>GitHub</u></span><b>2026</b></div><p class="stack">Next.js, React Native, PostgreSQL, Redis, Docker</p>
+  <ul><li>Built the dispatch page, the driver app and the API, with arrival times that move as the driver does.</li><li>Queues every update when a driver loses signal and sends them in order once it is back.</li></ul></div>
+  <div class="job"><span><b>Pantry, a grocery helper</b> - <u>Demo</u></span><b>2025</b></div><p class="stack">LangGraph, FastAPI, MCP, NFC</p>
+  <ul><li>Reorders the exact brand you buy when you tap the sticker on an empty jar.</li></ul>
+  <div class="job"><span><b>Ward, a voice assistant for clinics</b> - <u>GitHub</u></span><b>2024</b></div><p class="stack">LiveKit, FastAPI, FHIR, React</p>
+  <ul><li>Takes notes in a real conversation before the visit and files them with the clinic.</li></ul>
+  <h5>Skills</h5><p><b>Languages:</b> TypeScript, Python, Rust, SQL</p><p><b>Coding agents:</b> Claude Code, Codex, skills, hooks, evals</p><p><b>Infra:</b> Docker, AWS, Cloudflare, GitHub Actions</p>
+  <h5>Education</h5><div class="job"><span><b>MSc Computer Science</b>, Northfield University</span><b>2022</b></div></article></div>`;
 
 /* ---------- a mod somebody asked for: their Linear issues ---------- */
-const ISSUES = [['In progress', [['WRE-142', 'Refuse refunds over the order total', 'Urgent'], ['WRE-138', 'Late badge ignores live arrival time', 'High']]],
+const ISSUES = [['In progress', [['WRE-142', 'Refuse refunds over the order total', 'Urgent', 'claude'], ['WRE-138', 'Late badge ignores live arrival time', 'High', 'claude']]],
   ['In review', [['WRE-131', 'Slide to confirm a delivery', 'High']]],
-  ['Todo', [['WRE-150', 'Queue driver updates without signal', 'Medium'], ['WRE-147', 'Bigger note field for drivers', 'Low'], ['WRE-149', 'Portuguese translation', 'Low']]]];
-export const issues = `<div class="issues">${ISSUES.map(([state, list], i) => `<h5><i class="s${i}"></i>${state}<span class="t3">${list.length}</span></h5>${list.map(([id, title, pri]) => `<div class="issue"><span class="t3 num">${id}</span><span class="name">${title}</span><span class="badge">${pri}</span></div>`).join('')}`).join('')}</div>`;
+  ['Todo', [['WRE-150', 'Queue driver updates without signal', 'Medium', 'claude'], ['WRE-147', 'Bigger note field for drivers', 'Low'], ['WRE-149', 'Portuguese translation', 'Low', 'codex']]]];
+export const issues = `<div class="issues">${ISSUES.map(([state, list], i) => `<h5><i class="s${i}"></i>${state}<span class="t3">${list.length}</span></h5>${list.map(([id, title, pri, on]) => `<div class="issue"><span class="t3 num">${id}</span><span class="name">${title}</span>${on ? `<span class="on-it">${icon(AGENT[on][0], 'mark')}${AGENT[on][1]}</span>` : ''}<span class="badge">${pri}</span></div>`).join('')}`).join('')}</div>`;
 
 /* ---------- changes and a plan ---------- */
 export const diff = (() => {
   let a = DIFF.at, b = DIFF.at;
-  const rows = DIFF.text.split('\n').map((l) => { const s = l[0] === '+' || l[0] === '-' ? l[0] : ' ', add = s === '+', del = s === '-'; return `<div class="ln du ${add ? 'add' : del ? 'del' : ''}" ${/input\.amount/.test(l) ? 'data-at' : ''}><span class="nn">${add ? '' : a++}</span><span class="nn">${del ? '' : b++}</span><span class="sg">${s}</span><span>${code(l.slice(3))}</span></div>`; });
+  const rows = DIFF.text.split('\n').map((l) => { const late = l[0] === '~', s = late ? '+' : l[0] === '+' || l[0] === '-' ? l[0] : ' ', add = s === '+', del = s === '-', at = REMARKS.findIndex(([re]) => re.test(l)); return `<div class="ln du ${add ? 'add' : del ? 'del' : ''}" ${late ? 'data-late' : ''} ${at < 0 ? '' : `data-at="${at}"`}><span class="nn">${add ? '' : a++}</span><span class="nn">${del ? '' : b++}</span><span class="sg">${s}</span><span>${code(l.slice(3))}</span></div>`; });
   const n = (c) => DIFF.text.split('\n').filter((l) => l[0] === c).length;
   return `<section class="df"><header>${icon('i-right', 'chev open')}${icon('f-ts')}<span>${DIFF.name}</span><span class="t3">${DIFF.dir}</span><span class="grow"></span><b class="add">+${n('+')}</b><b class="del">-${n('-')}</b><span class="btn ghost">Open file</span></header><div class="code">${rows.join('')}</div></section>`;
 })();

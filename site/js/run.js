@@ -19,7 +19,7 @@ const PANES = {
   next: [990, -640, 420, 330],
   tests: [1010, -250, 420, 266, 'servers next to the code', 'logs, dev server and tests, all in one look'],
   worker: [1480, -740, 544, 642, 'wire the logs to an agent', 'then just ask it what went wrong'],
-  pdf: [-2090, -380, 560, 700, 'highlight the line you mean', 'the agent gets the page number too. your PDF is not changed'],
+  pdf: [-2300, -400, 760, 762, 'highlight the line you mean', 'the agent gets the page number too. your PDF is not changed'],
   resume: [-1470, -560, 544, 605, 'it is not only for code', 'the agent rewrites the source, the page beside it updates'],
   note: [590, -1220, 480, 360, 'wire in a note', 'the agent can read and add to it, but can\'t erase your words'],
   file: [1690, -1270, 480, 360, 'and the file it is about', 'open it, edit it, leave it on the canvas'],
@@ -38,7 +38,7 @@ const BODY = {
   worker: { agent: 'codex', sub: 'worker restarts' }, resume: { agent: 'claude', sub: 'resume' }, offline: { agent: 'claude', sub: 'offline updates' }, maker: { agent: 'claude', sub: 'a new pane' },
   web: { icon: 'i-globe', title: 'Dispatch', sub: 'localhost:3000/dispatch', acts: P.webActs, body: `<div class="web">${P.dispatch}</div>` },
   phone: { icon: 'i-phone', title: 'iPhone 17 Pro', sub: 'iOS 27', body: `<div class="sim" style="--k:.775">${P.driver()}</div>` },
-  compose: { icon: 'i-term', title: 'docker compose', sub: '4 services', st: 'work', body: P.logBody('compose') }, next: { icon: 'i-term', title: 'next dev', sub: ':3000', st: 'work', body: P.logBody('next') }, tests: { icon: 'i-term', title: 'pnpm test', sub: 'watching', st: 'done', body: P.logBody('tests') },
+  compose: { icon: 'i-docker', title: 'docker compose', sub: '4 services', st: 'work', body: P.logBody('compose') }, next: { icon: 'i-term', title: 'next dev', sub: ':3000', st: 'work', body: P.logBody('next') }, tests: { icon: 'i-term', title: 'pnpm test', sub: 'watching', st: 'done', body: P.logBody('tests') },
   pdf: { icon: 'f-pdf', title: 'resume.pdf', sub: 'page 1 of 1', body: P.resume }, note: { icon: 'i-note', title: 'Release notes', body: P.noteBody },
   file: { icon: 'f-ts', title: 'queue.ts', sub: 'apps/driver', body: P.file('queue.ts') }, linear: { icon: 'i-check', title: 'My issues', sub: 'Linear, your mod', body: P.issues },
 };
@@ -79,7 +79,7 @@ export function run(lenis) {
   const run = document.querySelector('#canvas'), pin = run.querySelector('.pin'), win = run.querySelector('.app'), head = run.querySelector('.mess-title');
   win.innerHTML = `<div class="canvas live"><div class="world">${ids.map((id, i) => P.pane({ id, n: i + 1, w: PANES[id][2], h: PANES[id][3], body: P.agentBody(id), ...BODY[id] })).join('')}</div></div>
     ${P.lights}${P.tabs([['canvas', 'i-canvas', 'Canvas']], 'canvas')}${P.side}
-    ${P.chat(`<p class="me">What is left before 2.4 goes out?</p><p>Two things. Refunds over the order total still go through, and the confirm button in the driver app is easy to hit by accident.</p><p class="me">Start on the button. Use Claude and wire it to the simulator.</p>${P.did('Started Claude Code')}${P.did('Wired it to iPhone 17 Pro')}<p>Claude is on it, next to the phone. I will tell you when it has tried the new button.</p>`, 17)}
+    ${P.chat(`<p class="me">What is left before 2.4 goes out?</p><p>Two things. Refunds over the order total still go through, and the confirm button in the driver app is easy to hit by accident.</p><p class="me">Start on the button. Use Claude and wire it to the simulator.</p>${P.did('Started Claude Code')}${P.did('Wired it to iPhone 17 Pro')}<p>${P.mention(5, 'claude', 'confirm button')} is on it, next to the phone. ${P.mention(1, 'claude', 'release 2.4')} has the refunds, and ${P.mention(2, 'codex', 'slow search')} is about to review them.</p>`, 17)}
     ${P.toolbar}${P.chips(Array(8).fill(''), ids.map((id) => P.nameOf(BODY[id])), 1)}<div class="editor" hidden></div>`;
   const root = win.querySelector('.canvas'), at = {};
   for (const id of ids) { const [x, y, w, h] = PANES[id]; at[id] = { x, y, w, h }; }

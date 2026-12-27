@@ -59,11 +59,26 @@ wait 4.6
 $ git diff services/api/refund.ts [1.4s]
 * No findings left.` },
 
-  eta: { kind: 'claude', script: `^ Keep the dispatch page open next to you.
-$ canopy pane new browser localhost:3000/dispatch --wire [1s]
-* It is open and wired to me. Click anything you want changed.
+  // From here on every session opens in the middle of its work (`here`), so nobody meets a first prompt.
+  eta: { kind: 'claude', age: 512, tokens: 164000, script: `> Rebuild the dispatch page: live map, driver routes, a badge on every stop.
+read apps/web/app/dispatch/page.tsx
+search routes(
+edit apps/web/app/dispatch/map.tsx
+  + {routes.map((route) => (
+  +   <Path key={route.driver} d={line(route.stops)} />
+  + ))}
+* The map draws all three routes now. Next, the numbers on top.
+edit apps/web/app/dispatch/kpis.tsx
+  - <Stat label="On the road" value={0} />
+  + <Stat label="On the road" value={live.length} />
+  + <Stat label="On time" value={percent(onTime)} />
+$ pnpm test dispatch [2s]
+* 18 tests pass.
+here
+$ canopy pane read p4 [1.6s]
+* The page is up beside me and reads live data. Click anything you want changed.
 done
-wait 6
+wait 4
 ^ @localhost:3000/dispatch span.badge "on time"  Marta is 12 minutes behind. This should say late.
 search on time
 read apps/web/lib/eta.ts
@@ -85,12 +100,24 @@ edit apps/web/app/dispatch/table.css
 $ canopy pane shot p4 [1.6s]
 * Everything fits now.` },
 
-  slide: { kind: 'claude', script: `^ Open the driver app in the simulator.
-$ canopy pane new sim booted --wire [1s]
-$ pnpm ios [1.4s]
-* It is running on iPhone 17 Pro. Draw on it if something is off.
+  slide: { kind: 'claude', age: 744, tokens: 198000, script: `> Build the stop screen for drivers. Map on top, the note and one button below.
+read apps/driver/map/region.ts
+write apps/driver/stop.tsx +86
+write apps/driver/note.tsx +24
+edit apps/driver/stop.tsx
+  + <Turn distance={next.meters} street={next.street} />
+  + <Note>{stop.note}</Note>
+  + <Button onPress={confirm}>Delivered</Button>
+$ pnpm test stop [2s]
+* 12 tests pass. The dynamic island shows the minutes left while they drive.
+edit apps/driver/island.tsx
+  - <Island title="wren" />
+  + <Island trailing={minutes(stop.eta)} />
+here
+$ pnpm ios [1.8s]
+* It is running on iPhone 17 Pro, with today's route loaded.
 done
-wait 6
+wait 4
 ^ iPhone 17 Pro, marked area at 24,766 354x64  Too easy to hit by accident. Make it a slide.
 read apps/driver/stop.tsx
 edit apps/driver/stop.tsx
@@ -107,10 +134,14 @@ edit apps/driver/note.tsx
   + <Text>{note}</Text>
 * Done. A tap no longer confirms anything, and the note shows in full.` },
 
-  worker: { kind: 'codex', start: 9, script: `> The worker keeps restarting. You are wired to the compose logs, find out why.
+  worker: { kind: 'codex', age: 266, tokens: 97000, script: `> The worker keeps restarting. You are wired to the compose logs, find out why.
+$ canopy pane read p7
+$ docker inspect worker-1 --format "{{.State.OOMKilled}}"
+* Docker killed it for memory, six times since midnight. Always during the nightly export, never on deliveries.
+$ cat services/worker/export.ts
+* The export loads every row before it writes one. 1.2 million rows do not fit in 256 MB.
+here
 $ canopy pane read p7 [1.4s]
-* It runs out of memory on the nightly export, not on deliveries.
-read services/worker/export.ts
 edit services/worker/export.ts
   - const rows = await db.all(EXPORT);
   - await upload(toCsv(rows));
@@ -118,102 +149,219 @@ edit services/worker/export.ts
   +   await upload.write(toCsv(batch));
   + }
 $ docker compose restart worker [2.2s]
-* The export streams now. Memory stays near 90 MB and the worker has not restarted since.` },
+$ docker stats worker-1 --no-stream [2s]
+* The export streams now. Memory stays near 90 MB. Running a full night's export to be sure.
+$ pnpm export:nightly --date yesterday [6s]
+* 1.2 million rows in 41 seconds, and the worker never went over 94 MB.` },
 
-  resume: { kind: 'claude', cwd: '~/resume', script: `wait 7
+  resume: { kind: 'claude', cwd: '~/resume', age: 188, tokens: 61000, script: `> Update my resume. Add wren, and make it fit one page again.
+read resume.typ
+read ~/wren/README.md
+$ git -C ~/wren log --oneline --since "1 year" | wc -l
+* Wren is the strongest thing you have built, so it goes first. Pantry and Ward each lose a line to make room.
+edit resume.typ
+  - #project("Pantry", "Grocery helper")
+  + #project("Wren", "Same-day delivery for small shops")
+  +   - Built the dispatch page, the driver app and the API.
+  +   - Queues updates in tunnels, sends them in order after.
+  + #project("Pantry", "Grocery helper")
+here
+$ typst compile resume.typ [2s]
+* Wren is on the page and it all fits. Mark anything that reads wrong.
+done
+wait 4.4
 ^ resume.pdf, page 1  > Responsible for various improvements to the dispatch system.  What should I change here?
 search dispatch notes/2025.md
-read resume.typ
+read notes/2025.md
 * That line says nothing. Your notes have the real numbers, so I will use them.
 edit resume.typ
   - Responsible for various improvements to the
   - dispatch system.
   + Cut the average delivery from 74 to 51 minutes
   + by rewriting how dispatch groups its stops.
-$ typst compile resume.typ [1.2s]
-* Rewritten. The PDF beside me is already the new one.` },
+$ typst compile resume.typ --pages 1 [1.2s]
+* Rewritten. The PDF beside me is already the new one. Reading the other lines the same way.
+read notes/2024.md
+search textbooks notes/2024.md [3s]
+* The Tidemark lines hold up, your notes back every number.` },
 
-  maker: { kind: 'claude', start: 5, cwd: '~/.config/canopy', script: `> Refer to the Linear API docs and build me a pane with all the issues assigned to me.
-read linear.app/developers/graphql [1.8s]
+  maker: { kind: 'claude', cwd: '~/.config/canopy', age: 341, tokens: 88000, script: `> Refer to the Linear API docs and build me a pane with all the issues assigned to me.
+read linear.app/developers/graphql
 read AGENTS.md
 write mods/linear/mod.json +4
 write mods/linear/main.js +58
-$ canopy check mods/linear [1.2s]
-$ canopy pane new mod:linear --wire [1.4s]
-* Your pane is open and wired to me. It lists every issue assigned to you, and any agent you wire to it can read them.` },
-
-  offline: { kind: 'claude', start: 8, script: `> Drivers lose signal in tunnels. Queue their updates until it is back.
+$ canopy check mods/linear
+$ canopy pane new mod:linear --wire
+* Your pane is open and wired to me. It lists every issue assigned to you, and any agent you wire to it can read them.
+> Show which agent has each one.
+$ canopy pane list
+* Every agent names its issue in its branch, so the pane can match them.
+here
+edit mods/linear/main.js
+  + const on = agents.find((a) => a.branch.includes(issue.id));
+  + row.append(on ? Badge(on.name) : Priority(issue));
+$ canopy check mods/linear [2s]
+* Three of your six issues have an agent on them right now.
 think 2
-plan [>] Store updates on the phone | [ ] Send them in order | [ ] Show what is waiting
-write apps/driver/queue.ts +38
-$ pnpm test queue [2s]
+edit mods/linear/main.js
+  + row.onclick = () => canopy.focus(on.pane);
+$ canopy check mods/linear [2s]
+* Click one and the canvas takes you to its agent.` },
+
+  offline: { kind: 'claude', age: 427, tokens: 142000, script: `> Drivers lose signal in tunnels. Queue their updates until it is back. The note and the file are wired to you.
+$ canopy pane read p13
+read apps/driver/queue.ts
+* Your note asks for two drivers to try it for a day, so I will keep a log they can send.
 plan [x] Store updates on the phone | [>] Send them in order | [ ] Show what is waiting
 edit apps/driver/sync.ts
   + for (const update of await queue.all()) {
   +   await send(update);
   +   await queue.drop(update.id);
   + }
+here
 $ pnpm test sync [3s]
+edit apps/driver/queue.ts
+  + /** How many are still waiting, for the badge. */
+  + size: async () => (await queue.all()).length,
 plan [x] Store updates on the phone | [x] Send them in order | [>] Show what is waiting
-think 30` },
+$ pnpm test queue [2.4s]
+* 23 tests pass, with the signal cut in the middle of a send.
+* I am adding a line to your note for the two drivers.
+think 3
+write apps/driver/waiting.tsx +31
+$ pnpm test driver [3s]
+think 8` },
 
-  flaky: { kind: 'codex', start: 6, script: `> The refund test fails one time in ten. Find the race.
-$ pnpm test refund --repeat 50 [3s]
+  flaky: { kind: 'codex', age: 318, tokens: 104000, script: `> The refund test fails one time in ten. Find the race.
+$ pnpm test refund --repeat 50
 * It fails when the webhook lands before the refund row is written.
+$ cat services/api/webhooks/stripe.ts
 edit services/api/refund.ts
   + await db.tx(async (tx) => {
       const refund = await tx.insert(refunds, input);
       await stripe.refund(refund.id);
   + });
-$ pnpm test refund --repeat 200 [4s]
-* 200 of 200 pass.` },
+$ pnpm test refund --repeat 200
+* 200 of 200 pass here. The race was easier to hit on staging, so that is the real check.
+here
+$ pnpm build api [5s]
+edit services/api/refund.test.ts
+  + test("webhook first", () => race(webhook, refund));
+$ pnpm test refund [9s]
+ask pnpm test refund --env staging [14s]
+$ pnpm test refund --env staging --repeat 200 [6s]
+* 200 of 200 on staging too.` },
 
-  plan: { kind: 'claude', mode: 'plan', script: `> Add partial refunds. Plan it first.
+  plan: { kind: 'claude', mode: 'plan', age: 96, tokens: 48000, script: `> Add partial refunds. Plan it first.
 read services/api/refund.ts
 search refund
 read apps/web/app/orders/refund.tsx
 * Refunds are whole-order only today, and none of them stores an amount.
+$ git log --oneline -20 -- services/api
+* Somebody tried this in March and backed it out, two refunds could race. Looking at why before I plan the same thing again.
+here
+$ git show 4be1f02 --stat [1.8s]
+agent API: Find every caller of refund() [4.4s]
+agent Web: Map the refund dialog and its tests [5.4s]
+* Nine callers, and only two of them know about amounts. The dialog is one component, so that part is small.
 read services/api/schema.ts
 search stripe.refunds
-$ git log --oneline -3 -- services/api [1.1s]
+read services/api/webhooks/stripe.ts [1.4s]
+* Stripe already takes an amount. What is missing is a lock on the order, that is what went wrong in March.
+think 2
 planned
 wait 7
 << Also refuse it after 90 days.
-think 1.5
+read services/api/orders.ts [1.2s]
+think 1.3
 planned
 wait 20` },
 
-  mail: { kind: 'claude', start: 5, script: `> The receipt email breaks in Outlook. Fix it and send me one.
+  mail: { kind: 'claude', age: 203, tokens: 57000, script: `> The receipt email breaks in Outlook. Fix it and send me one.
 read apps/web/emails/receipt.tsx
+* Outlook ignores grid, so the totals fall under the items.
 edit apps/web/emails/receipt.tsx
   - <div style={{ display: "grid" }}>
   + <table width="100%" role="presentation">
-$ pnpm mail send receipt --to me [1.8s]
+$ pnpm mail preview receipt
+here
+edit apps/web/emails/total.tsx
+  - <span className="total">{total}</span>
+  + <td align="right">{total}</td>
+$ pnpm mail preview receipt --client outlook [4s]
+* The totals line up in Outlook now. Checking the others.
+$ pnpm mail preview receipt --client gmail,apple [6s]
+$ pnpm mail send receipt --to me [2s]
 * Sent. It holds together in Outlook, Gmail and Apple Mail.` },
 
-  types: { kind: 'codex', start: 7, script: `> Turn on strict mode in the driver app.
-$ pnpm tsc --strict --noEmit [2.6s]
+  types: { kind: 'codex', age: 581, tokens: 176000, script: `> Turn on strict mode in the driver app.
+$ pnpm tsc --strict --noEmit
 * 41 errors in 9 files. Most are missing null checks in the map.
-write apps/driver/map/region.ts +12
-write apps/driver/map/pins.ts +18
-$ pnpm tsc --strict --noEmit [2.4s]
+edit apps/driver/map/region.ts
+  - const here = drivers.find((d) => d.id === id);
+  - return here.position;
+  + const here = drivers.find((d) => d.id === id);
+  + return here?.position ?? depot;
+$ pnpm tsc --strict --noEmit
+* 12 left, all in the pins.
+here
+edit apps/driver/map/pins.ts
+  - pins[stop.id].move(stop.at);
+  + pins[stop.id]?.move(stop.at);
+$ pnpm tsc --strict --noEmit [6s]
+* 4 left.
+edit apps/driver/map/route.ts
+  - const next = stops[i + 1];
+  + const next = stops.at(i + 1);
+  + if (!next) return done();
+$ pnpm tsc --strict --noEmit [6s]
+$ pnpm test driver [5s]
 * Strict mode is on, with no errors and no casts.` },
 
-  images: { kind: 'claude', start: 6, script: `> Product photos make the orders page slow. Fix that.
+  images: { kind: 'claude', age: 149, tokens: 39000, script: `> Product photos make the orders page slow. Fix that.
 $ du -sh apps/web/public/photos
 * 48 MB for 60 photos, all of them sent at full size.
 write apps/web/lib/photo.tsx +22
+here
 edit apps/web/app/orders/row.tsx
   - <img src={photo} />
   + <Photo src={photo} width={96} />
-$ pnpm build [3s]
-* The page went from 11 MB to 380 kB.` },
+$ pnpm build [4s]
+* The page went from 11 MB to 380 kB. The first photo still waits for the script, so I will preload it.
+edit apps/web/app/orders/page.tsx
+  + <link rel="preload" as="image" href={first} />
+$ pnpm build [4s]
+* It paints in 0.8 seconds, down from 4.1.` },
 
-  copy: { kind: 'codex', start: 5, script: `> Translate the driver app to Portuguese.
-search <Text> apps/driver
+  copy: { kind: 'codex', age: 232, tokens: 71000, script: `> Translate the driver app to Portuguese.
+$ rg "<Text>" apps/driver --count
+* 84 strings in 11 files.
 write apps/driver/i18n/pt.json +84
-$ pnpm test i18n [2.2s]
+here
+$ pnpm test i18n [3s]
+edit apps/driver/i18n/pt.json
+  - "slide": "Deslize para entregar",
+  + "slide": "Deslize quando entregar",
+$ canopy pane shot p3 [2s]
+* Two buttons were too narrow for Portuguese. Letting them wrap.
+edit apps/driver/button.tsx
+  + flexShrink: 1,
+$ pnpm test i18n [3s]
 * 84 strings translated. I left three questions for you as comments, they depend on tone.` },
+
+  // The one that waits for you, seen from up close.
+  migrate: { kind: 'codex', age: 452, tokens: 133000, script: `> Let support search refunds by driver.
+$ rg -n "searchRefunds" services/api
+edit services/api/refunds/search.ts
+  + where driver = \${input.driver}
+* It needs an index, or every search reads the whole table.
+write services/api/migrations/015_refund_driver.sql +3
+here
+$ pnpm test refunds [3.4s]
+* All green here. Staging needs the migration first.
+ask pnpm migrate --env staging [6.5s]
+$ pnpm bench refunds [2.4s]
+* 28 ms on staging.` },
 };
 
 /* ---------- the file tree. A folder that opens, and every file with text here, can be used ---------- */
@@ -308,6 +456,8 @@ export const queue = {
   all: () => Storage.list<Update>("updates"),
   add: (update: Update) => Storage.push("updates", update),
   drop: (id: string) => Storage.remove("updates", id),
+  /** How many are still waiting, for the badge. */
+  size: async () => (await queue.all()).length,
 };`,
   'search.ts': `import { sql } from "./db";
 
@@ -393,6 +543,8 @@ export const NEXT = [
 export const TESTS = [
   '{d|$} pnpm test --watch', '', '{g|✓} eta.test.ts {d|(9 tests)} 41ms', '{g|✓} refund.test.ts {d|(14 tests)} 188ms', '{g|✓} queue.test.ts {d|(11 tests)} 63ms', '{g|✓} search.test.ts {d|(6 tests)} 97ms', '',
   ' Test Files  {g|4 passed} (4)', '      Tests  {g|40 passed} (40)', '   Duration  1.24s', '', '{g| PASS } Waiting for file changes...',
+  // Saves by the agents keep it running from here.
+  '', '{c| RERUN } services/api/refund.ts', '{g|✓} refund.test.ts {d|(15 tests)} 176ms', '      Tests  {g|41 passed} (41)', '', '{c| RERUN } apps/web/lib/eta.ts', '{g|✓} eta.test.ts {d|(9 tests)} 38ms', '      Tests  {g|41 passed} (41)',
 ];
 export const NOTE = `Before 2.4 goes out
 
@@ -403,27 +555,50 @@ export const NOTE = `Before 2.4 goes out
 
 Marta wants the note field bigger.`;
 
-/* ---------- a diff: ' ' kept, '-' removed, '+' added ---------- */
-export const DIFF = { name: 'refund.ts', dir: 'services/api', at: 11, text: `   type Input = { order: string; amount: number };
+/* ---------- a diff: ' ' kept, '-' removed, '+' added. '~' waits until the agent has read the comments ---------- */
+export const DIFF = { name: 'refund.ts', dir: 'services/api', at: 6, text: `   type Input = { order: string; amount: number };
 
    export async function refund(input: Input) {
 -    const row = await db.insert(refunds, input);
 -    await stripe.refund(row.id);
 -    return row;
 +    return db.tx(async (tx) => {
++      const order = await tx.lock(orders, input.order);
++      if (input.amount > left(order)) {
++        throw new RefundTooLarge(order.id);
++      }
 +      const row = await tx.insert(refunds, input);
 +      await stripe.refund(row.id, input.amount);
+~      await tx.update(refunds, row.id, { sent: 1 });
 +      return row;
 +    });
    }
 
-   export const total = (rows: Refund[]) =>
-     rows.reduce((sum, row) => sum + row.amount, 0);`.replace(/^ {3}/gm, '   ') };
+-  export const total = (rows: Refund[]) =>
+-    rows.reduce((sum, row) => sum + row.amount, 0);
++  /** What can still be refunded. */
++  export const left = (order: Order) =>
++    order.total - sum(order.refunds);
+
+   export async function history(order: string) {
+     return db.all(refunds, { order });
+   }
+
+   export async function byDriver(driver: string) {
+     return db.all(refunds, { driver });
+   }` };
+// The two comments: the line each one is on, what it says, and what that line becomes.
+export const REMARKS = [
+  [/RefundTooLarge/, 'Tell support how much is left.', '      throw new RefundTooLarge(left(order));'],
+  [/stripe\.refund\(row\.id, /, 'If Stripe times out we lose track of this one.'],
+];
 
 export const PLAN = `<h1>Partial refunds</h1>
-<p>Support can only refund a whole order today. Let them refund part of it, more than once, and never more than was paid.</p>
+<p>Support can only refund a whole order today. Let them refund part of it, more than once, and never more than was paid. March's try was backed out because two refunds could race, so the order is locked first.</p>
 <h2>Steps</h2>
-<ol><li>Store an amount with every refund.</li><li data-mark>Refuse a refund larger than what is left.</li><li>Add an amount field to the refund dialog.</li><li>Show past refunds on the order page.</li></ol>
+<ol><li>Store an amount with every refund, and fill in the old ones.</li><li>Lock the order while a refund runs.</li><li data-mark>Refuse a refund larger than what is left.</li><li>Add an amount field to the refund dialog.</li><li>Show past refunds on the order page.</li></ol>
+<h2>What changes</h2>
+<table><tr><td>services/api/refund.ts</td><td>amount, lock, limit</td></tr><tr><td>services/api/schema.ts</td><td>one column, one migration</td></tr><tr><td>apps/web/orders/refund.tsx</td><td>the amount field</td></tr></table>
 <h2>Not now</h2>
 <p>Refunding single items, and refunds in another currency.</p>
 <h2>How to check it</h2>

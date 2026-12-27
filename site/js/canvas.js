@@ -1,4 +1,4 @@
-// One canvas: a camera over a world of panes and the wires between them. Sections move the camera and the
+// The canvas: a camera over a world of panes and the wires between them. Sections move the camera and the
 // panes and call render(); with `live`, a mouse can drag panes, pan and pinch too.
 const SVG = 'http://www.w3.org/2000/svg';
 export const lerp = (a, b, p) => a + (b - a) * p;
