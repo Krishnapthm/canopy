@@ -1363,8 +1363,6 @@ mod tests {
     use super::*;
     use crate::canophy::intersects;
 
-    fn blank_page() -> Tab { Tab { id: "t1".into(), url: String::new(), title: String::new() } }
-
     #[test]
     fn resume_agent_round_trips_and_old_terminal_props_load() {
         let mut doc = Document::default();
