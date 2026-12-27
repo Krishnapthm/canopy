@@ -168,12 +168,20 @@ edit services/api/refund.ts
 $ pnpm test refund --repeat 200 [4s]
 * 200 of 200 pass.` },
 
-  plan: { kind: 'claude', script: `> Add partial refunds. Plan it first.
+  plan: { kind: 'claude', mode: 'plan', script: `> Add partial refunds. Plan it first.
 read services/api/refund.ts
+search refund
 read apps/web/app/orders/refund.tsx
-search refund services
-* The plan is ready.
-ask ~/.claude/plans/partial-refunds.md [60s]` },
+* Refunds are whole-order only today, and none of them stores an amount.
+read services/api/schema.ts
+search stripe.refunds
+$ git log --oneline -3 -- services/api [1.1s]
+planned
+wait 7
+<< Also refuse it after 90 days.
+think 1.5
+planned
+wait 20` },
 
   mail: { kind: 'claude', start: 5, script: `> The receipt email breaks in Outlook. Fix it and send me one.
 read apps/web/emails/receipt.tsx

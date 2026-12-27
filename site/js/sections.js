@@ -35,7 +35,7 @@ const phone = (k) => ({ icon: 'i-phone', title: 'iPhone 17 Pro', sub: 'iOS 27', 
 // line between them and no wires. A phone takes a full height column on
 // the right and the others tile beside it, in the order given. Returns at(p), 0 loose to 1 tiled.
 // `loose` is the camera outside the grid; l, r and t keep the grid clear of the window's sides.
-function tiler(canvas, ids, loose, { l = 0, r = 0, t = 0, zoom = () => 1 } = {}) {
+function tiler(canvas, ids, loose, { l = 0, r = 0, t = 0, zoom = () => 1, columns } = {}) {
   const root = canvas.root, pick = ({ x, y, w, h }) => ({ x, y, w, h });
   const side = ids.find((id) => canvas.panes[id].el.querySelector('.sim')), rest = ids.filter((id) => id !== side);
   let from;
@@ -78,11 +78,11 @@ function orchestrator() {
   const shut = (p) => { tiles(p); $('.orch', desk).style.translate = `${p * 320}px 0`; $('.tabs', desk).style.right = `${lerp(296, 10, p)}px`; };
   const place = () => { canvas.cam = loose(); canvas.render(); shut(grid.p); };
   // As tall as the first screen's window and three quarters as wide, with the prompts beside it. Drawn at
-    box.parentElement.style.setProperty('--shot', `${h}px`); // the words beside it are sized to fit its height
   // 1:1 where it fits, so it stays sharp.
   const size = () => {
     const f = frame(), small = innerWidth <= 900, w = small ? f.w : f.w * .75, s = small ? Math.max(w / 1280, .56) : Math.min(1, w / 1040), h = small ? 760 * s : f.h;
     Object.assign(box.style, { width: `${w}px`, height: `${h}px`, marginLeft: `${f.x - parseFloat(getComputedStyle(box.parentElement).paddingLeft)}px` });
+    box.parentElement.style.setProperty('--shot', `${h}px`); // the words beside it are sized to fit its height
     Object.assign(desk.style, { width: `${w / s}px`, height: `${h / s}px` });
     desk.style.setProperty('--s', s);
     place();
@@ -162,25 +162,29 @@ function changes() {
 }
 
 /* ---------- a plan opens as a page ---------- */
+// Claude Code is already working in plan mode. The moment its plan is written, the page opens beside it in
+// tile view; a comment goes back and the plan is revised.
 function plan() {
-  const box = $('#plan .plate'), key = $('.keycaps', box);
-  const canvas = plate(box, { panes: { plan: { x: 0, y: 50, w: 600, h: 620, tall: [0, 0], agent: 'claude', sub: 'partial refunds' }, page: { x: 760, y: 0, w: 640, h: 660, tall: [0, 720], icon: 'f-md', title: 'partial-refunds.md', sub: 'plan', body: P.plan + P.comment('Also refuse it after 90 days.', 'claude') } }, wires: [['plan', 'page']], view: [-50, -40, 1500, 790], tall: [-20, -20, 680, 1460], drive: { plan: 1 } });
-  const self = $('.tui', box).tui, { el } = canvas.panes.page, w = canvas.wires['plan-page'], mark = $('[data-mark]', el), card = $('.cm', el), ask = self.when(/\.md$/), end = ask + 11;
+  const box = $('#plan .plate');
+  const canvas = plate(box, { panes: { plan: { x: 0, y: 0, w: 760, h: 660, agent: 'claude', sub: 'partial refunds' }, page: { x: 800, y: 0, w: 640, h: 660, icon: 'f-md', title: 'partial-refunds.md', sub: 'plan', body: P.plan + P.comment('Also refuse it after 90 days.', 'claude') } }, view: [-40, -40, 840, 740], drive: { plan: 1 } });
+  const tiles = tiler(canvas, ['plan', 'page'], () => canvas.fit([-40, -40, 840, 740], {}, 3), { zoom: (W) => Math.min(1, W / (narrow() ? 600 : 1200)), columns: () => (narrow() ? 1 : 2) });
+  const self = $('.tui', box).tui, { el } = canvas.panes.page, mark = $('[data-mark]', el), card = $('.cm', el);
+  $('ol', el).insertAdjacentHTML('beforeend', '<li>Refuse a refund after 90 days.</li>');
+  const added = $('ol', el).lastElementChild, begin = self.when(/refund\.ts$/), ready = self.when(/^planned$/), sent = self.when(/after 90 days/), revised = sent + 2.5, end = revised + 4;
   const at = (t) => {
-    self.seek(Math.min(t, ask + 5));
-    const open = step(t, ask + 1.9, ask + 2.5), say = step(t, ask + 4.2, ask + 4.6) * (1 - step(t, ask + 7.6, ask + 7.9));
-    key.style.opacity = step(t, ask + .8, ask + 1.1) * (1 - step(t, ask + 2.8, ask + 3.2));
-    key.classList.toggle('down', t > ask + 1.5 && t < ask + 1.9);
-    el.style.opacity = open; el.style.scale = .94 + .06 * open;
-    w.path.style.strokeDasharray = `${open} 1`; w.from.style.opacity = w.to.style.opacity = open === 1 ? 1 : 0;
-    mark.style.setProperty('--m', `${step(t, ask + 3.4, ask + 4.1) * 100}%`);
+    const open = step(t, ready + .3, ready + .9), say = step(t, ready + 3.6, ready + 4) * (1 - step(t, sent - .2, sent));
+    tiles(open);
+    el.style.opacity = open;
+    self.seek(t);
+    mark.style.setProperty('--m', `${step(t, ready + 2.4, ready + 3.2) * 100}%`);
     card.style.opacity = say; card.style.top = `${mark.offsetTop + 44}px`; card.style.right = '26px';
-    canvas.send('plan-page', t > ask + 7.5 && t < ask + 8.6 ? 1 - step(t, ask + 7.5, ask + 8.6) : null);
+    added.style.display = t > revised ? '' : 'none';
   };
-  if (calm) return at(ask + 6);
-  const o = { t: 0 };
-  at(0);
-  whileSeen(box, gsap.fromTo(o, { t: 0 }, { t: end, duration: end, ease: 'none', repeat: -1, onUpdate: () => at(o.t) }));
+  addEventListener('resize', () => { tiles(0); at(o.t); });
+  const o = { t: calm ? end : begin };
+  at(o.t);
+  if (calm) return;
+  whileSeen(box, gsap.fromTo(o, { t: begin }, { t: end, duration: end - begin, ease: 'none', repeat: -1, onUpdate: () => at(o.t) }));
 }
 
 /* ---------- a plain grid ---------- */

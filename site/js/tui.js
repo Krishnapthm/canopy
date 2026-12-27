@@ -4,14 +4,14 @@
 //
 // Script lines: `> prompt`, `^ prompt` (pasted at once), `>> ` (queued while it works), `$ command`,
 // `read|search|write path`, `edit path` with an indented diff, `agent Name: task`, `plan [x] a | [>] b`,
-// `ask command`, `think 2`, `wait 2`, `done`, `<< message` (from a peer, mid-turn), `here` (the page opens at this
+// `ask command`, `planned` (the plan file was written), `think 2`, `wait 2`, `done`, `<< message` (from a peer, mid-turn), `here` (the page opens at this
 // point and loops back to it). Anything else is the agent talking. `[3s]` sets a duration.
 
 /* The CLIs' own colours. Claude Code: its dark and light themes. Codex: codex-rs/tui/src/style.rs. */
 const DARK = { bg: '#151515', faint: '#4a4a4a', fg: '#eaeaea', dim: '#9e9e9e', clay: '#d77757', clayHi: '#f0a688', green: '#4eba65', red: '#ff6b80', code: '#b1b9f9', amber: '#ffb807', rule: '#7c7c7c', sent: '#373737',
-  xdim: '#8a8a8a', xlow: '#6f6f6f', xsent: '#2a2a2a', xinput: '#262626', yellow: '#f4dcae', lime: '#a1d89e', pink: '#f4c6cc', warn: '#bb9c5b', blue: '#63a8f8', tip: '#f07d9d', key: '#9ade96', addBg: '#16301d', delBg: '#3a1a1d' };
+  xdim: '#8a8a8a', xlow: '#6f6f6f', xsent: '#2a2a2a', xinput: '#262626', yellow: '#f4dcae', lime: '#a1d89e', pink: '#f4c6cc', warn: '#bb9c5b', blue: '#63a8f8', tip: '#f07d9d', plan: '#48968c', key: '#9ade96', addBg: '#16301d', delBg: '#3a1a1d' };
 const LIGHT = { bg: '#fdfcf9', faint: '#c4c4c4', fg: '#000000', dim: '#666666', clay: '#d77757', clayHi: '#f59575', green: '#2c7a39', red: '#ab2b3f', code: '#5769f7', amber: '#966c1e', rule: '#999999', sent: '#efeeea',
-  xdim: '#6f6f6f', xlow: '#8f8f8f', xsent: '#f1f0ec', xinput: '#f1f0ec', yellow: '#87631b', lime: '#3d7a3a', pink: '#a1476a', warn: '#87631b', blue: '#1c64c8', tip: '#b8336a', key: '#2c7a39', addBg: '#c7e1cb', delBg: '#fdd2d8' };
+  xdim: '#6f6f6f', xlow: '#8f8f8f', xsent: '#f1f0ec', xinput: '#f1f0ec', yellow: '#87631b', lime: '#3d7a3a', pink: '#a1476a', warn: '#87631b', blue: '#1c64c8', tip: '#b8336a', plan: '#006666', key: '#2c7a39', addBg: '#c7e1cb', delBg: '#fdd2d8' };
 
 const CW = 8.5, RH = 18.5, PX = 16.5, PY = 5; // one cell, and the padding inside a pane's body
 const C = { ...DARK };
@@ -53,6 +53,7 @@ function compile(src) {
       const s = g.t0 + g.n * 0.45; g.n++; const it = { k: 'agent', name: m[1].trim(), x, t0: s, t1: s + d, d, g }; items.push(it);
       g.t1 = Math.max(g.t1, it.t1); t = g.t1 + 1.1;
     } else if ((m = line.match(/^plan\s+(.*)$/i))) { open(); push('plan', 0.8, { steps: m[1].split('|').map((s) => { const q = s.trim().match(/^\[(.)\]\s*(.*)$/); return q ? { s: q[1], x: q[2] } : { s: ' ', x: s.trim() }; }) }); }
+    else if (line === 'planned') { open(); push('planned', 0.6, { x: line }); }
     else if ((m = line.match(/^ask\s+(.*)$/i))) { open(); const [x, d] = take(m[1], 2.6); push('ask', d, { x }); t += 0.3; }
     else if ((m = line.match(/^status\s+(.*)$/i))) { items.push({ k: 'status', t0: t, t1: t, x: m[1] }); }
     else if ((m = line.match(/^tip\s+(.*)$/i))) { items.push({ k: 'tip', t0: t, t1: t, x: m[1] }); }
@@ -157,6 +158,8 @@ function claude(tl, t, o) {
       const b = [[S(0, '●', C.green), S(2, 'Update Todos', C.fg)]];
       it.steps.forEach((s, i) => { const d = /x/i.test(s.s), a = s.s === '>'; wrap(rich(s.x, d ? C.dim : C.fg, C.code), cols - 7).forEach((l, j) => { const r = segs(l, 7); if (d) r.forEach((q) => (q.d = 'line-through')); if (a) r.forEach((q) => (q.k = C.code)); if (!j) r.unshift(S(5, d ? '☒' : '☐', a ? C.code : d ? C.dim : C.fg)); if (!i && !j) r.unshift(S(2, '⎿', C.dim)); b.push(r); }); });
       blocks.push(b);
+    } else if (it.k === 'planned') {
+      blocks.push([[S(0, '●', C.green), S(2, 'Updated plan', C.fg)], [S(2, '⎿', C.dim), S(5, '/plan to preview', C.dim)]]);
     } else if (it.k === 'ask') { if (t < it.t1) ask = it; else blocks.push([clip([S(0, '●', C.green), S(2, 'Bash(' + it.x + ')', C.fg)], cols, C.fg), [S(2, '⎿', C.dim), S(5, 'Allowed', C.dim)]]); }
     else if (it.k === 'think') think = Math.max(1, Math.round(it.t1 - it.t0));
     else if (it.k === 'end') blocks.push([[S(0, '✻', C.dim), S(2, o.pastWord + ' for ' + secs(o.age + it.t0 - it.turn.t0) + ' · done ' + o.clockText, C.dim)]]);
@@ -184,7 +187,8 @@ function claude(tl, t, o) {
     const tx = typing ? prefix(t, typing) : '', ls = wrap(rich(tx, C.fg, C.fg), W);
     ls.forEach((l, i) => { const r = segs(l, 2); if (!i) r.unshift(S(0, '❯', o.focused ? C.fg : C.dim)); if (i === ls.length - 1) r.cur = { c: 2 + l.length + (/ $/.test(tx) ? 1 : 0) }; foot.push(r); });
     const bot = []; bot.rule = [[0, cols, C.rule]]; foot.push(bot, []);
-    const sep = [' · ', C.dim], f = [['⏵⏵', C.amber], [' auto mode on', C.amber], [' (shift+tab to cycle)', C.dim]];
+    const sep = [' · ', C.dim], [mark, label, ink] = o.mode === 'plan' ? ['⏸', ' plan mode on', C.plan] : ['⏵⏵', ' auto mode on', C.amber];
+    const f = [[mark, ink], [label, ink], [' (shift+tab to cycle)', C.dim]];
     if (o.pr) f.push(sep, ['PR ', C.dim], ['#' + o.pr, C.amber, { d: 'underline' }]);
     if (ranAgents && !live.length) f.push([' · /tasks to see subagents', C.dim]); if (turn) f.push([' · esc to interrupt', C.dim]);
     if (+o.agents && tl.turns.some((r) => t >= r.t0)) f.push([' · ← ' + o.agents + ' agents', C.dim]); if (live.length) f.push([' · ↓ to manage', C.dim]);
@@ -272,6 +276,7 @@ function paint(f, o) {
       if (s.t === '●') { sh(x0 + 1.4, 6.4, 5.8, 5.8, s.k, 0, 0, '50%'); continue; }
       if (s.t === '⎿') { sh(x0 + 4, 14.5, 4.5, 0.75, s.k); sh(x0 + 4, 6.5, 0.75, 8.5, s.k); continue; }
       if (s.t === '❯') { sh(x0 + 1.6, 4, 5, 11, s.k, 'polygon(0 0,45% 0,100% 50%,45% 100%,0 100%,50% 50%)'); continue; }
+      if (s.t === '⏸') { for (const d of [1, 5]) sh(x0 + d, 5, 2.2, 9, s.k); continue; }
       if (s.t === '⏵⏵') { for (const d of [0.6, 9]) sh(x0 + d, 5.7, 6.8, 7, s.k, 'polygon(0 0,100% 50%,0 100%)'); continue; }
       if (s.t && s.c < cols) text.push({ x: px(PX + s.c * CW), y: px(PY + y * RH), t: [...s.t].slice(0, cols - s.c).join(''), k: s.k, d: s.d || 'none' });
     }
@@ -310,8 +315,8 @@ function tick(now) {
 
 // Plays `script` in `el`. Only sessions on screen run. `onFrame(t, len)` follows its clock, so a scene
 // (a quote flying in) stays in step with what the agent types. `onState` hears 'work', 'need', 'done' and '' (nothing asked yet).
-export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, focused = false, hold = 6, loop = true, start = 0, age = 0, tokens = 0, driven = false, onFrame, onState }) {
-  const o = { ...DEFAULTS[kind], effort: 'medium', cols, rows, cwd, banner, focused, age, tokens };
+export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, start = 0, age = 0, tokens = 0, driven = false, onFrame, onState }) {
+  const o = { ...DEFAULTS[kind], mode, effort: 'medium', cols, rows, cwd, banner, focused, age, tokens };
   const tl = compile(script), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
   const from = tl.here ?? start, back = tl.here ?? 0; // a session that opens mid-task stays mid-task
   let t = calm && !driven ? tl.end + 1 : from, clock = t, html = '', state;
