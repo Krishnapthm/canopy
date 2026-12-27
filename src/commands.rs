@@ -228,7 +228,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("pane.go", &[req("direction")], "Focus the neighboring pane to the \"left\", \"right\", \"up\" or \"down\". A layout with tabs also considers focusable mods."),
     cmd("pane.swap", &[opt("direction"), opt("pane"), opt("target")], "Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs."),
     cmd("pane.resize", &[req("direction"), opt("px")], "Grow the selected tiled pane toward left, right, up or down by px (defaults to tile.resize_step)."),
-    cmd("pane.equalize", &[], "Reset each split in tile view to equal weights."),
+    cmd("pane.equalize", &[], "Split the open grid evenly, or the selected one left on the canvas."),
     cmd("terminal.peek", &[req("terminal")], "Peek at a running terminal over the tab, with keep-as-tab and close controls."),
     cmd("terminal.show", &[opt("terminal"), opt("pane")], "Show a terminal in a pane for now, in place of its own (no terminal: back)."),
     cmd("terminal.select_all", &[opt("terminal")], "Select a terminal's whole screen and scrollback (default: the focused one), ready to copy. On the alternate screen, select only that screen."),

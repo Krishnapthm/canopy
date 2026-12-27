@@ -794,6 +794,17 @@ fn split_navigation_resize_and_close_follow_the_tree() {
 }
 
 #[test]
+fn equalizing_gives_a_nested_split_its_share() {
+    use super::{Arrangement, Direction, Split};
+
+    let mut tree = Split::from_order(&["a", "b"].map(str::to_owned), Arrangement::Rows, usize::MAX).unwrap();
+    for (at, new, side) in [("b", "c", Direction::Right), ("c", "d", Direction::Down)] { assert!(tree.split(at, new.into(), side, 0.5)); }
+    tree.equalize();
+    let heights: Vec<_> = tree.rects([0., 0., 600., 300.], 0.).into_iter().map(|(id, r)| (id, r[3].round())).collect();
+    assert_eq!(heights, [("a".into(), 100.), ("b".into(), 200.), ("c".into(), 100.), ("d".into(), 100.)]);
+}
+
+#[test]
 fn a_grid_of_two_to_nine_panes_has_no_empty_cell() {
     use super::{Arrangement, Split};
 

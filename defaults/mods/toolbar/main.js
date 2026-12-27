@@ -47,6 +47,7 @@ export default class Toolbar extends View {
       .child(button("wire", "icons/link.svg", "Connect (select a pane first)", () => run("canvas.connect", {}), key("canvas.connect")))
       .child(button("grid", "icons/layout-grid.svg", "Grid", () => run("canvas.tile", {}), key("canvas.tile"))
         .when(win.tiled, el => el.bg(t.selected).text_color(t.foreground)))
+      .when(win.tiled, el => el.child(button("grid-even", "icons/even-grid.svg", "Even out the grid", () => run("pane.equalize", {}), key("pane.equalize"))))
       .when(win.tiled, el => el.child(button("grid-out", "icons/zoom-out.svg", "Zoom out, keep the grid", () => run("canvas.fit_all", {}), key("canvas.fit_all"))));
   }
 }

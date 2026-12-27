@@ -363,12 +363,49 @@ impl AppWindow {
         Some(el.border_1().border_color(surface.border?))
     }
 
+    /// `canvas.tile`: Grid on or off. A selection that reaches past one kept grid, to another or to
+    /// loose panes, becomes one new grid, split evenly.
+    pub(in crate::window) fn group_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.canvas_state.locked() {
+            let doc = &self.canvas_state.doc;
+            let ids: Vec<String> = doc.with_grids(self.canvas_state.selected.clone()).into_iter()
+                .filter(|id| doc.panes.iter().any(|p| p.id == *id && (self.joins_tiles(p) || doc.shown(p) && doc.grid_of(id).is_some()))).collect();
+            let apart = ids.iter().filter(|id| doc.grid_of(id).is_none()).count();
+            let mut taken = doc.grids.iter().filter(|grid| ids.iter().any(|id| grid.tree.contains(id)));
+            if let Some(first) = taken.next().cloned() && taken.count() + apart > 0 {
+                let members: Vec<_> = doc.panes.iter().filter(|p| ids.contains(&p.id)).collect();
+                let order: Vec<String> = canvas::reading(&members.iter().map(|p| p.rect.array()).collect::<Vec<_>>()).into_iter().map(|i| members[i].id.clone()).collect();
+                let loose: Vec<_> = members.iter().filter(|p| doc.grid_of(&p.id).is_none())
+                    .map(|p| canvas::Stood { id: p.id.clone(), rect: p.rect.array(), size: p.size(), z: p.z }).collect();
+                let most_cols = (first.area[2] / (300. * shell::scale())) as usize;
+                if let Some(tree) = canophy::Split::from_order(&order, self.person.tile_arrangement, most_cols) {
+                    let doc = &mut self.canvas_state.doc;
+                    let old = doc.grids.extract_if(.., |grid| order.iter().any(|id| grid.tree.contains(id))).collect::<Vec<_>>();
+                    let before = old.into_iter().flat_map(|grid| grid.before).chain(loose).collect();
+                    doc.grids.push(canvas::Grid { tree, before, ..first });
+                }
+            }
+        }
+        self.tile_canvas(true, window, cx);
+    }
+
     pub(in crate::window) fn canvas_pane_command(&mut self, name: &str, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
-        if matches!(name, "pane.resize" | "pane.equalize") && !state.locked() {
+        if name == "pane.resize" && !state.locked() {
             return self.fail(format!("{name} requires tile view"));
         }
         if name == "pane.equalize" {
+            if !state.locked() {
+                let Some(id) = state.selected.iter().find(|id| state.doc.grid_of(id).is_some()).cloned() else {
+                    return self.fail("Select a pane of a grid first");
+                };
+                let doc = &mut self.canvas_state.doc;
+                if let Some(grid) = doc.grids.iter_mut().find(|grid| grid.tree.contains(&id)) { grid.tree.equalize(); }
+                doc.seat_grids();
+                self.canvas_changed(cx);
+                self.sync(window, cx);
+                return cx.notify();
+            }
             if let Some(tile) = &mut self.canvas_state.tile {
                 tile.divider_drag = None;
                 if let Some(tree) = &mut tile.tree { tree.equalize(); }

@@ -9461,6 +9461,60 @@ mod tile_tests {
     #[test]
     fn a_grid_stays_on_the_canvas_until_it_is_ungrouped() { in_own_process(KEPT); }
 
+    /// Grid over two kept grids makes one of all their panes, every cell alike.
+    #[test]
+    fn two_grids_group_into_one_even_grid() { in_own_process(JOINED); }
+
+    const JOINED: &str = "window::canvas_view::tile_tests::joined_grids";
+
+    #[gpui::test]
+    fn joined_grids(cx: &mut TestAppContext) {
+        if !running_alone(JOINED) { return; }
+        let (view, cx) = open_window(cx, "joined", "", json!({"id":"root","type":"canvas"}));
+        cx.simulate_resize(gpui::size(gpui::px(1500.), gpui::px(900.)));
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            let at = |i: usize| [(i % 4) as f32 * 700., (i / 4) as f32 * 500.];
+            this.canvas_state.doc.panes = (0..6).map(|i| serde_json::from_value(json!(
+                {"id":format!("t{i}"),"kind":"terminal","props":{"size":[600,400]},"rect":[at(i)[0],at(i)[1],600,400],"z":i})).unwrap()).collect();
+            for i in 0..6 { this.live.insert(format!("t{i}"), json!({})); }
+            let start: Vec<_> = this.canvas_state.doc.panes.iter().map(|p| p.rect.array()).collect();
+            let name = |ids: std::ops::Range<usize>| ids.map(|i| format!("t{i}")).collect::<Vec<_>>();
+            for ids in [name(0..4), name(4..6)] {
+                this.canvas_state.selected = ids;
+                this.run_key("canvas.tile", json!({}), window, cx);
+                this.canvas_state.settle_for_test();
+                this.canvas_command("canvas.fit_all", window, cx);
+                this.canvas_state.settle_for_test();
+            }
+            assert_eq!(this.canvas_state.doc.grids.len(), 2);
+
+            // Evening out works on a grid left on the canvas too.
+            let small = |this: &super::AppWindow| this.canvas_state.doc.panes.iter().skip(4).map(|p| p.rect.w.round()).collect::<Vec<_>>();
+            let even = small(this);
+            let grid = this.canvas_state.doc.grids.iter_mut().find(|g| g.tree.contains("t4")).unwrap();
+            if let crate::canophy::Split::Node { kids, .. } = &mut grid.tree { kids[0].1 = 3.; }
+            this.canvas_state.doc.seat_grids();
+            assert_ne!(small(this), even);
+            this.canvas_state.selected = vec!["t4".into()];
+            this.run_key("pane.equalize", json!({}), window, cx);
+            assert_eq!(small(this), even);
+
+            this.canvas_state.selected = name(0..6);
+            this.run_key("canvas.tile", json!({}), window, cx);
+            this.canvas_state.settle_for_test();
+            let cells: Vec<_> = this.canvas_state.doc.panes.iter().map(|p| p.rect).collect();
+            assert!(this.canvas_state.locked());
+            assert!(cells.iter().all(|r| (r.w - cells[0].w).abs() < 2. && (r.h - cells[0].h).abs() < 2.), "{cells:?}");
+            this.canvas_command("canvas.fit_all", window, cx);
+            this.canvas_state.settle_for_test();
+            assert_eq!(this.canvas_state.doc.grids.len(), 1, "one grid now");
+            this.run_key("canvas.ungroup", json!({"pane":"t0"}), window, cx);
+            this.canvas_state.settle_for_test();
+            assert_eq!(this.canvas_state.doc.panes.iter().map(|p| p.rect.array()).collect::<Vec<_>>(), start, "and each pane still knows where it stood");
+        });
+    }
+
     /// Zooming out leaves the grid standing, a click opens it again, Ungroup puts the panes back.
     #[gpui::test]
     fn kept_grid(cx: &mut TestAppContext) {

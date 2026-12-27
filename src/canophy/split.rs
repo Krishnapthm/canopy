@@ -304,11 +304,23 @@ impl Split {
         self.resize(&path, index, if dir.forward() { step } else { -step }, area, gap, min)
     }
 
+    /// Splits every row and column evenly: a side made of three columns gets three shares.
     pub fn equalize(&mut self) {
-        if let Self::Node { kids, .. } = self {
+        if let Self::Node { axis, kids } = self {
             for (kid, weight) in kids {
-                *weight = 1.;
+                *weight = kid.span(*axis) as f32;
                 kid.equalize();
+            }
+        }
+    }
+
+    /// How many panes stand side by side along `axis`, at the most.
+    fn span(&self, axis: Axis) -> usize {
+        match self {
+            Self::Leaf(_) => 1,
+            Self::Node { axis: own, kids } => {
+                let spans = kids.iter().map(|(kid, _)| kid.span(axis));
+                if *own == axis { spans.sum() } else { spans.max().unwrap_or(1) }
             }
         }
     }

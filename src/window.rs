@@ -3674,7 +3674,7 @@ impl AppWindow {
                 // A number key without a tab does nothing; an agent hears about it.
                 if !self.show_tab(n, window, cx) && !person { return self.fail(format!("no tab {n}")); }
             }
-            "canvas.tile" => self.tile_canvas(true, window, cx),
+            "canvas.tile" => self.group_panes(window, cx),
             "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),

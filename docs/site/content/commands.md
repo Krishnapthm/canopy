@@ -1526,7 +1526,7 @@ Grow the selected tiled pane toward left, right, up or down by px (defaults to t
 
 ## `pane.equalize`
 
-Reset each split in tile view to equal weights.
+Split the open grid evenly, or the selected one left on the canvas.
 
 No arguments.
 

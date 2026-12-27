@@ -56,7 +56,7 @@ The grid fills the space between the two sides, with one line between cells. The
 
 The toolbar tucks away below the grid, with its top edge showing. Move the pointer to the bottom edge or reach it with the keyboard to bring it up. It never resizes a cell. Set `tile.toolbar` to `"shown"` to keep it up.
 
-Drag a pane's dotted grip onto another to swap or split, and drag dividers to resize. `Cmd+Shift+Enter` gives one pane the whole area. A pane's number on the bottom list puts you in its cell.
+Drag a pane's dotted grip onto another to swap or split, and drag dividers to resize. `Cmd+Option+=`, or the button beside **Grid** in the toolbar, splits it evenly again. `Cmd+Shift+Enter` gives one pane the whole area. A pane's number on the bottom list puts you in its cell.
 
 ## leave a grid on the canvas
 
@@ -64,7 +64,7 @@ Zoom out and the grid stays on your canvas as one block, next to your other pane
 
 - **Open it again:** click any of its panes. Set `tile.open_on` to `"double_click"` to need two.
 - **Move it:** drag any of its panes. The block moves whole and the others make room.
-- **Add to it:** select one of its panes with others, then press `Cmd+Shift+G`. A pane you open while the grid is up joins it too.
+- **Add to it:** select one of its panes with others, or with another grid, then press `Cmd+Shift+G`. They become one grid, split evenly. A pane you open while the grid is up joins it too.
 - **Take it apart:** press `Cmd+Shift+G` in the open grid, or pick **Ungroup** in a pane's right-click menu. Each pane goes back to where it was, or to a free spot if that place is taken.
 
 If you would rather have zooming locked in a grid, set `tile.zoom_out` to `"ungroup"`. Then only **Grid** leaves it, and your panes go back.
