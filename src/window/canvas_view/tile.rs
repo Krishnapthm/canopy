@@ -138,7 +138,7 @@ impl AppWindow {
 
     /// Whether the grid is what the center shows, not a tab opened over it.
     pub(in crate::window) fn grid_in_front(&self) -> bool {
-        self.canvas_state.locked() && self.canvas_state.file.is_none() && self.canvas_state.browser_tab.is_none()
+        self.canvas_state.locked() && !self.canvas_behind()
     }
 
     /// How far below its place the tucked toolbar, or the island beside it, is drawn now: `margin`
@@ -484,7 +484,6 @@ impl AppWindow {
             tile.zoomed = Some(id.clone());
         }
         state.selected = vec![id.clone()];
-        state.close_panel_focus = false;
         state.wire.selected = None;
         if let Some(pane) = self.model.pane_of(&id) { self.model.focus_pane(&pane); }
         self.tile_canvas(false, window, cx);

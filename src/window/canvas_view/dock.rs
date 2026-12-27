@@ -164,7 +164,6 @@ impl AppWindow {
         let remembered = state.active_dock.remembered.remove(&space);
         state.active_dock.space = space;
         state.file = remembered.and_then(|tab| state.panel_tabs().find(|saved| **saved == tab).or_else(|| state.panel_tabs().next_back()).cloned());
-        state.close_panel_focus = false;
     }
 }
 
@@ -488,7 +487,6 @@ impl AppWindow {
         let select = id.to_owned();
         let body = div().relative().flex_1().min_h_0().overflow_hidden()
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                this.canvas_state.close_panel_focus = true;
                 if this.canvas_state.doc.panes.iter().any(|pane| pane.id == select && pane.url().is_some()) {
                     this.select_browser_pane(&select);
                 } else {

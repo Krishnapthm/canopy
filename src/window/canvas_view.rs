@@ -179,8 +179,6 @@ pub(super) struct State {
     /// Bumps each time the draft turns dirty, so a discard dialog for older text cannot confirm.
     pub(super) dirty_generation: u64,
     draft_prompt: Option<DraftPrompt>,
-    /// The mouse last went down in an open tab, so the tab owns Cmd+W (WebKit and terminals take key focus without telling GPUI).
-    close_panel_focus: bool,
     editors: Vec<crate::programs::Editor>,
     /// Space ids, most recently entered first, for ctrl-tab (memory only).
     recent: Vec<String>,
@@ -369,6 +367,14 @@ struct Marquee {
     base: Vec<String>,
 }
 
+/// What fills the middle of the window: the canvas, or the one tab open over it.
+pub(super) enum Front<'a> {
+    Canvas,
+    /// A web page expanded from the canvas.
+    Page,
+    Tab(&'a canvas::PanelTab),
+}
+
 impl State {
     /// The mode an editor chose for a file, else the file's default.
     fn file_mode(&self, host: &FileHost, path: &str) -> FileMode {
@@ -383,6 +389,15 @@ impl State {
     /// The file open in the panel, when its active tab is a file.
     pub(super) fn file_path(&self) -> Option<&String> {
         self.file.as_ref().and_then(canvas::PanelTab::file)
+    }
+
+    /// What the user is looking at.
+    pub(super) fn front(&self) -> Front<'_> {
+        match (&self.file, &self.browser_tab) {
+            (Some(tab), _) => Front::Tab(tab),
+            (None, Some(_)) => Front::Page,
+            (None, None) => Front::Canvas,
+        }
     }
 
     pub(super) fn active_panel_pane(&self) -> Option<&str> {
@@ -469,7 +484,6 @@ impl State {
             dirty: HashMap::new(),
             dirty_generation: 0,
             draft_prompt: None,
-            close_panel_focus: false,
             editors: Vec::new(),
             recent: Vec::new(),
             popped: HashMap::new(),
@@ -1636,14 +1650,15 @@ impl AppWindow {
         true
     }
 
-    /// Cmd+W: close the active Files tab when the panel has the focus, else the one selected pane.
+    /// Cmd+W: closes the tab in front, as its close button does; on the canvas, the one selected pane.
     pub(super) fn close_focused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Typing in the orchestrator, Cmd+W closes it, never a pane behind it.
         if self.surface.has_focus(window, cx) { return self.close_orchestrator(window, cx); }
         if let Some(id) = self.popped_pane(window) { return self.run("canvas.close", json!({"pane":id}), window, cx); }
-        // A closed panel has no active tab, so a stale panel click does not swallow the key.
-        if let Some(tab) = self.canvas_state.file.clone().filter(|_| self.canvas_state.close_panel_focus) {
-            return self.close_panel_tab(&tab, window, cx);
+        match self.canvas_state.front() {
+            Front::Tab(tab) => { let tab = tab.clone(); return self.close_panel_tab(&tab, window, cx); }
+            Front::Page => return self.collapse_browser(window, cx),
+            Front::Canvas => {}
         }
         let [id] = self.canvas_state.selected.as_slice() else { return };
         let id = id.clone();
@@ -5090,7 +5105,6 @@ impl AppWindow {
                 // Capture phase: raise and select before the body handles input and can take focus.
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     if e.button != MouseButton::Left { return; }
-                    this.canvas_state.close_panel_focus = false;
                     // A click elsewhere leaves the entered pane.
                     if this.canvas_state.entered() != Some(raise.as_str()) {
                         this.leave_for(&raise, window, cx);
@@ -5361,7 +5375,6 @@ impl AppWindow {
             })
             // Middle drag, or left drag with Space held, starts a camera pan.
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = false; }
                 if (e.button == MouseButton::Left && this.canvas_state.wire.sticky)
                     || this.canvas_input_covered(e.position) || this.canvas_state.locked() { return; }
                 // A press ends any camera motion; a gesture's end also shows mods the panes.
@@ -6120,9 +6133,6 @@ impl AppWindow {
         let width = bounds.borrow().get("canvas-panel").map_or(800., |b| f32::from(b.size.width));
         let panel = div().debug_selector(|| "canvas-panel".into())
             .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("canvas-panel".into(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
-                if e.button == MouseButton::Left { this.canvas_state.close_panel_focus = true; }
-            }))
             .relative().size_full().overflow_hidden().flex().flex_col();
         let docked = state.file.as_ref().and_then(canvas::PanelTab::pane).and_then(|id| self.docked_panel(id, cx));
         if let Some((header, body)) = docked {

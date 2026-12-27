@@ -176,7 +176,7 @@ Resume the saved agent session in its terminal pane. Only the person can run it.
 
 ## `canvas.close_focused`
 
-Close the focused tab, or the one selected canvas pane. A browser closes its active tab, and its last tab closes the pane; with several or no panes selected, nothing closes. Only the person can run it.
+Close the tab in front, or on the canvas the one selected pane. A web page expanded from the canvas goes back to it; with several or no panes selected, nothing closes. Only the user can run it.
 
 No arguments.
 
@@ -261,7 +261,7 @@ Send one pane comment by id, or the full target set when id is omitted, to a run
 
 ## `canvas.pane_dock`
 
-Dock a browser, sim or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
+Dock a browser, sim, PDF, image, visual or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
 
 | Argument | Required |
 |---|---|

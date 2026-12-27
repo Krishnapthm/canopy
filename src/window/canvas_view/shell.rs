@@ -367,7 +367,7 @@ impl AppWindow {
 
     /// Whether an open tab stands in front of the canvas, and so what is on it takes no input.
     pub(super) fn canvas_behind(&self) -> bool {
-        self.canvas_state.file.is_some() || self.canvas_state.browser_tab.is_some()
+        !matches!(self.canvas_state.front(), Front::Canvas)
     }
 
     /// The whole shell around the canvas `area`. `over` draws on the canvas but above an open tab's
@@ -1002,6 +1002,43 @@ mod tests {
         assert_eq!(shown(cx, 4).as_deref(), Some("/w/a.rs"));
         assert_eq!(shown(cx, 5).as_deref(), Some("/w/a.rs"), "a number without a tab does nothing");
         assert_eq!(shown(cx, 1), None);
+
+        // Cmd+W closes the tab in front however it got there, one a press, and then the selected
+        // pane. A pane behind a tab is safe.
+        let picture = crate::mods::app_dir().join("a.png");
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([90, 90, 90, 255])).save(&picture).unwrap();
+        view.update_in(cx, |this, window, cx| {
+            crate::keys::install(crate::keys::parse(include_str!("../../../defaults/keys.macos.json")).unwrap(), cx);
+            let pane = |id: &str, x: f32| serde_json::from_value(json!({"id":id,"kind":"image","props":{"path":picture},"space":"here","rect":[x,0,200,150],"z":1})).unwrap();
+            this.canvas_state.doc.panes.extend([pane("p1", 0.), pane("p2", 400.)]);
+            this.dock_pane("p1", window, cx);
+            this.canvas_state.selected = vec!["p2".into()];
+            this.run_key("canvas.tab", json!({"index":2}), window, cx);
+        });
+        frame(&view, cx, 50);
+        cx.simulate_keystrokes("cmd-w");
+        frame(&view, cx, 50);
+        assert_eq!(order(cx), ["/w/far.rs", "/w/c.rs", "/w/a.rs"]);
+        let kept = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.canvas_state.doc.panes.iter().filter(|p| p.boxed()).map(|p| p.id.clone()).collect::<Vec<_>>());
+        assert_eq!(kept(cx), ["p1", "p2"]);
+
+        // A picture's tab, now in front, moves onto the canvas, which comes forward with it.
+        view.update_in(cx, |this, window, cx| {
+            assert_eq!(this.canvas_state.active_panel_pane(), Some("p1"));
+            this.run_key("canvas.pane_dock", json!({"pane":"p1","docked":false}), window, cx);
+            assert!(!this.canvas_state.doc.docked("p1") && !this.canvas_behind());
+            this.canvas_state.selected = vec!["p2".into()];
+            this.run_key("canvas.tab", json!({"index":2}), window, cx);
+        });
+        frame(&view, cx, 50);
+        for left in [vec!["/w/far.rs", "/w/a.rs"], vec!["/w/far.rs"]] {
+            cx.simulate_keystrokes("cmd-w");
+            frame(&view, cx, 50);
+            assert_eq!((order(cx), kept(cx)), (left.into_iter().map(String::from).collect(), vec!["p1".into(), "p2".into()]));
+        }
+        cx.simulate_keystrokes("cmd-w");
+        frame(&view, cx, 50);
+        assert_eq!(kept(cx), ["p1"], "with no tab in front, the selected pane");
     }
 
     #[test]
