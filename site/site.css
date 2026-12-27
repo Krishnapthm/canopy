@@ -63,7 +63,7 @@ svg { display: block; }
 .plate::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; z-index: 20; }
 .plate.canvas { position: relative; inset: auto; }
 .macro { background: var(--stage); }
-.plate > .desk { position: absolute; right: 0; bottom: 0; width: 1280px; height: 760px; transform-origin: 100% 100%; transform: scale(calc(var(--s, 1) * var(--z, 1))); }
+.plate > .desk { position: absolute; right: 0; bottom: 0; width: 1280px; height: 760px; transform-origin: 100% 100%; transform: scale(var(--s, 1)); }
 .desk .tabs { right: 296px; } .desk .tools { left: calc(50% - 143px); } .desk > .canvas { transition: background-color 1.2s; }
 /* The orchestrator, introduced. What it does stays faint until its prompt has been typed. */
 .intro { margin-top: 1.5rem; } .intro p { margin: 1.5rem 0 0; }
@@ -73,6 +73,7 @@ svg { display: block; }
   #orchestrator > .plate { grid-area: 1 / 1; }
   #orchestrator > .intro { grid-area: 1 / 2; align-self: start; margin: 0; }
   #orchestrator .intro h2 { text-box: trim-start cap alphabetic; }
+  #orchestrator .intro .t-display { font-size: min(var(--t-display), var(--shot) / 30); }
 }
 
 /* The pane list names its current pane, so the header window's toolbar keeps clear of it. */

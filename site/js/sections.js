@@ -82,6 +82,7 @@ function orchestrator() {
   const shut = (p) => { tiles(p); $('.orch', desk).style.translate = `${p * 320}px 0`; $('.tabs', desk).style.right = `${lerp(296, 10, p)}px`; };
   const place = () => { canvas.cam = loose(); canvas.render(); shut(grid.p); };
   // As tall as the first screen's window and three quarters as wide, with the prompts beside it. Drawn at
+    box.parentElement.style.setProperty('--shot', `${h}px`); // the words beside it are sized to fit its height
   // 1:1 where it fits, so it stays sharp.
   const size = () => {
     const f = frame(), small = innerWidth <= 900, w = small ? f.w : f.w * .75, s = small ? Math.max(w / 1280, .56) : Math.min(1, w / 1040), h = small ? 760 * s : f.h;
@@ -99,7 +100,7 @@ function orchestrator() {
   const draw = (p) => { wire.path.style.strokeDasharray = `${p} 1`; wire.from.style.opacity = wire.to.style.opacity = p === 1 ? 1 : 0; };
   const pop = (id) => { count.textContent = `${+count.textContent.split(' ')[0] + 1} on canvas`; gsap.fromTo({ p: 0 }, { p: 0 }, { p: 1, duration: .6, ease: 'power3.out', onUpdate() { show(id, this.targets()[0].p); } }); };
   const reset = () => {
-    gsap.set(desk, { '--z': 1 }); does.forEach((d) => d.classList.remove('on'));
+    does.forEach((d) => d.classList.remove('on'));
     talk.innerHTML = ''; type.textContent = ''; root.style.backgroundColor = ''; count.textContent = '4 on canvas';
     extra.forEach((id) => show(id, 0)); draw(0);
     gsap.killTweensOf(grid); grid.p = 0; shut(0);
@@ -120,14 +121,11 @@ function orchestrator() {
     const t = tl.duration(), typing = ask.length * .045;
     tl.addLabel(`p${i}`, t);
     if (!i) tl.call(reset, null, t);
-    // Lean in on the box while the prompt is typed, then back out to watch the canvas answer.
     tl.call(() => { orch.classList.add('typing'); type.textContent = ''; }, null, t)
-      .to(desk, { '--z': 1.6, duration: .8 }, t)
-      .fromTo({ n: 0 }, { n: 0 }, { n: ask.length, duration: typing, ease: 'none', onUpdate() { type.textContent = ask.slice(0, Math.round(this.targets()[0].n)); } }, t + .6)
+      .fromTo({ n: 0 }, { n: 0 }, { n: ask.length, duration: typing, ease: 'none', onUpdate() { type.textContent = ask.slice(0, Math.round(this.targets()[0].n)); } }, t + .3)
       .fromTo(send, { scale: 1 }, { scale: .82, duration: .1, repeat: 1, yoyo: true, ease: 'none' }, `>.25`)
       .call(() => { orch.classList.remove('typing'); type.textContent = ''; does[i].classList.add('on'); talk.insertAdjacentHTML('beforeend', `<p class="me">${ask}</p>`); while (talk.scrollHeight > talk.clientHeight && talk.childElementCount > 1) talk.firstChild.remove(); })
-      .to(desk, { '--z': 1, duration: .8 }, '>.4')
-      .call(() => { act(); talk.insertAdjacentHTML('beforeend', did.join('')); }, null, '>-.1')
+      .call(() => { act(); talk.insertAdjacentHTML('beforeend', did.join('')); }, null, '>.6')
       .call(() => { talk.insertAdjacentHTML('beforeend', `<div>${say}</div>`); while (talk.scrollHeight > talk.clientHeight && talk.childElementCount > 2) talk.firstChild.remove(); }, null, '>.8')
     tl.set({}, {}, tl.duration() + (i === PROMPTS.length - 1 ? 5 : 3.2));
   });
