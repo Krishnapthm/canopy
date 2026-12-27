@@ -253,6 +253,9 @@ pub(in crate::window) struct Browsers {
     next_view: u64,
     #[cfg(target_os = "macos")]
     pub(super) last_masks: super::browser_mask::MaskCache,
+    /// The comments last drawn in each page, as sent to browser.js (`sync_page_pins`).
+    #[cfg(target_os = "macos")]
+    pub(super) pins: RefCell<HashMap<String, String>>,
     /// Page events into the window; made with the first web view.
     events: Option<async_channel::Sender<(String, u64, Event)>>,
 }
@@ -531,7 +534,10 @@ impl AppWindow {
             keep
         });
         #[cfg(target_os = "macos")]
-        browsers.last_masks.borrow_mut().retain(|key, _| keys.contains(key));
+        {
+            browsers.last_masks.borrow_mut().retain(|key, _| keys.contains(key));
+            browsers.pins.borrow_mut().retain(|key, _| keys.contains(key));
+        }
         browsers.pages.retain(|key, page| {
             let keep = keys.contains(key);
             if !keep {
@@ -738,7 +744,7 @@ impl AppWindow {
             .when(docked && !prototype_active(), |d| d.child(self.browser_button(id, "browser-shot", "icons/camera.svg", "Screenshot", "canvas.browser_shot", cx)))
             .when(!prototype_active(), |d| d.child(self.browser_button(id, "browser-annotate", "icons/pencil.svg", "Annotate", "canvas.browser_annotate", cx)));
         #[cfg(target_os = "macos")]
-        let navigation = navigation.children(send);
+        let navigation = navigation.children(self.page_comments_button(id, cx)).children(send);
         navigation
             .when(docked, |d| d.child(self.pane_color_swatch(id, cx)))
             .children(self.browser_actions(id, host, cx))
@@ -1010,6 +1016,7 @@ impl AppWindow {
             Event::Loaded(load) => {
                 if !page.matches_load(load) { return; }
                 page.load_timer = None;
+                self.load_page_comments(&key, window, cx);
                 // Scripts often render after the load event (React does): let the page settle
                 // before answering. The timer runs only while a load is pending.
                 cx.spawn(async move |this, cx| {
@@ -1120,6 +1127,8 @@ impl AppWindow {
         let Some(page) = self.canvas_state.browsers.pages.get_mut(key).filter(|p| p.view_id == view && p.matches_load(load)) else { return };
         page.loading = false;
         page.load_timer = None;
+        // The new document has no comments drawn in it yet.
+        self.canvas_state.browsers.pins.borrow_mut().remove(key);
         let waiting = std::mem::take(&mut page.waiting);
         let resting = page.live.is_none();
         self.note_browser_url(key, cx);
@@ -1143,6 +1152,15 @@ impl AppWindow {
         if resting { self.rest_page(key, cx); }
         for ask in waiting { self.answer_browser(key, ask); }
         cx.notify();
+    }
+
+    /// Loads the comments saved for the address a page just opened, so they show in it.
+    fn load_page_comments(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.note_browser_url(key, cx);
+        let Some((id, _)) = key.split_once('/') else { return };
+        let Some(target) = self.comment_targets_for_panes(&[id.to_owned()]).pop() else { return };
+        if crate::comments::Store::app_home().has(&target)
+            && let Err(error) = self.load_comment_set(target, window, cx) { self.command_error("Comments", &error, window, cx); }
     }
 
     /// Saves the URL the tab navigated to, including navigation while resting.
@@ -2170,6 +2188,7 @@ impl AppWindow {
     /// Destroys a page's view and forgets that it was live, answering what waited on it with `why`.
     fn release_page(&mut self, key: &str, why: &str) {
         self.canvas_state.browsers.last_masks.borrow_mut().remove(key);
+        self.canvas_state.browsers.pins.borrow_mut().remove(key);
         let Some(page) = self.canvas_state.browsers.pages.get_mut(key) else { return };
         if let Some(native) = page.native.take() { destroy(native); }
         (page.live, page.loading, page.watch) = (None, false, false);
@@ -2300,18 +2319,12 @@ impl AppWindow {
         }
     }
 
-    /// Hides a live web view before showing a kept annotation's existing still.
-    pub(super) fn hide_browser_for_annotation(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        let Some(key) = self.page_key(id) else { return false };
-        let Some(page) = self.canvas_state.browsers.pages.get_mut(&key) else { return false };
-        if page.live.take().is_none() { return false; }
-        self.canvas_state.browsers.last_masks.borrow_mut().remove(&key);
-        if let Some(native) = &page.native {
-            native.view.update(cx, |view, _| { let _ = view.focus_parent(); view.hide(); });
-            super::browser_mask::clear_mask(native.raw.raw());
-        }
-        page.watch = true;
-        true
+    pub(super) fn browser_live(&self, id: &str) -> bool { self.active_page(id).is_some_and(|page| page.live.is_some()) }
+
+    /// Takes a new still of a page at rest: what is drawn in it changed.
+    pub(super) fn refresh_browser_still(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.active_page(id).is_some_and(|page| page.live.is_none())
+            && let Some(key) = self.page_key(id) { self.rest_page(&key, cx); }
     }
 
     /// Steps a live page aside: snapshot, then hide (in `Event::Rested`), so the pane never
@@ -2496,7 +2509,11 @@ impl AppWindow {
                 });
             }
             Ask::Shot(path, tx) => {
+                // An agent's picture is of the page, without the user's comments on it.
+                let _ = raw.raw().evaluate_script("window.__canopy?.veil(true)");
+                let page = raw.clone();
                 snapshot(raw.raw(), None, move |shot| {
+                    let _ = page.raw().evaluate_script("window.__canopy?.veil(false)");
                     let reply = match shot {
                         None => json!({"error": "WebKit could not take the snapshot"}),
                         Some(rgba) => {

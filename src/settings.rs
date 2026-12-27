@@ -516,6 +516,7 @@ person_settings! {
     spaces_width: f32 = 60., "spaces" => "Width of the closed spaces strip in px (52..160).";
     spaces_text_size: f32 = 11., "spaces" => "Size of the space names in the closed strip in px (9..16).";
     spaces_tools: Vec<SpacesTool> = vec![SpacesTool::Usage, SpacesTool::QuickCommands], "spaces" => "The tools at the foot of the spaces strip, top to bottom: usage (a meter per agent) and quick_commands. One left out moves to the tab row's menu.";
+    browser_show_comments: bool = true, "browser" => "Keep your comments drawn on a page after annotating stops. The comments button beside Annotate writes it.";
     visuals_version_on: VisualVersionOn = VisualVersionOn::Turn, "visuals" => "When a visual's working file (index.svg, .png, .html and so on) is kept as a new version: turn (when an agent's turn ends, and before a restore) or save (on every saved change Canopy sees).";
     visuals_keep: u32 = 50, "visuals" => "Versions kept per visual; the oldest are deleted after each new one (0 keeps all).";
     visuals_gitignore: bool = true, "visuals" => "Write .canopy/visuals/.gitignore when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.";

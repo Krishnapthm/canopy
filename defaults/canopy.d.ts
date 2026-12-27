@@ -279,7 +279,7 @@ export type PaneCommentTarget = {
 /** Where a pane comment points; text ranges are UTF-8 byte offsets into the target content. */
 export type PaneCommentAnchor =
   | { kind: "text"; /** UTF-8 byte offsets into the target content. */ start: number; end: number; quote: string }
-  | { kind: "region"; rect: [number, number, number, number] }
+  | { kind: "region"; rect: [number, number, number, number]; within?: { selector: string; offset: [number, number] } | null }
   | { kind: "element"; selector: string; rect: [number, number, number, number] }
   | { kind: "page"; page: number; rect: [number, number, number, number] }
   | { kind: "page_quote"; page: number; quote: string; occurrence: number };

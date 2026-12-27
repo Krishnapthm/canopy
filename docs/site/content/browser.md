@@ -15,13 +15,15 @@ Double-click the page to use it. Click outside, or press `Cmd+Esc`, to rest it a
 
 ## annotate
 
-Click **Annotate** to freeze the page. Then:
+Click **Annotate**, then:
 
 1. Click an element, or drag over an area, and type your note.
 2. Click **Choose agent** if Canopy hasn't picked one.
 3. Click **Send all**.
 
-Your agent gets the note, the address, the element and a marked-up picture. **Pen**, **Box** and **Text** let you draw on the page too. Hold `Space` to use the live page, and press `Esc` to leave.
+Your agent gets the note, the address, the element and a marked-up picture. **Pen**, **Box** and **Text** let you draw on the page too. Scroll to move through the page, hold `Space` to click around in it, and press `Esc` to leave.
+
+Comments stay where you put them. They scroll with the page and are still there after you stop annotating or load it again. The **comments** button beside **Annotate** hides and shows them.
 
 ![A browser pane in annotate mode with a comment on a button](shots/annotate-web)
 
@@ -54,5 +56,6 @@ To stop other agents from steering it, one agent can run `canopy pane lease p2`.
 | --- | --- | --- |
 | `keep_cookies` | unset | Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever. |
 | `open_links` | unset | Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser). |
+| `show_comments` | `true` | Keep your comments drawn on a page after annotating stops. The comments button beside Annotate writes it. |
 
 <!-- /settings -->

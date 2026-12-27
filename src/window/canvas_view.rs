@@ -6240,6 +6240,8 @@ impl AppWindow {
     /// pane's placeholder here is not its content, so it pans.
     fn wheel_pane_owner(&self, position: Point<Pixels>) -> Option<canophy::Owner> {
         let pane = self.canvas_pane_at(position)?;
+        // Annotating is being in the page: the wheel scrolls it.
+        if self.canvas_state.annotations.get(&pane.id).is_some_and(|a| a.takes_wheel()) { return Some(canophy::Owner::Content); }
         Some(match self.placement(&pane.id) {
             canophy::Placement::Popped => canophy::Owner::Canvas,
             at => canophy::wheel_owner(at),
@@ -7911,7 +7913,7 @@ mod input_tests {
         store.save(&crate::comments::CommentSet {
             target: target.clone(),
             revision: Default::default(),
-            comments: vec![crate::comments::Comment::new(crate::comments::Anchor::Region { rect: [0., 0., 1., 1.] }, "Make it blue".into())],
+            comments: vec![crate::comments::Comment::new(crate::comments::Anchor::Region { rect: [0., 0., 1., 1.], within: None }, "Make it blue".into())],
         }).unwrap();
         let left = || store.load(target.clone(), None).unwrap().set.comments.len();
         let calls = || std::fs::read_to_string(project.join("calls")).unwrap_or_default().lines().count();
@@ -8017,7 +8019,7 @@ mod input_tests {
             this.canvas_state.selected = vec![id.clone()];
             this.quote_image(window, cx);
             let (_, anchor) = &this.canvas_state.comment_drafts[&crate::comments::Target::Visual(dir.clone())];
-            assert_eq!(*anchor, crate::comments::Anchor::Region { rect: [0., 0., 40., 30.] });
+            assert_eq!(*anchor, crate::comments::Anchor::Region { rect: [0., 0., 40., 30.], within: None });
         });
 
         // With a page of its own it has an address, and is still not a browser pane.

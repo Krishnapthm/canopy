@@ -72,13 +72,13 @@ pub(super) fn decode_preview(path: &Path, kind: FileKind, svg: gpui::SvgRenderer
 /// region, or a visual's, naming the SVG elements marked so the agent needs no screenshot.
 fn region_comment(pane: &canvas::Pane, path: &str, rect: [f32; 4]) -> (crate::comments::Target, crate::comments::Anchor) {
     let Some(target) = matches!(pane.kind, canvas::Kind::Visual { .. }).then(|| visual_pane::target(path)).flatten() else {
-        return (crate::comments::Target::Image(path.into()), crate::comments::Anchor::Region { rect });
+        return (crate::comments::Target::Image(path.into()), crate::comments::Anchor::Region { rect, within: None });
     };
     // shortcut: the SVG is parsed again per comment (milliseconds for hand-sized drawings); cache the tree if huge ones appear.
     let ids = (crate::visual::Format::of(Path::new(path)) == Some(crate::visual::Format::Svg))
         .then(|| std::fs::read(path).ok().and_then(|bytes| crate::visual::svg_tree(&bytes).ok()))
         .flatten().map(|tree| crate::visual::svg_ids_in(&tree, rect, 3)).unwrap_or_default();
-    let anchor = if ids.is_empty() { crate::comments::Anchor::Region { rect } }
+    let anchor = if ids.is_empty() { crate::comments::Anchor::Region { rect, within: None } }
         else { crate::comments::Anchor::Element { selector: ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(", "), rect } };
     (target, anchor)
 }
