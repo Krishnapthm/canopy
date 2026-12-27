@@ -83,6 +83,9 @@ Terminal and agent panes show their program, folder and branch in the
 header. The split, zoom and close buttons call the same `pane.*` commands.
 In tile view, drop the grip over another tiled pane to swap their positions.
 
+`canvas.fit_all` zooms out of tile view and leaves the grid on the canvas as one block. `canvas.tile`
+with one of its panes selected opens it again, and `canvas.ungroup` with a `pane` takes it apart.
+
 ## `canopy do`
 
 `canopy do <command>` takes `--key value` arguments (JSON for arrays and objects)

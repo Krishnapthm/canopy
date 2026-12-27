@@ -812,6 +812,8 @@ successful reload.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
+- `tile.zoom_out`: what zooming out of a grid does. `"keep"` (default) leaves it on the canvas as one block; `"ungroup"` locks zooming, so only the Grid button leaves it and its panes go back to their places.
+- `tile.open_on`: what opens a grid left on the canvas, a `"click"` (default) or a `"double_click"` on any of its panes.
 - `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
 - `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). `tile.focus_border_color` is the tile view's: unset by default, so the active cell is only raised.
 - `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
@@ -1340,12 +1342,16 @@ including a small herdr-core skill you can install with the user's permission.
   needs it.
 
 Use `canvas.color` to override the theme with a hex color. Omit it to use the theme.
-Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.expand`, `panel.close`.
+Canvas commands: `canvas.zoom_in`, `canvas.zoom_out`, `canvas.zoom_reset`, `canvas.fit`, `canvas.tile`, `canvas.ungroup`, `canvas.expand`, `panel.close`.
 Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
 Tile view (`canvas.tile`) shows the panes on the canvas (two or more selected ones, else all but pinned and popped out
 ones) as one grid between the sides, and locks the canvas camera and pane positions. Drag a split divider to resize
 its two sides, or use `pane.resize` and `pane.equalize`. Use `pane.split`, `pane.close`, `pane.zoom`,
 `pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown.
+Zooming out (pinch, Cmd/Ctrl+wheel, Cmd+Esc or `canvas.fit_all`) leaves the grid on the canvas as one block: its panes
+keep their sizes and move together, and one pane of it cannot be resized alone. A click on any of them, or `canvas.tile`
+with one selected, opens it again. `canvas.tile` in the open grid, or `canvas.ungroup` with a `pane`, takes it apart and
+puts the panes back.
 
 Canvas mouse (Figma style): click selects, drag moves the selection, a drag on empty canvas draws a
 selection box (Shift adds), double-click enters a cell (focuses its terminal; on a

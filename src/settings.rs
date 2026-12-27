@@ -493,6 +493,8 @@ person_settings! {
     tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
+    tile_zoom_out: TileZoomOut = TileZoomOut::Keep, "tile" => "What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid, and its panes go back to their places).";
+    tile_open_on: TileOpenOn = TileOpenOn::Click, "tile" => "What opens a grid that was left on the canvas: a click on any of its panes, or a double_click.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
     tile_focus_border_color: Option<String> = None, "tile" => "Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none.";
@@ -910,6 +912,24 @@ pub enum TileToolbar {
     #[default]
     Tucked,
     Shown,
+}
+
+/// What zooming out of an open grid does (`[tile] zoom_out`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileZoomOut {
+    #[default]
+    Keep,
+    Ungroup,
+}
+
+/// The press that opens a grid left on the canvas (`[tile] open_on`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileOpenOn {
+    #[default]
+    Click,
+    DoubleClick,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

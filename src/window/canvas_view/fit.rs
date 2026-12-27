@@ -116,6 +116,8 @@ impl AppWindow {
     fn row_holds(&self, pane: &canvas::Pane) -> bool {
         let state = &self.canvas_state;
         state.doc.shown(pane) && pane.pinned.is_none() && !state.popped.contains_key(&pane.id) && !self.browser_popped(&pane.id)
+            // A kept grid stands on its own; stepping to it opens it.
+            && state.doc.grid_of(&pane.id).is_none()
             && (pane.terminal().is_none() || canvas::view_allows(&state.doc.view,
                 self.live.get(&pane.id).is_some_and(canvas_agent) || self.paused_agent(pane).is_some()))
     }
@@ -150,13 +152,14 @@ impl AppWindow {
         Some(canophy::Camera::new(shift[0] + along, shift[1], 1.))
     }
 
-    /// Selects pane `id` and fits it. A pane that floats on its own (pinned, popped out) is only
+    /// Selects pane `id` and fits it, or opens the grid it stands in. A pane that floats on its own (pinned, popped out) is only
     /// brought into view.
     pub(super) fn fit_pane(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.uncover_orchestrator(window, cx);
         self.show_canvas(window, cx);
         if self.canvas_behind() { return; }
-        if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
+        self.leave_tile(self.person.tile_zoom_out, window, cx);
+        if self.open_grid(id, window, cx) { return; }
         if !self.canvas_state.doc.panes.iter().any(|p| p.id == id && self.canvas_state.doc.shown(p)) { return; }
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
         let floats = pane.pinned.is_some() || self.canvas_state.popped.contains_key(id) || self.browser_popped(id);
@@ -172,8 +175,9 @@ impl AppWindow {
     }
 
     /// Entering a pane on the canvas fits it (law 5), whatever its kind. A pane that floats on its
-    /// own stays where it is.
+    /// own stays where it is, and one in a kept grid opens the grid.
     pub(super) fn enter_fit(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if person && self.open_grid(id, window, cx) { self.canvas_state.mode = false; return; }
         if self.canvas_state.popped.contains_key(id) || self.fitted() == Some(id) { return; }
         if self.canvas_state.tile.is_some() || self.canvas_behind() { return; }
         if person && self.person.zoom_on_enter { self.stand_fit(id, true, window, cx); } else { self.canvas_state.unfit(); }

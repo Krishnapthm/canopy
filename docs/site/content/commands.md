@@ -52,9 +52,17 @@ No arguments.
 
 ## `canvas.tile`
 
-Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid. Drag a divider to resize its split. Toggle again to restore free canvas positions.
+Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid, or open the kept grid a selected pane is in. Drag a divider to resize its split. Toggle again to ungroup: every pane goes back to its place. canvas.fit_all zooms out and keeps the grid on the canvas.
 
 No arguments.
+
+## `canvas.ungroup`
+
+Take apart the grid the named or last selected pane is in, open or kept on the canvas. Its panes go back to their places, or to a free spot if those are taken.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
 
 ## `canvas.fit`
 

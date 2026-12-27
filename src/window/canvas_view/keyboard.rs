@@ -127,6 +127,7 @@ impl AppWindow {
         let selected = self.canvas_state.selected.last().cloned();
         match name {
             "canvas.mode" => {
+                if self.zoom_out_of_grid(window, cx) { return; }
                 // Leaves the entered cell (it stays selected), or gives the canvas the keyboard.
                 // A live page left behind would keep taking the pointer, so it rests.
                 if let Some(id) = self.canvas_state.entered().map(str::to_owned) { self.rest_live_browser(&id, cx); }
@@ -144,6 +145,8 @@ impl AppWindow {
             "canvas.leave" => {
                 // With Ctrl held, Escape can be a bound key: it still only closes the switcher.
                 if self.end_switch(None, window, cx) { return; }
+                let busy = !self.canvas_state.synced.borrow().is_empty() || self.canvas_state.connecting.is_some();
+                if !busy && self.zoom_out_of_grid(window, cx) { return; }
                 let inside = !self.canvas_state.mode;
                 if inside { self.leave_entered(window, cx); }
                 // Esc ends sync input first. Then, like Figma: cancel a connection, else clear the selection, else go Home.

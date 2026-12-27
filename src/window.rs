@@ -1849,7 +1849,7 @@ impl AppWindow {
             self.terms.insert(id, Term { view, address, focus, _sub: sub });
         }
         // A terminal opened while tiled (Cmd+D) reads at the tiles' size from its first frame.
-        if self.canvas_state.locked() { self.sync_tile_text(cx); }
+        if self.canvas_state.locked() || !self.canvas_state.doc.grids.is_empty() { self.sync_tile_text(cx); }
         let gone: Vec<String> = self.terms.keys().filter(|id| !want_terms.contains(*id)).cloned().collect();
         for id in gone {
             if let Some(t) = self.terms.remove(&id) {
@@ -3670,6 +3670,7 @@ impl AppWindow {
                 if !self.show_tab(n, window, cx) && !person { return self.fail(format!("no tab {n}")); }
             }
             "canvas.tile" => self.tile_canvas(true, window, cx),
+            "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {

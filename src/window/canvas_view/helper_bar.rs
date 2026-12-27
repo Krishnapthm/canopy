@@ -306,7 +306,9 @@ impl AppWindow {
     pub(super) fn pane_helper_menu_items(&self, id: &str, cx: &App) -> Vec<Item> {
         self.canvas_state.doc.panes.iter().find(|p| p.id == id)
             .map(|p| self.helper_actions(p, cx).into_iter()
-                .map(|a| Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true)).collect())
+                .map(|a| Item::new(a.label.to_string(), &a.command, a.args).icon(a.icon.to_string(), true))
+                .chain(self.canvas_state.is_cell(id).then(|| Item::new("Ungroup", "canvas.ungroup", json!({"pane":id})).icon("icons/layout-grid.svg", true)))
+                .collect())
             .unwrap_or_default()
     }
 

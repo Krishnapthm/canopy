@@ -100,6 +100,8 @@ impl AppWindow {
         let all = wire::all(doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
         for w in all.iter().filter(|w| w.born).chain(all.iter().filter(|w| !w.born)) {
             if out.iter().any(|e| (e.key.0 == w.a && e.key.1 == w.b) || (e.key.0 == w.b && e.key.1 == w.a)) { continue; }
+            // Nor does a kept one between its own panes.
+            if doc.grid_of(&w.a).is_some_and(|grid| grid.tree.contains(&w.b)) { continue; }
             if let (Some(a), Some(b)) = (self.wire_cell(doc, &w.a), self.wire_cell(doc, &w.b)) {
                 out.push(Edge { key: (w.a.clone(), w.b.clone()), born: w.born, path: canvas::curve(a, b) });
             }

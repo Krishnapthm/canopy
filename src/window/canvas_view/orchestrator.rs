@@ -501,7 +501,7 @@ impl AppWindow {
             return Err(format!("group {name:?} is not on the canvas in front ({} elsewhere or hidden): go to its space first", away.join(", ")));
         }
         // Tile view tiles the selection when two or more are selected, so leave it, select, enter.
-        if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
+        self.leave_tile(self.person.tile_zoom_out, window, cx);
         self.canvas_state.selected = members.clone();
         self.tile_canvas(true, window, cx);
         Ok(json!({"group": name, "panes": members}))
@@ -995,13 +995,19 @@ impl Canvas for Hands<'_, '_> {
         if tile && tiled.as_ref().is_some_and(Vec::is_empty) { return Ok(None); }
         // Out of tile view first: the layout to come back to is the free one, not the tiles.
         if tiled.is_some() {
-            self.app.tile_canvas(true, self.window, self.cx);
+            self.app.leave_tile(self.app.person.tile_zoom_out, self.window, self.cx);
             if self.app.canvas_state.locked() { return Err("tile view is busy: try again".into()); }
         }
-        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled };
+        let doc = &self.app.canvas_state.doc;
+        let before = Geometry { rest: canvas::Rest::capture(doc), grids: doc.grids.clone(), tiled };
         // The whole space, not what the user has selected.
         self.app.canvas_state.selected.clear();
         if tile {
+            // Kept grids too: their panes join the one grid.
+            if !self.app.canvas_state.doc.grids.is_empty() {
+                let app = &mut *self.app;
+                app.canvas_state.selected = app.canvas_state.doc.panes.iter().filter(|p| app.joins_tiles(p)).map(|p| p.id.clone()).collect();
+            }
             self.app.tile_canvas(true, self.window, self.cx);
             if !self.app.canvas_state.locked() { return Err("tile view needs a terminal on the canvas".into()); }
         } else {
@@ -1012,7 +1018,8 @@ impl Canvas for Hands<'_, '_> {
     }
 
     fn restore(&mut self, geometry: &Geometry) -> Result<(), String> {
-        if self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
+        self.app.leave_tile(crate::settings::TileZoomOut::Ungroup, self.window, self.cx);
+        self.app.canvas_state.doc.grids = geometry.grids.clone();
         self.app.canvas_state.undo = Some(geometry.rest.clone());
         self.app.undo_canvas(self.window, self.cx);
         if let Some(members) = &geometry.tiled {
