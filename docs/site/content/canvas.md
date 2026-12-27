@@ -22,7 +22,7 @@ The toolbar in the middle follows what you are doing. With two or more panes sel
 
 ## fit a pane
 
-Select one pane and press `Cmd+Shift+F`. It sits in the middle of the room between the sides, and stays there as you open or resize them. The other panes line up beside it in number order. Press one of them, or the toolbar's arrows, to slide the row to it.
+Double-click a pane to [work in it](panes#enter-and-leave), or select it and press `Cmd+Shift+F`. It sits in the middle of the room between the sides, and stays there as you open or resize them. The other panes line up beside it in number order. Press one of them, or the toolbar's arrows, to slide the row to it.
 
 Pan or zoom to put every pane back where it was, or press `Cmd+Shift+F` again to go back to your view too. Nothing about your arrangement changes, and a terminal beside the fitted one keeps its size.
 
@@ -82,7 +82,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
 | `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
 | `corner_radius` | unset | Pane corner radius on the free canvas in px (0..32); unset follows the layout. |
-| `zoom_on_enter` | unset | Zoom the canvas to a pane when you enter it, then restore the previous view when you leave. |
+| `zoom_on_enter` | unset | Fit a pane between the sides when you enter it, then restore the previous view when you leave. |
 | `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
 | `space_fill` | `0.04` | Space card tint on Home (0..1). |
 

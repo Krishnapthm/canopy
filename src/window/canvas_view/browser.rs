@@ -1700,7 +1700,7 @@ impl AppWindow {
         match self.wake_browser_result(id, window, cx) {
             Ok(()) => if !self.canvas_state.doc.docked(id) {
                 self.canvas_state.mode = false;
-                if entering { self.enter_zoom(id, true, window, cx); }
+                if entering { self.enter_fit(id, true, window, cx); }
             },
             Err(e) => self.toast(Toast { title: "Page not opened".into(), body: Some(e), level: Level::Error, action: None }, window, cx),
         }
@@ -2129,7 +2129,7 @@ impl AppWindow {
     /// rested the usual way. Called by every way out: the command, Escape, any space tab, close.
     pub(super) fn collapse_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(id) = self.canvas_state.browser_tab.take() else { return };
-        if !self.canvas_state.mode { self.leave_zoom(window, cx); }
+        if !self.canvas_state.mode { self.leave_entered(window, cx); }
         self.canvas_state.mode = true;
         let frame = self.canvas_state.doc.panes.iter().find(|p| p.id == id).map(|p| self.host_frame(p));
         if let (Some(frame), Some(native)) = (frame, self.active_page(&id).and_then(|p| p.native.as_ref())) {

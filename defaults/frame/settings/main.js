@@ -569,7 +569,7 @@ export default class Settings extends View {
         this.row(t, "Bottom list", "What the numbered list at the bottom shows.", this.choice("bar_panes", [["agents", "Agents"], ["all", "All panes"]])),
         this.row(t, "New browser or simulator", "Where one opens when nothing says where.", this.choice("canvas_new_browser", [["tab", "As a tab"], ["canvas", "On the canvas"]])),
         this.row(t, "Fit padding", "The most room beside a fitted pane.", this.number(t, "canvas_fit_padding", 64, 8, 0, 256, (v) => `${Math.round(v)} px`)),
-        this.row(t, "Zoom on pane entry", "Zoom to 100% when you enter a pane, then restore your view when you leave.", this.onOff("zoom_on_enter", true)),
+        this.row(t, "Fit on pane entry", "A pane you enter fills the space between the sides. Your view comes back when you leave.", this.onOff("zoom_on_enter", true)),
         this.row(t, "Push neighbours", "Panes move each other apart: as you drag, when you drop, or never, so they overlap.", this.choice("canvas_push", [["live", "Live"], ["drop", "On drop"], ["off", "Off"]])),
         this.row(t, "Pane color", "How a pane's color shows. Auto follows the layout.", this.choice("canvas_pane_color", [["auto", "Auto"], ["border", "Border"], ["haze", "Haze"]])),
       ]))

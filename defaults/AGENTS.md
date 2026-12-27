@@ -828,7 +828,7 @@ successful reload.
 - `tile.new_pane_cwd`: start a split terminal in the source's directory (`"follow"`, default) or `"home"`.
 - `tile.resize_step`: keyboard resize distance in px (default 40, range 1..1024).
 - `tile.focus_follows_mouse`: focus a tiled pane when the pointer enters it (default false).
-- `canvas.zoom_on_enter` is on by default. Entering a pane zooms the canvas to 100%. Leaving restores the previous view if you kept the entry view.
+- `canvas.zoom_on_enter` is on by default. Entering a pane (double-click, Enter) fits it at 100% between the sides, like `Cmd+Shift+F`. Leaving puts every pane and the view back, unless the user panned or zoomed. Off: entering moves nothing.
 - `canvas.pane_color`: how a colored pane shows it on the free canvas. `"auto"` (default: a line in the docked layout, light in islands), `"border"` or `"haze"`.
 - `canvas.push`: "live" (default) pushes neighbours while dragging; "drop" waits for release; "off" never pushes, so cells may overlap (Home still keeps spaces apart).
 - `app.run_in_background` is off by default, so Quit ends the app and leaves only the core running. on macOS, turning it on keeps a Dock tile after Quit while terminals run. the menu bar icon shows whenever Canopy is open, whatever this setting says. choose **Open Canopy** to reopen the app or **Quit Completely** to stop the core and its terminals after confirmation.

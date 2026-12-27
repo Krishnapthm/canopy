@@ -32,8 +32,9 @@ it. A panel that floats over the canvas takes no room, and fitting keeps clear o
 
 **4. Zoom never changes a terminal's grid.** Resizing reflows it during the drag.
 
-**5. With Zoom on pane entry enabled, entering a pane eases the camera to 100%.** Leaving
-restores the view from before entry unless you pan or zoom while inside.
+**5. Entering a pane fits it (law 13), whatever its kind.** Leaving puts back the view from
+before entry, unless you panned or zoomed while inside. A pane that was fitted already stays
+fitted. `canvas.zoom_on_enter = false` leaves everything where it is, and so does an agent.
 
 **6. A new file-backed pane fits its content to the visible canvas at 100%.** Images and
 first PDF pages keep their proportions, and a text preview opens as a reading column. The
@@ -90,7 +91,8 @@ sides rest, not on every frame of a drag.
 
 Every other pane of the place stands in one row with it (`open::fit_row`), in pane-number order,
 32 px apart, with the same top and height, so nothing overlaps. Stepping to another pane only moves
-the camera, and a press on a neighbour steps to it. Only the fitted terminal's grid is resized: a
+the camera, and a press on a neighbour steps to it (a double-click enters the pane its first press stepped to,
+whatever slid under the pointer since). Only the fitted terminal's grid is resized: a
 neighbour keeps its own grid, drawn in the row's box (`Reflow::Keep`). Panes that float (pinned,
 popped out, tabs) are not in the row, and only the pinned ones are drawn over it. A pane that opens or closes joins or leaves the row.
 
