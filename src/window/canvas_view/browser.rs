@@ -99,10 +99,7 @@ fn open_in_label() -> String {
     open_in(default_browser_name().as_deref())
 }
 
-/// The rows of the ⋯ menu as `[label, command, args]`; a null command is a section label.
-/// The current viewport, cookie and link choices are checked.
 /// The pop-out window's header, in window px: the row a tab has.
-#[cfg(target_os = "macos")]
 const POP_HEADER: f32 = 44.;
 
 /// How much of a browser's header fits.
@@ -122,6 +119,8 @@ impl HeaderRoom {
     }
 }
 
+/// The rows of the ⋯ menu as `[label, command, args]`; a null command is a section label.
+/// The current viewport, cookie and link choices are checked.
 fn menu_items(id: &str, viewport: Option<[f32; 2]>, keep: settings::KeepCookies, links: settings::OpenLinks, open_in: &str) -> Vec<Item> {
     let at = json!({"pane": id});
     let mut items = vec![
@@ -1156,6 +1155,7 @@ impl AppWindow {
         page.loading = false;
         page.load_timer = None;
         // The new document has no comments drawn in it yet.
+        #[cfg(target_os = "macos")]
         self.canvas_state.browsers.pins.borrow_mut().remove(key);
         let waiting = std::mem::take(&mut page.waiting);
         let resting = page.live.is_none();
