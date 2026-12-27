@@ -72,13 +72,13 @@ pub(super) fn decode_preview(path: &Path, kind: FileKind, svg: gpui::SvgRenderer
 /// region, or a visual's, naming the SVG elements marked so the agent needs no screenshot.
 fn region_comment(pane: &canvas::Pane, path: &str, rect: [f32; 4]) -> (crate::comments::Target, crate::comments::Anchor) {
     let Some(target) = matches!(pane.kind, canvas::Kind::Visual { .. }).then(|| visual_pane::target(path)).flatten() else {
-        return (crate::comments::Target::Image(path.into()), crate::comments::Anchor::Region { rect });
+        return (crate::comments::Target::Image(path.into()), crate::comments::Anchor::Region { rect, within: None });
     };
     // shortcut: the SVG is parsed again per comment (milliseconds for hand-sized drawings); cache the tree if huge ones appear.
     let ids = (crate::visual::Format::of(Path::new(path)) == Some(crate::visual::Format::Svg))
         .then(|| std::fs::read(path).ok().and_then(|bytes| crate::visual::svg_tree(&bytes).ok()))
         .flatten().map(|tree| crate::visual::svg_ids_in(&tree, rect, 3)).unwrap_or_default();
-    let anchor = if ids.is_empty() { crate::comments::Anchor::Region { rect } }
+    let anchor = if ids.is_empty() { crate::comments::Anchor::Region { rect, within: None } }
         else { crate::comments::Anchor::Element { selector: ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(", "), rect } };
     (target, anchor)
 }
@@ -179,7 +179,7 @@ impl AppWindow {
     ) -> AnyElement {
         let source = Path::new(path);
         let title = source.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let detail = source.parent().unwrap_or(source).to_string_lossy().into_owned();
+        let detail = super::header_folder(source);
         let target = crate::comments::Target::Image(source.to_owned());
         self.pane_card(card, "icons/image.svg".into(), title, detail, None, self.image_body(card, path, target, cx), camera, cx)
     }
@@ -199,7 +199,7 @@ impl AppWindow {
             self.canvas_state.doc.camera.zoom()
         };
         // Children are clipped to a square, so on the canvas the image rounds its own corners like the frame.
-        let corner = wpx(if self.canvas_state.doc.docked(&id) { 0. } else { (self.canvas_corner_radius() - canophy::layout::BORDER).max(0.) });
+        let corner = wpx(if self.canvas_state.doc.docked(&id) { 0. } else { (self.canvas_corner_radius(cx) - canophy::layout::BORDER).max(0.) });
         let selection = self
             .canvas_state
             .region

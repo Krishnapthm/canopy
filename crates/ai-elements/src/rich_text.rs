@@ -4,7 +4,7 @@
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui::{
-    App, AppContext as _, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
+    App, AppContext as _, Bounds, CursorStyle, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId,
     IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, StyledText,
     TextLayout, TextRun, Window, fill, outline, point, px, size,
 };
@@ -37,6 +37,8 @@ pub(crate) struct RichText {
     text: SharedString,
     styled: StyledText,
     chips: Vec<Range<usize>>,
+    /// Rounded fills behind ranges of the text, such as the changed part of a diff line.
+    tints: Vec<(Range<usize>, Hsla)>,
     links: Vec<(Range<usize>, SharedString)>,
     on_link: Option<OnLink>,
     tip: Option<Tip>,
@@ -47,8 +49,9 @@ impl RichText {
     /// `runs` must cover `text` exactly.
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>, runs: Vec<TextRun>) -> Self {
         let text = text.into();
-        Self { id: id.into(), styled: StyledText::new(text.clone()).with_runs(runs), text, chips: vec![], links: vec![], on_link: None, tip: None, marker: None }
+        Self { id: id.into(), styled: StyledText::new(text.clone()).with_runs(runs), text, chips: vec![], tints: vec![], links: vec![], on_link: None, tip: None, marker: None }
     }
+    pub fn tints(mut self, tints: Vec<(Range<usize>, Hsla)>) -> Self { self.tints = tints; self }
     pub fn chips(mut self, chips: Vec<Range<usize>>) -> Self { self.chips = chips; self }
     pub fn links(mut self, links: Vec<(Range<usize>, SharedString)>, on_link: Option<OnLink>) -> Self {
         self.links = links;
@@ -156,6 +159,13 @@ impl Element for RichText {
                 // `px-1.5` around the text, and no taller than the line.
                 let chip = Bounds::new(point(b.left() + z, b.top() + z), size((b.size.width - z * 2.).max(px(0.)), b.size.height - z * 2.));
                 window.paint_quad(fill(chip, t.muted.opacity(0.7)).corner_radii(z * (RADIUS_SM - 2.)));
+            }
+        }
+        for (range, color) in &self.tints {
+            if !self.text.is_char_boundary(range.start) || !self.text.is_char_boundary(range.end) || range.end > self.text.len() { continue; }
+            for b in boxes(&layout, &self.text, range.clone()) {
+                let fill_at = Bounds::new(point(b.left(), b.top() + z), size(b.size.width, b.size.height - z * 2.));
+                window.paint_quad(fill(fill_at, *color).corner_radii(z * 4.));
             }
         }
         if let Some(marker) = self.marker

@@ -13,8 +13,7 @@ use gpui::{
     prelude::*, relative, size,
 };
 
-use crate::theme::{RADIUS_LG, RADIUS_MD, RADIUS_SM};
-use crate::{Icon, Tokens, shadow_md, u};
+use crate::{Icon, OnSurface, Tokens, u};
 
 /// What a row is. Only an item can be highlighted or picked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -81,7 +80,7 @@ impl MenuItem {
     pub fn add_attachments() -> Self { Self::new(Self::ATTACH, "Add photos or files").icon("image") }
 
     /// The height in CSS px of a menu with `items` plain entries: border, padding and 32 per row.
-    pub fn menu_height(items: usize) -> f32 { 10. + 32. * items as f32 }
+    pub fn menu_height(items: usize) -> f32 { 12. + 30. * items as f32 }
 }
 
 /// What the person did with an open [`Menu`].
@@ -295,14 +294,14 @@ impl Menu {
                 let label = item.label.clone();
                 move || format!("menu-{label}")
             })
-            .relative().flex().flex_none().items_center().gap(u(8.)).px(u(8.)).py(u(6.)).rounded(u(RADIUS_SM)).min_w_0()
+            .relative().flex().flex_none().items_center().gap(u(9.)).px(u(8.)).py(u(6.)).rounded(u(7.)).min_w_0()
             .when_some(item.source.clone(), |d, source| d.tooltip(move |_, cx| cx.new(|_| crate::tooltip::Tooltip(source.clone())).into()))
-            .text_size(u(14.)).line_height(u(20.))
-            .when(on, |d| d.bg(t.accent).text_color(t.accent_foreground))
+            .text_size(u(13.)).line_height(u(18.)).text_color(if on { t.foreground } else { t.muted_foreground })
+            .when(on, |d| d.bg(t.selected))
             .when(item.disabled, |d| d.opacity(0.5))
             .children(anchor)
             .when_some(item.checked, |d, checked| d.child(div().flex_none().size(u(16.)).when(checked, |d| d.child(Icon::new("check-lucide").color(t.muted_foreground)))))
-            .when_some(item.icon.clone(), |d, icon| d.child(div().flex_none().mr(u(8.)).child(Icon::new(icon).color(t.muted_foreground))))
+            .when_some(item.icon.clone(), |d, icon| d.child(div().flex_none().child(Icon::new(icon))))
             // The badge drops under the label when both do not fit.
             .child(div().flex().flex_auto().flex_wrap().items_center().gap_x(u(8.)).gap_y(u(2.)).min_w_0()
                 .child(div().flex().items_center().gap(u(6.)).max_w_full().min_w_0()
@@ -329,8 +328,8 @@ impl Menu {
         let (rows, at) = match sub { Some(s) => (&self.items[s.parent].submenu, s.highlighted), None => (&self.items, self.highlighted) };
         let back = sub.filter(|_| place == Place::Instead).map(|s| {
             div().id("menu-back").role(Role::MenuItem).aria_label("Back").debug_selector(|| "menu-back".into())
-                .flex().flex_none().items_center().gap(u(8.)).px(u(8.)).py(u(6.)).rounded(u(RADIUS_SM)).text_size(u(14.)).line_height(u(20.))
-                .hover(|d| d.bg(t.accent))
+                .flex().flex_none().items_center().gap(u(9.)).px(u(8.)).py(u(6.)).rounded(u(7.)).text_size(u(13.)).line_height(u(18.)).text_color(t.muted_foreground)
+                .hover(|d| d.bg(t.selected).text_color(t.foreground))
                 .child(Icon::new("chevron-left").color(t.muted_foreground))
                 .child(div().min_w_0().truncate().child(self.items[s.parent].label.clone()))
                 .on_click(cx.listener(|this, _, _, cx| { this.back(); cx.notify(); }))
@@ -346,14 +345,13 @@ impl Menu {
             .children(back)
             .children(rows);
         div().id(if sub.is_some() { "submenu" } else { "menu" }).role(Role::Menu).occlude()
-            .flex().flex_col().min_h_0().min_w(u(128.)).max_w_full().p(u(4.)).overflow_y_scroll()
+            .flex().flex_col().min_h_0().min_w(u(128.)).max_w_full().p(u(5.)).overflow_y_scroll()
             .when_some(self.panel_width(window), |d, width| {
                 let beside = sub.is_some() && place != Place::Instead;
                 d.w(if beside { width.min(self.room(window).0) } else { width })
             })
-            .rounded(u(if self.width.is_some() { RADIUS_LG } else { RADIUS_MD })).border_1().border_color(t.border)
-            .bg(t.popover).text_color(t.popover_foreground).font_family(t.font_sans.clone())
-            .shadow(shadow_md(window.rem_size())).whitespace_nowrap().font_weight(gpui::FontWeight::NORMAL)
+            .surface(&t.surfaces.raised, window.rem_size()).rounded(u(11.)).text_color(t.popover_foreground).font_family(t.font_sans.clone())
+            .whitespace_nowrap().font_weight(gpui::FontWeight::NORMAL)
             .child(list)
             .children(pinned)
     }

@@ -12,19 +12,23 @@ Press `?` in canvas mode for the full list, or hold `Cmd` to see each button's k
 | `Cmd+Esc` or `Cmd+J` | Leave the pane you are typing in |
 | `Cmd+K` or `Cmd+P` | Go to a space, terminal or file |
 | `Cmd+Shift+P` | Command palette |
-| `Cmd+Shift+O` | Show or hide the orchestrator |
+| `Cmd+B` | Show or hide the files and spaces on the left |
+| `Cmd+Option+B` or `Cmd+Shift+O` | Show or hide the orchestrator on the right |
 | `Cmd+,` | Settings |
 | `Cmd+N` | New space |
-| `Cmd+1` to `Cmd+9` | Go to a space |
+| `Cmd+1` to `Cmd+9` | Go to a tab, `Cmd+1` is the canvas |
+| `Cmd+Option+1` to `Cmd+Option+9` | Go to a space |
 | `Cmd+Shift+H` | Home |
-| `Ctrl+Tab` | Previous space |
-| `Cmd+T` | New terminal, or a new tab in a selected browser |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Switch panes |
+| `Cmd+T` | New terminal, or another page next to a selected browser |
 | `Cmd+Shift+T` | New terminal like the selected one |
 | `Cmd+D` / `Cmd+Shift+D` | Split right / down |
+| `Cmd+W` | Close the open tab, or on the canvas the selected pane |
 | `Cmd+Shift+W` | Close the selected pane |
 | `Cmd+Shift+F` | Fit the selection |
 | `Cmd+Shift+G` | Tile view |
 | `Cmd+Shift+Enter` | Zoom one split |
+| `Cmd+Option+=` | Split a grid evenly |
 | `Cmd+Option` + arrows | Focus the pane in that direction |
 | `Cmd+Shift+A` / `Cmd+Z` | Arrange / undo layout |
 | `Cmd+=` / `Cmd+-` / `Cmd+0` | Zoom in / out / 100% |
@@ -45,7 +49,6 @@ These work when you are not typing in a pane.
 | `f` | Fit the selection, press again to go back |
 | `Shift+1` / `Shift+0` | Fit everything / 100% |
 | `Shift+A` / `a` | Arrange again / choose an arrangement |
-| `x` | Collapse the selected terminal |
 | `Cmd+Enter` | Sync input across selected terminals |
 | `Backspace` | Close the selection |
 | `Esc` | Step back: stop sync, cancel, deselect, then Home |
@@ -62,7 +65,7 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 [keys.global]
 "cmd-d" = "pane.split:right"        # bind a key to a command
 "cmd-shift-d" = ""                  # unbind a shipped key
-"cmd-alt-r" = { command = "layout.resize", args = { id = "sidebar", px = 240 } }
+"cmd-alt-r" = { command = "pane.split", args = { direction = "right" } }
 
 [keys.terminal]
 "ctrl-left" = "send:\u001bb"        # type text into the terminal
@@ -74,7 +77,8 @@ Shortcuts live in `[keys.<section>]` tables. Each table changes only the keys yo
 | `global` | the whole window |
 | `terminal` | a focused terminal |
 | `canvas-mode` | the canvas when no pane is entered, single keys only (no sequences) |
-| `"layout:<name>"` | while that layout is shown, for example `"layout:main"` |
+| `canvas` | any layout with the canvas, which both of Canopy's have |
+| `"layout:<name>"` | while that layout is shown, for example `"layout:islands"` |
 | `"mod:<name>"` | while that mod has focus |
 
 An action is a command with its first argument after a colon (`pane.split:right`), a table with `command` and `args`, `send:<text>`, a mod command (`<mod>.<command>`), or `terminal`. Run `canopy commands` to list every command.

@@ -49,6 +49,7 @@ A skill is a guide the agent opens only when it needs it. Until then it sees one
 | --- | --- | --- |
 | `open_plans` | `true` | Open supported agents' plan reviews in Canopy. |
 | `plan_approve` | `"auto"` | Mode Claude continues in after Approve or Approve with comments in a Canopy plan review: auto, accept_edits or manual. Codex keeps its own chooser. |
+| `plan_view` | `"grid"` | Where a session's plan opens: grid (on the canvas, beside its session, both filling the space between the sides) or tab. While you work in something else a toast opens the grid. |
 | `plan_revision` | `"show"` | When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text). |
 | `integration` | `"auto"` | Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off. |
 | `integration_off_for` | `[]` | Agents (programs.json keys such as "codex") that get no Canopy skill or hooks while integration is auto. |

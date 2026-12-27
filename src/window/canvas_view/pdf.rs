@@ -103,7 +103,7 @@ fn view_marks(comments: &[crate::comments::Comment], legacy: &[canvas::PdfMark])
                     h: rect[3],
                 }),
             ),
-            Anchor::Text { .. } | Anchor::Region { .. } | Anchor::Element { .. } => continue,
+            Anchor::Text { .. } | Anchor::Region { .. } | Anchor::Element { .. } | Anchor::Line { .. } => continue,
         };
         let Some(page) = page else { continue };
         marks.push(Highlight {
@@ -266,8 +266,8 @@ impl AppWindow {
             let id = pane.id.clone();
             view.update(cx, |view, cx| {
                 view.set_show_header(false, cx);
-                // Panes rest fit to width: the helper bar's reset zoom and Cmd+0 come back to it.
-                view.set_home_fit(FitMode::Width, cx);
+                // Panes rest with the whole page in view: the helper bar's reset zoom and Cmd+0 come back to it.
+                view.set_home_fit(FitMode::Page, cx);
                 view.set_highlights(initial_marks, cx);
                 let owner = weak.clone();
                 let target = target.clone();
@@ -386,39 +386,15 @@ impl AppWindow {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let detail = path.parent().unwrap_or(path).to_string_lossy().into_owned();
+        let detail = super::header_folder(path);
         let target = Target::Pdf(path.to_path_buf());
-        let header = self.comment_header(&target, cx).map(|comments| {
-            div()
-                .h_full().px(wpx(12.))
-                .flex()
-                .items_center()
-                .gap(wpx(8.))
-                .child(
-                    svg()
-                        .path("icons/file-text.svg")
-                        .size(wpx(16.))
-                        .text_color(c("foreground")),
-                )
-                .child(div().min_w_0().truncate().child(title.clone()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(c("muted-foreground"))
-                        .child(detail.clone()),
-                )
-                .child(comments)
-                .child(self.pane_color_swatch(&card.id, cx))
-                .into_any_element()
-        });
+        let comments = self.comment_header(&target, cx).map(|comments| HeaderExtra::Trailing(comments.into_any_element()));
         Some(self.pane_card(
             card,
             "icons/file-text.svg".into(),
             title,
             detail,
-            header,
+            comments,
             body.into_any_element(),
             camera,
             cx,

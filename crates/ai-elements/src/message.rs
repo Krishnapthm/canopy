@@ -1,4 +1,4 @@
-//! `Message`, `MessageContent`, `MessageResponse`, `MessageActions` and `MessageAction`.
+//! `Message`, `MessageContent`, `MessageResponse` and `MessageAction`.
 
 use std::rc::Rc;
 
@@ -11,19 +11,21 @@ use gpui_base::{Text, TextView, TextViewState, TextViewStyle};
 use crate::code_block::Highlighter;
 use crate::markdown::{Blocks, Ctx};
 use crate::rich_text::RichText;
-use crate::theme::RADIUS_LG;
 use crate::{Button, ButtonSize, Icon, Tokens, Variant, u};
 
 /// Who wrote a message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role { User, Assistant }
 
-/// One entry of the thread, at most 95% wide; a person's sits on the right.
+/// One entry of the thread; a person's sits on the right.
 #[derive(IntoElement)]
-pub struct Message { id: ElementId, role: Role, children: Vec<AnyElement> }
+pub struct Message { id: ElementId, role: Role, action: Option<MessageAction>, children: Vec<AnyElement> }
 
 impl Message {
-    pub fn new(id: impl Into<ElementId>, role: Role) -> Self { Self { id: id.into(), role, children: vec![] } }
+    pub fn new(id: impl Into<ElementId>, role: Role) -> Self { Self { id: id.into(), role, action: None, children: vec![] } }
+    /// A button that shows while the pointer is over the message and takes no room of its own:
+    /// left of a person's bubble, and in the gap under an answer's end.
+    pub fn action(mut self, action: MessageAction) -> Self { self.action = Some(action); self }
 }
 
 impl ParentElement for Message {
@@ -32,11 +34,27 @@ impl ParentElement for Message {
 
 impl RenderOnce for Message {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        let row = div().id(self.id).w(relative(0.95)).min_w_0().flex().flex_col().gap(u(6.)).children(self.children);
-        div().w_full().min_w_0().flex().flex_col().map(|d| match self.role {
-            Role::User => d.items_end().child(row.items_end()),
-            Role::Assistant => d.items_start().child(row),
-        })
+        let group = SharedString::from(self.id.to_string());
+        let action = self.action.map(|action| {
+            let selector = group.clone();
+            div().flex_none().debug_selector(move || format!("{selector}-copy")).child(action.reveal(group.clone()))
+        });
+        let mut children = self.children;
+        let row = div().id(self.id).w_full().min_w_0().flex().flex_col().gap(u(6.));
+        match self.role {
+            Role::User => {
+                // The bubble is the last child; anything before it is what came with it.
+                let last = action.and_then(|action| children.pop().map(|bubble| div().group(group).w_full().flex().justify_end()
+                    .items_end().gap(u(6.)).child(action).child(bubble)));
+                row.items_end().children(children).children(last)
+            }
+            // The button hangs 19 under the text, inside the group so the pointer reaches it.
+            Role::Assistant => match action {
+                Some(action) => row.group(group).relative().pb(u(19.)).mb(u(-19.)).children(children)
+                    .child(div().absolute().right_0().bottom_0().child(action)),
+                None => row.children(children),
+            },
+        }
     }
 }
 
@@ -55,10 +73,10 @@ impl ParentElement for MessageContent {
 impl RenderOnce for MessageContent {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = Tokens::of(cx);
-        div().max_w_full().min_w_0().flex().flex_col().gap(u(8.)).overflow_hidden().text_size(u(14.)).line_height(u(20.))
+        div().min_w_0().flex().flex_col().gap(u(8.)).overflow_hidden().text_size(u(13.)).line_height(u(19.))
             .text_color(t.foreground).font_family(t.font_sans.clone())
             .map(|d| match self.role {
-                Role::User => d.rounded(u(RADIUS_LG)).bg(t.secondary).px(u(16.)).py(u(12.)),
+                Role::User => d.max_w(relative(0.85)).rounded(u(14.)).bg(t.selected).px(u(13.)).py(u(9.)),
                 Role::Assistant => d.w_full(),
             })
             .children(self.children)
@@ -95,7 +113,7 @@ impl RenderOnce for MessageResponse {
         let t = Tokens::of(cx);
         let id = self.state.entity_id();
         self.ctx.source = Text::from(TextView::new(&self.state)).get_text(cx);
-        let base = div().min_w_0().max_w_full().text_size(u(14.)).line_height(u(20.)).text_color(t.foreground);
+        let base = div().min_w_0().max_w_full().text_size(u(13.)).line_height(u(19.)).text_color(t.foreground);
         if self.plain {
             let text = self.ctx.source;
             let run = TextRun { len: text.len(), font: font(t.font_sans.clone()), color: t.foreground, background_color: None, underline: None, strikethrough: None };
@@ -106,24 +124,6 @@ impl RenderOnce for MessageResponse {
         let style = TextViewStyle::default().with_foreground(t.foreground).with_selection(t.selection).with_dark(t.dark)
             .with_paragraph_gap(gpui::rems(0.));
         base.child(TextView::new(&self.state).style(style).selectable(false).plugin(Blocks(ctx)))
-    }
-}
-
-/// The row of actions under a message.
-#[derive(IntoElement, Default)]
-pub struct MessageActions { children: Vec<AnyElement> }
-
-impl MessageActions {
-    pub fn new() -> Self { Self::default() }
-}
-
-impl ParentElement for MessageActions {
-    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) { self.children.extend(elements); }
-}
-
-impl RenderOnce for MessageActions {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div().flex().flex_wrap().items_center().gap(u(4.)).children(self.children)
     }
 }
 

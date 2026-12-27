@@ -97,6 +97,11 @@ pub(super) struct SimScreen {
 impl EventEmitter<SimEvent> for SimScreen {}
 
 impl SimScreen {
+    /// What a touch does first: keys go to the device.
+    pub(super) fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
+        self.focus.focus(window, cx);
+    }
+
     pub fn new(pane: String, device: Device, cx: &mut Context<Self>) -> Self {
         let device_type = device.device_type.clone();
         // shortcut: the bezel's corner fill takes the theme's canvas color now; a theme switch keeps the old fill until the pane reopens.

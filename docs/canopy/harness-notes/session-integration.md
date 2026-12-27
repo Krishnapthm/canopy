@@ -381,3 +381,9 @@ config homes, a dead loopback API address and no model turn.
 - **Codex CLI 0.177.3, no environment hook.** Only `CODEX_HOME` relocates the
   whole config; no variable adds hooks or config overrides. A typed `codex`
   therefore gets the global skill but not Canopy's hooks.
+- **Claude Code 2.1.358, plan mode before approval.** `claude -p
+  --permission-mode plan` with a throwaway config and a local endpoint that
+  refuses every request: the UserPromptSubmit hook input carries
+  `permission_mode: "plan"`, SessionStart's does not. So a hook can tell that a
+  session is planning before ExitPlanMode asks. Not checked: the interactive
+  TUI, switching modes mid-session, and the hooks around writing the plan file.

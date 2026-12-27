@@ -158,7 +158,7 @@ export default class Palette extends View {
         command: { name: "mod.clone", args: {} },
       } });
     } else {
-      run(e.name, e.name === "layout.clone" ? { name: shared("layout") ?? "main" } : e.args);
+      run(e.name, e.name === "layout.clone" ? { name: shared("layout") } : e.args);
     }
   }
 

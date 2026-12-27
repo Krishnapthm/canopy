@@ -3,7 +3,8 @@ use super::{Point, Rect};
 use crate::layout::Axis;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Split {
     Leaf(String),
     Node { axis: Axis, kids: Vec<(Split, f32)> },
@@ -76,11 +77,13 @@ fn spans(area: Rect, axis: Axis, kids: &[(Split, f32)], gap: f32) -> impl Iterat
 }
 
 impl Split {
-    pub fn from_order(ids: &[String], arrangement: Arrangement) -> Option<Self> {
+    /// A tree of `ids` in reading order. A grid has about as many columns as rows, `most_cols` at
+    /// most, and its last row stretches, so no cell is empty.
+    pub fn from_order(ids: &[String], arrangement: Arrangement, most_cols: usize) -> Option<Self> {
         let group = |ids: &[String], axis| Self::group(axis, ids.iter().cloned().map(Self::Leaf));
         match arrangement {
             Arrangement::Grid if !ids.is_empty() => {
-                let cols = (ids.len() as f32).sqrt().ceil() as usize;
+                let cols = ((ids.len() as f32).sqrt().ceil() as usize).min(most_cols.max(1));
                 Self::group(Axis::Column, ids.chunks(cols).filter_map(|row| group(row, Axis::Row)))
             }
             Arrangement::Grid | Arrangement::Columns => group(ids, Axis::Row),
@@ -132,6 +135,32 @@ impl Split {
         let mut out = vec![];
         visit(self, area, gap, &mut out);
         out
+    }
+
+    /// The cells as drawn: `rects` with every edge on the display's pixels (`snap`). They are cut
+    /// at the origin and then moved, so a grid that moves never changes a terminal's size.
+    pub fn cells(&self, [ax, ay, w, h]: Rect, gap: f32, scale: f32) -> Vec<(String, Rect)> {
+        let area = [0., 0., w, h];
+        self.rects(area, gap).into_iter().map(|(id, rect)| {
+            let [x, y, w, h] = snap(area, scale, rect);
+            (id, [ax + x, ay + y, w, h])
+        }).collect()
+    }
+
+    /// Every pane id, in reading order of the splits. The first one's cell is at the area's corner.
+    pub fn leaves(&self) -> Vec<&str> {
+        match self {
+            Self::Leaf(id) => vec![id],
+            Self::Node { kids, .. } => kids.iter().flat_map(|(kid, _)| kid.leaves()).collect(),
+        }
+    }
+
+    /// Whether a saved tree can be laid out: every node splits something, by real shares.
+    pub fn sound(&self) -> bool {
+        match self {
+            Self::Leaf(_) => true,
+            Self::Node { kids, .. } => kids.len() > 1 && kids.iter().all(|(kid, share)| share.is_finite() && *share > 0. && kid.sound()),
+        }
     }
 
     pub fn dividers(&self, area: Rect, gap: f32) -> Vec<Divider> {
@@ -275,14 +304,34 @@ impl Split {
         self.resize(&path, index, if dir.forward() { step } else { -step }, area, gap, min)
     }
 
+    /// Splits every row and column evenly: a side made of three columns gets three shares.
     pub fn equalize(&mut self) {
-        if let Self::Node { kids, .. } = self {
+        if let Self::Node { axis, kids } = self {
             for (kid, weight) in kids {
-                *weight = 1.;
+                *weight = kid.span(*axis) as f32;
                 kid.equalize();
             }
         }
     }
+
+    /// How many panes stand side by side along `axis`, at the most.
+    fn span(&self, axis: Axis) -> usize {
+        match self {
+            Self::Leaf(_) => 1,
+            Self::Node { axis: own, kids } => {
+                let spans = kids.iter().map(|(kid, _)| kid.span(axis));
+                if *own == axis { spans.sum() } else { spans.max().unwrap_or(1) }
+            }
+        }
+    }
+}
+
+/// `rect` with its edges on the display's pixels, counted from the corner of `area`. Two cells
+/// that meet round their shared edge alike, so they neither overlap nor leave a seam.
+pub fn snap([ax, ay, ..]: Rect, scale: f32, [x, y, w, h]: Rect) -> Rect {
+    let to = |v: f32, from: f32| from + ((v - from) * scale).round() / scale;
+    let (left, top) = (to(x, ax), to(y, ay));
+    [left, top, to(x + w, ax) - left, to(y + h, ay) - top]
 }
 
 /// Finds the closest center in the requested direction. Tiled navigation requires a shared edge band.

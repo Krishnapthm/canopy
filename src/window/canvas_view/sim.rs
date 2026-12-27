@@ -412,7 +412,9 @@ impl AppWindow {
                 self.new_sim_view(pane).pending.notice = Some(reason.clone());
                 self.refresh_sim(pane, false, window, cx);
             }
+            // Escape on a device screen also leaves the entered pane.
             SimEvent::FocusCanvas => {
+                if self.canvas_state.entered() == Some(pane) { self.canvas_keyboard("canvas.mode", &json!({}), true, window, cx); }
                 self.focus.focus(window, cx);
                 window.activate_window();
             }
@@ -769,7 +771,7 @@ impl AppWindow {
         actions
     }
 
-    /// The shared controls below the phone in the canvas or Files panel.
+    /// The shared controls below the phone on the canvas or in a tab.
     #[cfg(target_os = "macos")]
     pub(super) fn sim_bottom_bar(&self, pane: &canvas::Pane, layout: &canophy::Layout, cx: &mut Context<Self>) -> Option<Div> {
         let state = &self.canvas_state;
@@ -779,7 +781,8 @@ impl AppWindow {
         if view.is_some_and(|view| view.popped.is_some()) { return None; }
         let send = self.kept_annotation_send(id, cx);
         // Shown on a fallback screenshot too: Refresh is how the live view comes back.
-        let show_controls = (state.bar_hover.as_ref() == Some(id) || state.selected.contains(id))
+        // Docked, the row under the tabs has these buttons.
+        let show_controls = !state.doc.docked(id) && (state.bar_hover.as_ref() == Some(id) || state.selected.contains(id))
             && pane.sim().is_some_and(|udid| !udid.is_empty())
             && view.is_some_and(|view| matches!(view.screen, Screen::Shot(_) | Screen::Loading)
                 && view.live.as_ref().is_none_or(|s| pane.sim() == Some(s.read(cx).device.udid.as_str())));
@@ -868,6 +871,16 @@ impl AppWindow {
             self.canvas_state.sims.get(&pane.id).is_some_and(|view|
                 view.popped.is_none() && matches!(view.screen, Screen::Shot(_) | Screen::Loading) &&
                     view.live.as_ref().is_none_or(|screen| pane.sim() == Some(screen.read(cx).device.udid.as_str())))
+    }
+
+    /// Gives a device's screen the keyboard, when it shows one.
+    pub(super) fn focus_sim(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
+        if let Some(screen) = self.canvas_state.sims.get(id).and_then(|view| view.live.clone()) {
+            screen.update(cx, |screen, cx| screen.take_keyboard(window, cx));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (id, window, cx);
     }
 
     /// The body of a sim pane: its device, or what stands in for it.

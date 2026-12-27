@@ -50,7 +50,7 @@ impl RenderOnce for Checkpoint {
                     let button = match tooltip { Some(tip) => button.tooltip(tip), None => button };
                     div().group("checkpoint").flex().min_w_0().child(button).into_any_element()
                 }
-                None => div().flex().min_w_0().h(u(32.)).items_center().px(u(12.)).text_size(u(14.)).line_height(u(20.))
+                None => div().flex().min_w_0().h(u(32.)).items_center().px(u(12.)).text_size(u(13.)).line_height(u(19.))
                     .font_weight(FontWeight::MEDIUM).child(text).into_any_element(),
             }
         });

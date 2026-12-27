@@ -150,6 +150,37 @@ impl Render for Spinner {
     }
 }
 
+/// The line under a working pane's number in the floating list: it breathes between a quarter and
+/// all of its strength, 1.6 s each way. Its steps land on the spinner's, so the two share frames.
+#[derive(Default)]
+pub(in crate::window) struct Pulse { step: u8, waiting: bool }
+
+impl Pulse {
+    /// Steps each way, 100 ms each.
+    const HALF: u8 = 16;
+}
+
+impl Render for Pulse {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let still = cx.reduce_motion();
+        // The timer runs only while the list draws the line.
+        if !self.waiting && !still {
+            self.waiting = true;
+            cx.spawn(async move |this, cx| {
+                let tick = gpui_shell::until_tick(cx.background_executor().now(), Duration::from_millis(100));
+                cx.background_executor().timer(tick).await;
+                let _ = this.update(cx, |this, cx| {
+                    (this.step, this.waiting) = ((this.step + 1) % (2 * Self::HALF), false);
+                    cx.notify();
+                });
+            }).detach();
+        }
+        let t = f32::from(self.step.min(2 * Self::HALF - self.step)) / f32::from(Self::HALF);
+        let strength = if still { 1. } else { 0.25 + 0.75 * t * t * (3. - 2. * t) };
+        div().w(ai_elements::u(10.)).h(ai_elements::u(2.)).rounded_full().bg(ai_elements::Tokens::of(cx).foreground.opacity(strength))
+    }
+}
+
 /// A canvas layer drawn as a picture: `child` (positioned like any pane on the canvas) laid
 /// out as usual, then scaled by `scale` about the canvas's top-left and moved by `shift`
 /// screen px as it draws (law 8, see `canophy::picture` and `Window::with_picture`). Panes
@@ -205,7 +236,7 @@ mod tests {
             let s = self.0;
             let (fg, bg) = (gpui::black(), gpui::white());
             let header = div().debug_selector(|| "header".into()).flex().items_center().w_full().h(wpx(crate::canvas::HEADER)).px(wpx(8.)).gap(wpx(6.))
-                .child(super::super::strip_tab("tab", true, fg, bg).debug_selector(|| "tab".into()).w(wpx(120.)).h_full())
+                .child(div().debug_selector(|| "tab".into()).w(wpx(120.)).h_full().rounded(wpx(8.)).bg(bg))
                 .child(super::super::panel_button("close", "icons/x.svg", fg, bg).debug_selector(|| "button".into()))
                 .child(div().debug_selector(|| "title".into()).text_size(wpx(13.)).child("Terminal"));
             div().size_full().child(div().absolute().left(px(40. * s)).top(px(40. * s)).w(px(400. * s)).h(px(300. * s)).child(ScaledPane::new(s, header)))
@@ -229,6 +260,34 @@ mod tests {
                 assert!((f32::from(*w) - f32::from(g)).abs() <= 1., "full {f:?} half {h:?}");
             }
         }
+    }
+}
+
+/// GPUI's view cache (vendored patch): what a fading parent holds is drawn again as it fades. A card
+/// that opened under the pointer stayed empty, because its content was replayed from the clear frame.
+#[cfg(test)]
+mod fade_tests {
+    use gpui::{AnyView, AppContext, Context, Entity, Render, StyleRefinement, TestAppContext, Window, div, prelude::*, px};
+
+    struct Content;
+    impl Render for Content {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size_full().bg(gpui::red()) }
+    }
+    struct Card(f32, Entity<Content>);
+    impl Render for Card {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(100.)).opacity(self.0).child(AnyView::from(self.1.clone()).cached(StyleRefinement::default().size_full()))
+        }
+    }
+
+    #[gpui::test]
+    fn cached_content_fades_in_with_its_parent(cx: &mut TestAppContext) {
+        let (card, cx) = cx.add_window_view(|_, cx| Card(0., cx.new(|_| Content)));
+        cx.run_until_parked();
+        card.update(cx, |card, cx| { card.0 = 1.; cx.notify(); });
+        cx.run_until_parked();
+        let shown = cx.update(|window, _| window.painted_quads().iter().any(|quad| quad.background == gpui::red().into()));
+        assert!(shown, "still as clear as when it was first drawn");
     }
 }
 

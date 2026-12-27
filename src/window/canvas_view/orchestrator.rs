@@ -56,7 +56,7 @@ const SHOWN_LINE: usize = 240;
 fn answer_to(asker: &Asker, about: &str, result: Option<Value>) -> Value {
     let (mut reply, text) = match result {
         Some(result) => {
-            let made: Vec<&str> = ["terminal", "pane"].iter().filter_map(|k| result[*k].as_str()).filter(|id| crate::subs::valid_id(id)).collect();
+            let made: Vec<&str> = ["terminal", "pane"].iter().filter_map(|k| result[*k].as_str()).filter(|id| crate::caller::valid_id(id)).collect();
             let ran = if result["error"].is_null() { "and it ran" } else { "but it failed: check before you try again" };
             let ids = if made.is_empty() { String::new() } else { format!(" Result: {}.", made.join(", ")) };
             let text = format!("Canopy: the user approved your {about} request, {ran}.{ids}");
@@ -123,12 +123,11 @@ fn pane_title(pane: &canvas::Pane) -> String {
     let file = |path: &str| std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
     match &pane.kind {
         canvas::Kind::File { path, .. } | canvas::Kind::Image { path } | canvas::Kind::Pdf { path, .. } => file(path),
-        canvas::Kind::Browser { tabs, active, home, .. } => tabs.get(*active).map(|t| if t.title.is_empty() { t.url.clone() } else { t.title.clone() }).unwrap_or_else(|| home.clone()),
+        canvas::Kind::Browser { page, .. } => if page.title.is_empty() { page.url.clone() } else { page.title.clone() },
         // The visual's name, not the version file it happens to show.
         canvas::Kind::Visual { path, .. } => crate::visual::Visual::parse(std::path::Path::new(path)).map_or_else(|| file(path), |v| v.name.as_str().to_owned()),
         canvas::Kind::Mod { kind, .. } => kind.clone(),
         canvas::Kind::Sim { udid } => if udid.is_empty() { "simulator".into() } else { format!("simulator {udid}") },
-        canvas::Kind::Sub { sub, .. } => format!("sub-agent {sub}"),
         canvas::Kind::Terminal { .. } => pane.id.clone(),
     }
 }
@@ -139,10 +138,10 @@ fn reopening(pane: &canvas::Pane) -> Option<(Open, bool)> {
     match &pane.kind {
         canvas::Kind::File { path, role } => Some((Open::File(path.clone()), *role == canvas::FileRole::Doc)),
         // One address comes back: not the other tabs, a fixed size or the local file it shows.
-        canvas::Kind::Browser { tabs, viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), tabs.len() == 1 && viewport.is_none() && source.is_none())),
+        canvas::Kind::Browser { viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), viewport.is_none() && source.is_none())),
         canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| (Open::Sim(Some(udid.clone())), true)),
         canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some((Open::Note, true)),
-        canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
+        canvas::Kind::Terminal { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
     }
 }
 
@@ -212,7 +211,7 @@ impl AppWindow {
             return Some(self.hold_ask(id, window, cx));
         }
         let args = &request.1;
-        let who = self.pill_name(caller);
+        let who = self.terminal_name(caller);
         let allow = tier::Allowed::try_from(kind).ok().filter(|_| !guarded);
         let choice = match &allow {
             _ if guarded => "It changes a guarded setting, so Canopy asks every time.".to_owned(),
@@ -221,7 +220,7 @@ impl AppWindow {
         };
         // Ids that name something here, so typing them back types nothing else.
         let ids: Vec<String> = tier::targets(args).into_iter().chain(args["id"].as_str().map(str::to_owned))
-            .filter(|id| crate::subs::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
+            .filter(|id| crate::caller::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
         let about = if ids.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, ids.join(", ")) };
         let id = mods::new_overlay_id();
         self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
@@ -236,7 +235,7 @@ impl AppWindow {
 
     /// Tells an agent why its command was not run, and the person with it.
     fn refuse(&mut self, caller: &str, name: &str, error: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
-        let who = self.pill_name(caller);
+        let who = self.terminal_name(caller);
         self.toast(Toast { title: format!("{who} was refused {name}"), body: Some(error.clone()), level: Level::Warning,
             action: Some(("agent.focus".into(), json!({"terminal": caller}))) }, window, cx);
         json!({"error": error})
@@ -266,12 +265,6 @@ impl AppWindow {
             let Some(current) = current else { return Err(format!("{command}: name the {key} to act on")) };
             if !args.is_object() { args = json!({}); }
             args[key] = json!(current);
-        }
-        // The pane's tab in front may change too.
-        if command == "canvas.browser_tab_close" && args["tab"].is_null()
-            && let Some(canvas::Kind::Browser { tabs, active, .. }) = self.canvas_state.doc.panes.iter().find(|p| args["pane"] == p.id.as_str()).map(|p| &p.kind)
-            && let Some(tab) = tabs.get(*active) {
-            args["tab"] = json!(tab.id);
         }
         Ok(args)
     }
@@ -340,7 +333,7 @@ impl AppWindow {
     }
 
     fn not_told(&mut self, terminal: &str, why: String, window: &mut Window, cx: &mut Context<Self>) {
-        let who = self.pill_name(terminal);
+        let who = self.terminal_name(terminal);
         let action = self.live.contains_key(terminal).then(|| ("agent.focus".into(), json!({"terminal": terminal})));
         self.toast(Toast { title: format!("Could not tell {who} your answer"), body: Some(why), level: Level::Warning, action }, window, cx);
     }
@@ -382,15 +375,12 @@ impl AppWindow {
             let terminal = matches!(pane.kind, canvas::Kind::Terminal { .. });
             let group = if terminal { self.label_of(&pane.id, GROUP) } else { doc.groups.get(&pane.id).map(String::as_str) };
             if only.is_some_and(|g| group != Some(g)) { continue; }
-            let name = if terminal { self.pill_name(&pane.id) } else { pane_title(pane) };
+            let name = if terminal { self.terminal_name(&pane.id) } else { pane_title(pane) };
             let project = pane.space.as_deref().and_then(|s| self.model.space(s)).map(|s| self.model.space_name(s, &home()));
-            let parent = match &pane.kind {
-                canvas::Kind::Sub { parent, .. } => Some(parent.clone()),
-                _ => self.live.get(&pane.id).and_then(|r| r["parent"].as_str()).map(str::to_owned),
-            };
+            let parent = self.live.get(&pane.id).and_then(|r| r["parent"].as_str()).map(str::to_owned);
             if terminal && lines > 0 { reads.push(pane.id.clone()); }
             rows.push(json!({
-                "pane": pane.id, "kind": pane.kind_name(), "name": name, "project": project, "group": group,
+                "pane": pane.id, "number": self.pane_number(&pane.id), "kind": pane.kind_name(), "name": name, "project": project, "group": group,
                 "status": if terminal { self.model.status(&pane.id) } else { None },
                 "role": if terminal { self.label_of(&pane.id, ROLE) } else { None },
                 "parent": parent, "peers": crate::wire::neighbors(&edges, &pane.id),
@@ -435,7 +425,7 @@ impl AppWindow {
         let terminal = a["terminal"].as_str().unwrap_or_default().to_owned();
         let since = match self.changes_of(&terminal, cx) { Ok(since) => since, Err(e) => return Some(Err(e)) };
         if person {
-            let name = self.pill_name(&terminal);
+            let name = self.terminal_name(&terminal);
             cx.spawn_in(window, async move |this, cx| {
                 let since = since.await;
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -511,7 +501,7 @@ impl AppWindow {
             return Err(format!("group {name:?} is not on the canvas in front ({} elsewhere or hidden): go to its space first", away.join(", ")));
         }
         // Tile view tiles the selection when two or more are selected, so leave it, select, enter.
-        if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
+        self.leave_tile(self.person.tile_zoom_out, window, cx);
         self.canvas_state.selected = members.clone();
         self.tile_canvas(true, window, cx);
         Ok(json!({"group": name, "panes": members}))
@@ -616,7 +606,7 @@ impl AppWindow {
             };
             Row {
                 id: pane.id.clone(), kind,
-                name: if terminal { self.pill_name(&pane.id) } else { self.sim_name(pane).unwrap_or_else(|| pane_title(pane)) },
+                name: if terminal { self.terminal_name(&pane.id) } else { self.sim_name(pane).unwrap_or_else(|| pane_title(pane)) },
                 status: if terminal { self.model.status(&pane.id).map(str::to_owned) } else { None },
                 space,
                 group: if terminal { self.label_of(&pane.id, GROUP).map(str::to_owned) } else { doc.groups.get(&pane.id).cloned() }.filter(|g| !g.is_empty()),
@@ -637,7 +627,7 @@ impl AppWindow {
         let user_notes = doc.panes.iter().filter(|p| p.text().is_some_and(|t| self.canvas_state.agent_text.get(&p.id).map(String::as_str) != Some(t))).map(|p| p.id.clone()).collect();
         Scene { rows, spaces, agents, helpers, user_notes, max_helpers: self.person.orchestrator_max_helpers as usize,
             simulators: crate::sim::available(), own_sims, reopens, mods: crate::mods::pane_kinds(),
-            instructions: Instructions::of(self.person.orchestrator_instructions).names() }
+            instructions: Instructions::of(self.person.orchestrator_instructions).names(), seen: doc.seen() }
     }
 
     /// A simulator pane by its device, once that is known.
@@ -856,9 +846,11 @@ impl Hands<'_, '_> {
     /// core's next listing replaces the record made here.
     fn new_terminal(&mut self, mut args: Value) -> Result<PaneId, String> {
         if args["folder"].is_null() && let Some(folder) = self.folder().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
-        // Where the user is looking; on Home, the active space.
-        if let Some(room) = &self.app.canvas_state.doc.room { args["space"] = json!(room); }
+        let (space, active) = (self.space(), self.app.model.active.clone());
+        if let Some(space) = &space { args["space"] = json!(space); }
         let reply = self.command("tab.new", args)?;
+        // A tab made in a space the user is not in must not take them there.
+        if space.is_some() && space != self.app.canvas_state.doc.room { self.app.model.active = active; }
         let addr = reply["terminal"].as_str().ok_or("the terminal did not start")?.to_owned();
         self.record(&addr);
         self.app.sync(self.window, self.cx);
@@ -873,6 +865,13 @@ impl Hands<'_, '_> {
     /// The folder new things start in: the space the list went to, else the thread's.
     fn folder(&self) -> Option<std::path::PathBuf> {
         self.app.chat.going().unwrap_or_else(|| self.app.chat.current()).folder.clone()
+    }
+
+    /// The space new things open in: the turn's own, by its folder, even when the user has gone to
+    /// another since. Two spaces on one folder: the one on screen. Without one, where the user is.
+    fn space(&self) -> Option<String> {
+        let room = self.app.canvas_state.doc.room.clone();
+        self.folder().and_then(|folder| super::folder_space(&self.app.model, &folder, room.as_deref())).map(|space| space.id.clone()).or(room)
     }
 
     /// Runs a step that may switch spaces; the chat follows when its turn ends.
@@ -900,6 +899,8 @@ impl Canvas for Hands<'_, '_> {
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
         };
+        let mut args = args;
+        if let Some(space) = self.space() { args["space"] = json!(space); }
         let before: Vec<String> = self.app.canvas_state.doc.panes.iter().map(|p| p.id.clone()).collect();
         let reply = self.command("canvas.pane_new", args)?;
         let pane = reply["pane"].as_str().ok_or("the pane did not open")?.to_owned();
@@ -1005,13 +1006,19 @@ impl Canvas for Hands<'_, '_> {
         if tile && tiled.as_ref().is_some_and(Vec::is_empty) { return Ok(None); }
         // Out of tile view first: the layout to come back to is the free one, not the tiles.
         if tiled.is_some() {
-            self.app.tile_canvas(true, self.window, self.cx);
+            self.app.leave_tile(self.app.person.tile_zoom_out, self.window, self.cx);
             if self.app.canvas_state.locked() { return Err("tile view is busy: try again".into()); }
         }
-        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled };
+        let doc = &self.app.canvas_state.doc;
+        let before = Geometry { rest: canvas::Rest::capture(doc), grids: doc.grids.clone(), tiled };
         // The whole space, not what the user has selected.
         self.app.canvas_state.selected.clear();
         if tile {
+            // Kept grids too: their panes join the one grid.
+            if !self.app.canvas_state.doc.grids.is_empty() {
+                let app = &mut *self.app;
+                app.canvas_state.selected = app.canvas_state.doc.panes.iter().filter(|p| app.joins_tiles(p)).map(|p| p.id.clone()).collect();
+            }
             self.app.tile_canvas(true, self.window, self.cx);
             if !self.app.canvas_state.locked() { return Err("tile view needs a terminal on the canvas".into()); }
         } else {
@@ -1022,7 +1029,8 @@ impl Canvas for Hands<'_, '_> {
     }
 
     fn restore(&mut self, geometry: &Geometry) -> Result<(), String> {
-        if self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
+        self.app.leave_tile(crate::settings::TileZoomOut::Ungroup, self.window, self.cx);
+        self.app.canvas_state.doc.grids = geometry.grids.clone();
         self.app.canvas_state.undo = Some(geometry.rest.clone());
         self.app.undo_canvas(self.window, self.cx);
         if let Some(members) = &geometry.tiled {
@@ -1067,18 +1075,9 @@ impl Canvas for Hands<'_, '_> {
     }
 
     fn focus(&mut self, pane: &PaneId) -> Result<(), String> {
-        let sub = matches!(self.pane(pane)?.kind, canvas::Kind::Sub { .. });
+        self.pane(pane)?;
         // The user asked to see it: not left under the orchestrator.
         self.app.uncover_orchestrator(self.window, self.cx);
-        if sub {
-            let space = self.app.canvas_state.doc.panes.iter().zip(self.app.canvas_members()).find(|(p, _)| p.id == pane.0).and_then(|(_, space)| space);
-            self.switching(|hands| {
-                hands.app.go_room(space, hands.window, hands.cx);
-                hands.app.canvas_state.selected = vec![pane.0.clone()];
-                hands.app.reveal_pane(&pane.0, hands.window, hands.cx);
-            });
-            return Ok(());
-        }
         self.switching(|hands| hands.command("pane.focus", json!({"pane": pane.0})).map(drop))
     }
 
@@ -1092,8 +1091,8 @@ impl Canvas for Hands<'_, '_> {
                 return Err(format!("{name} is not a running terminal"));
             }
             if !self.app.canvas_state.doc.shown(found) { return Err(format!("{name} is not on the canvas in front: go to its space first (go with that pane, before sync)")); }
-            // A collapsed pane has no terminal view, so the keys would never reach it.
-            if found.size().is_none() || self.app.canvas_state.popped.contains_key(&pane.0) { return Err(format!("{name} is collapsed or popped out, so typing would not reach it: the user can expand it")); }
+            // A popped-out pane has no terminal view here, so the keys would never reach it.
+            if self.app.canvas_state.popped.contains_key(&pane.0) { return Err(format!("{name} is popped out, so typing would not reach it: the user can bring it back")); }
         }
         let ids: Vec<String> = panes.iter().map(|p| p.0.clone()).collect();
         // Sync input lasts while its panes are selected, as when the user turns it on.
@@ -1214,7 +1213,7 @@ impl Canvas for Hands<'_, '_> {
 
     fn label(&self, pane: &PaneId) -> String {
         match self.pane(pane) {
-            Ok(found) if matches!(found.kind, canvas::Kind::Terminal { .. }) => self.app.pill_name(&pane.0),
+            Ok(found) if matches!(found.kind, canvas::Kind::Terminal { .. }) => self.app.terminal_name(&pane.0),
             Ok(found) => pane_title(found),
             Err(_) => pane.0.clone(),
         }

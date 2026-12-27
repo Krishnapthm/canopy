@@ -145,7 +145,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("props".into(), props),
         ("machines".into(), json!([{ "name": null, "layout": "ready" }])),
         ("spaces".into(), json!([])), ("agents".into(), json!([])), ("terminals".into(), json!([])), ("panes".into(), json!([])), ("canvasPanes".into(), json!([])), ("paneComments".into(), json!([])), ("paneKinds".into(), json!([{"kind":"file","verbs":["read","shot","close"]},{"kind":"image","verbs":["read","shot","close"]},{"kind":"pdf","verbs":["read","shot","close"]}])), ("focused".into(), Value::Null),
-        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap()),
+        ("layout".into(), serde_json::from_str(include_str!("../../defaults/layouts/docked.json")).unwrap()),
         ("layouts".into(), json!(crate::window::shipped_layouts())),
         ("theme".into(), serde_json::to_value(&*crate::settings::theme()).unwrap()),
         ("settings".into(), serde_json::to_value(crate::settings::Settings::default()).unwrap()),
@@ -219,6 +219,9 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
     }
     module = module.async_function("exec", |_| Ok(async { Ok(to_host(&json!({"code": 0, "stdout": "", "stderr": ""}))) }));
     module = module.async_function("knownAgents", |_| Ok(async { Ok(HostValue::Array(vec![])) }));
+    module = module.async_function("gitChanges", |_| {
+        Ok(async { Ok(to_host(&json!({"root": "/fixture", "gitdir": "/fixture/.git", "total": 0, "add": 0, "del": 0, "files": []}))) })
+    });
     let picks = calls.clone();
     module = module.async_function("pickFolder", move |_| {
         picks.borrow_mut().effects.push(("pickFolder".into(), vec![]));
@@ -254,7 +257,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 "exec" if first == "sh" && a.get(1).map(from_host) == Some(json!(["-c", "printf %s \"${SHELL:-/bin/sh}\""])) => {
                     Some(json!({"code":0,"stdout":"/bin/zsh","stderr":""}))
                 }
-                // The files panel lists a folder with sh: kind and name pairs.
+                // The file tree lists a folder with sh: kind and name pairs.
                 "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(2).cloned()) == Some(json!("files")) => {
                     Some(json!({"code":0,"stdout":"d\u{0}src\u{0}f\u{0}README.md\u{0}","stderr":""}))
                 }
@@ -262,6 +265,7 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                     if first == "git"
                         && [
                             json!(["rev-parse", "--show-toplevel"]),
+                            json!(["rev-parse", "--show-toplevel", "--absolute-git-dir"]),
                             json!(["rev-parse", "--path-format=absolute", "--git-common-dir"]),
                             json!(["status", "--porcelain=v2", "--branch"]),
                             json!(["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch"]),
@@ -318,7 +322,7 @@ export default class Panel extends View {
             .async_function("next", |_| Ok(std::future::ready(Ok(HostValue::Null))))
         ).unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     let (first, mut second) = window.update(cx, |_, window, cx| {
         let mut first = DescriptionSession::load(runtime.clone(), &root, policy("A"), window, cx).unwrap();
@@ -365,7 +369,7 @@ export default class Panel extends View { render() { return div().child('version
             marks.set(marks.get() + 1); Ok(HostValue::Null)
         })).unwrap()
     };
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     window.update(cx, |_, window, cx| {
         let mut old = DescriptionSession::load(runtime.clone(), &root, policy(), window, cx).unwrap();
@@ -408,7 +412,7 @@ export default class Panel extends View {
   render() { return div().child('kind:' + this.kind); }
 }
 "#).unwrap();
-    let runtime = ShellRuntime::new_isolated().unwrap();
+    let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
     let window = cx.add_window(|_, _| Empty);
     window.update(cx, |_, window, cx| {
         let sync = HostModule::new("copy").function("value", |_| Ok(HostValue::Number(1.0)));
@@ -468,7 +472,7 @@ fn drive(
         .with_storage_path(staged.0.join(format!("store-{}.json", NEXT_STORE.fetch_add(1, Ordering::Relaxed))))
         .with_capabilities(Capabilities::new().storage(true).read_roots([staged.0.clone()]));
     let policy = crate::mods::with_api(policy, module(values, calls.clone()))?;
-    let runtime = ShellRuntime::new_isolated()?;
+    let runtime = ShellRuntime::new_isolated_with_components(super::components())?;
     let root = setup.map(|s| staged.wrapper(entry, s)).unwrap_or_else(|| staged.0.join(entry));
     let window = cx.add_window(|_, _| Empty);
     let mut session = window.update(cx, |_, window, cx| {
@@ -520,19 +524,6 @@ fn shipped_initial_descriptions(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn quote_popover_offers_the_shared_comment_editor(cx: &mut TestAppContext) {
-    cx.update(gpui_shell::init);
-    let staged = Staged::new();
-    let tree = describe(cx, &staged, "mods/quote", true, json!({
-        "quote":{
-            "target":{"kind":"file","value":"/work/a.md"},
-            "anchor":{"kind":"text","start":0,"end":1,"quote":"a"}
-        }
-    }), None).unwrap();
-    assert!(tree.contains("Add comment"), "{tree}");
-}
-
-#[gpui::test]
 fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
     cx.update(gpui_shell::init);
     let staged = Staged::new();
@@ -541,8 +532,32 @@ fn canvas_files_slots_describe_tree_and_viewer(cx: &mut TestAppContext) {
             json!({"canvas":if mode=="editing" {"viewer"} else {mode},"editing":mode=="editing","root":"/fixture","file":if mode!="tree" {Some("hello.rs")} else {None}}), None).unwrap();
         assert!(!tree.is_empty());
         if mode == "tree" { assert!(tree.contains("canvas-files-tree"), "{tree}"); }
-        // Auto save is on by default: a status, no Save button, and the Source/Preview toggle replaced Done.
-        if mode == "editing" { assert!(tree.contains("Saved") && !tree.contains("Done"), "{tree}"); }
+        // Auto save is on by default: a saved file has no status row, and no Done outside a plan.
+        if mode == "editing" { assert!(!tree.contains("Saved") && !tree.contains("file-Save") && !tree.contains("Done"), "{tree}"); }
+    }
+}
+
+/// The file column's mod under each segment: the tree, and under Changes and Comments (which the
+/// app draws) only the branch row with the totals.
+#[gpui::test]
+fn the_file_column_shows_each_segment(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    let setup = "this.context = { key: JSON.stringify({cwd:'/fixture',on:null}), cwd:'/fixture' }; this.root = this.repo = '/fixture'; this.branch = 'feat/names'; \
+        this.entries = new Map([['', [{name:'src', dir:true}, {name:'a.rs', dir:false}]]]); this.marks = {'/fixture/a.rs':'M'}; \
+        this.totals = {add:16, del:6}; this.loading = false; this.refresh = () => {};";
+    // A `Name` does not print its text, so rows and the branch go by their ids.
+    for (segment, shows, hides) in [
+        ("files", vec!["canvas-files-tree", "file-a.rs", "files-branch", "+16", "-6"], vec![]),
+        ("changes", vec!["files-branch", "+16"], vec!["canvas-files-tree"]),
+        ("comments", vec!["files-branch", "+16"], vec!["canvas-files-tree"]),
+    ] {
+        let mut calls = Calls::default();
+        calls.shared.insert("files.segment".into(), json!(segment));
+        let props = json!({"canvas":"tree","root":"/fixture"});
+        let (tree, _) = drive(cx, &staged, "mods/files", fixture(true, props), Some(setup), calls).unwrap();
+        for text in shows { assert!(tree.contains(text), "{segment} lacks {text}: {tree}"); }
+        for text in hides { assert!(!tree.contains(text), "{segment} shows {text}: {tree}"); }
     }
 }
 
@@ -571,7 +586,7 @@ fn font_pickers_contain_scroll_on_the_wrapper(cx: &mut TestAppContext) {
             Some(&format!("this.picking = '{which}';")),
         ).unwrap();
         let scroll = tree.lines().find(|line| line.contains(&format!("st-fl-{which}"))).unwrap();
-        assert!(scroll.contains("overflow_y_scrollbar"), "{tree}");
+        assert!(scroll.trim_start().starts_with("ScrollFade"), "{tree}");
         assert!(!scroll.contains("on_scroll_wheel"), "the native scroller must receive the event: {tree}");
         assert_eq!(tree.matches("on_scroll_wheel").count(), 1, "the wrapper must stop scroll chaining: {tree}");
     }
@@ -698,14 +713,14 @@ fn layout_previews_stay_inside_their_cards(cx: &mut TestAppContext) {
     let mut p = props();
     p["section"] = json!("look");
     let mut values = fixture(true, p);
-    values.insert("layouts".into(), json!(["main"]));
+    values.insert("layouts".into(), json!(["docked", "islands"]));
     let tree = describe_with_values(
         cx, &staged, "frame/settings", values,
-        Some("this.previews = { main: 'layouts/portrait.png' }; this.previewsOf = 'main';"),
+        Some("this.previews = { docked: 'layouts/portrait.png' }; this.previewsOf = 'docked\\nislands';"),
     ).unwrap();
     let lines: Vec<&str> = tree.lines().collect();
     let image = lines.iter().position(|l| l.contains("layouts/portrait.png")).unwrap();
-    assert!(lines[image].contains(".h[Number(62.0)]"), "a preview keeps the card's height: {}", lines[image]);
+    assert!(lines[image].contains(".h[Number(124.0)]"), "a preview keeps the card's height: {}", lines[image]);
     assert!(lines[image - 1].contains(".overflow_hidden"), "a preview cannot spill out of its card: {}", lines[image - 1]);
 }
 
@@ -724,7 +739,7 @@ fn check_materializes_retained_elements_in_a_rendered_view(cx: &mut TestAppConte
         std::fs::write(staged.0.join("main.js"), format!(
             "import {{ View, div }} from 'gpui-kit'; import {{ v_flex, v_virtual_list }} from 'gpui-base'; export default class Demo extends View {{ render() {{ return {body}; }} }}"
         )).unwrap();
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
         let window = cx.add_window(|_, _| Empty);
         let description = window.update(cx, |_, window, cx| runtime.check(&staged.0, window, cx)).unwrap().unwrap();
         assert!(!description.is_empty(), "{body}");
@@ -760,7 +775,7 @@ fn desktop_notification_controls_are_only_shown_on_macos(cx: &mut TestAppContext
         let mut values = fixture(true, p);
         values.insert("window".into(), json!({"platform":platform}));
         let tree = describe_with_values(cx, &staged, "frame/settings", values, None).unwrap();
-        assert_eq!(tree.contains("st-desktop-notifications"), platform == "macos", "{tree}");
+        assert_eq!(tree.contains("st-desktop_notifications"), platform == "macos", "{tree}");
         assert_eq!(tree.contains("st-notification-style"), platform == "macos", "{tree}");
         assert!(tree.contains("st-sounds"), "{tree}");
     }
@@ -788,6 +803,22 @@ fn the_voice_page_shows_what_the_provider_needs(cx: &mut TestAppContext) {
     has(&page(cx, "openai", "ready", false), &["OpenAI", "ElevenLabs", "Get a key from OpenAI", "st-voice-key", "gpt-live-transcribe-2", "st-voice_delay"], &["st-voice-remove"]);
     has(&page(cx, "elevenlabs", "none", true), &["st-voice-replace", "st-voice-remove", "scribe_v3_live"], &["st-voice-apple", "st-voice_delay"]);
     has(&page(cx, "local", "ready", false), &["Server address"], &["Get a key"]);
+}
+
+#[gpui::test]
+fn each_agreed_setting_has_its_control(cx: &mut TestAppContext) {
+    cx.update(gpui_shell::init);
+    let staged = Staged::new();
+    for (section, ids) in [
+        ("look", &["st-l-docked", "st-l-islands", "st-canvas_dots"][..]),
+        ("canvas", &["st-pane_header_show_number", "st-canvas_new_browser", "st-canvas_fit_padding-plus", "st-tile_toolbar"]),
+        ("general", &["st-changes_view"]),
+    ] {
+        let mut p = props();
+        p["section"] = json!(section);
+        let tree = describe(cx, &staged, "frame/settings", true, p, None).unwrap();
+        for id in ids { assert!(tree.contains(id), "{section} lacks {id}: {tree}"); }
+    }
 }
 
 #[gpui::test]
@@ -839,7 +870,7 @@ fn animated_images_advance_with_explicit_and_implicit_ids(cx: &mut TestAppContex
     cx.update(|cx| cx.set_http_client(client));
     let staged = Staged::new();
     for explicit in [false, true] {
-        let runtime = ShellRuntime::new_isolated().unwrap();
+        let runtime = ShellRuntime::new_isolated_with_components(super::components()).unwrap();
         let url = format!("https://images.example/animation-{explicit}.gif");
         let source = format!("import {{ View, image }} from 'gpui-kit'; export default class Demo extends View {{ render() {{ return image('{url}'){}.size(20); }} }}", if explicit { ".id('clip')" } else { "" });
         std::fs::write(staged.0.join("main.js"), source).unwrap();
@@ -934,7 +965,6 @@ fn local_state_and_overlay_initial_descriptions(cx: &mut TestAppContext) {
         ("mods/menu", json!({"tab":"tab","target":{"id":"tab1","space":"s1"}})),
         ("mods/menu", json!({"tab":"space","target":{"id":"s1"}})),
         ("mods/menu", json!({"tab":"canvas-space","target":{"id":"s1"}})),
-        ("mods/changes", json!({"pane":"p1"})),
         ("mods/prompt", json!({"machines":true})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":["/tmp/project"]})),
         ("mods/space-new", json!({"args":{"kind":"space","point":[10,20]},"folders":[]})),

@@ -24,6 +24,7 @@ pub struct TextViewStyle {
     table: StyleRefinement,
     table_head: StyleRefinement,
     table_cell: StyleRefinement,
+    blockquote: StyleRefinement,
     inline_code: HighlightStyle,
     /// The table body background, or the theme surface when `None`. Only
     /// [`Self::on_text_color`] sets it, to let a table on an inverted surface
@@ -46,6 +47,7 @@ impl PartialEq for TextViewStyle {
             && self.table == other.table
             && self.table_head == other.table_head
             && self.table_cell == other.table_cell
+            && self.blockquote == other.blockquote
             && self.inline_code == other.inline_code
             && self.table_background == other.table_background
             && self.is_dark == other.is_dark
@@ -86,6 +88,7 @@ impl TextViewStyle {
             table: StyleRefinement::default(),
             table_head: StyleRefinement::default(),
             table_cell: StyleRefinement::default(),
+            blockquote: StyleRefinement::default(),
             inline_code: HighlightStyle {
                 background_color: Some(colors.accent),
                 ..Default::default()
@@ -196,6 +199,17 @@ impl TextViewStyle {
     pub fn with_table_cell(mut self, style: StyleRefinement) -> Self {
         self.table_cell = style;
         self
+    }
+
+    /// Sets the style refinement for block quotes, over the left rule they have by default.
+    pub fn with_blockquote(mut self, style: StyleRefinement) -> Self {
+        self.blockquote = style;
+        self
+    }
+
+    /// The style refinement for block quotes.
+    pub fn blockquote(&self) -> &StyleRefinement {
+        &self.blockquote
     }
 
     /// Sets whether content-specific assets should use their dark variant.

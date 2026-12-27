@@ -9,7 +9,7 @@ When an agent finishes or gets stuck, Canopy says so and says why, such as "Code
 
 ## where
 
-Inside Canopy you get a toast. When Canopy is in the background you get a macOS notification. Click either one to jump to the agent. Nothing shows while you are already looking at it.
+Inside Canopy you get a toast, in the bottom corner beside the orchestrator. When Canopy is in the background you get a macOS notification. Click either one to jump to the agent. Nothing shows while you are already looking at it.
 
 Change desktop notifications and sounds in **Settings** > **Alerts**.
 

@@ -20,10 +20,10 @@ Make only the change asked for. Touch nothing else.
   file:line:column; `canopy status` lists the error. Check it after every edit.
 - An unknown settings key is a warning toast (with a close spelling) and the rest applies.
 - `canopy config` prints every setting with its default and explanation.
-- `canopy do app.theme --name canopy-vivid-dark` selects the default dark palette for the current layout.
-  Use `canopy-vivid-light` for light or `canopy-dark` and `canopy-light` for the original colors.
+- `canopy do app.theme --name canopy-dark` selects the default dark palette for the current layout.
+  Use `canopy-light` for light.
 - Shipped layouts and mods belong to Canopy: copy first with
-  `canopy do layout.clone --name main` or `canopy do mod.clone --name toolbar`,
+  `canopy do layout.clone --name docked` or `canopy do mod.clone --name toolbar`,
   then edit the copy.
 - `app.settings {section: "shortcuts"}` opens searchable keys for the person.
 - `app.quit` exits Canopy while the core keeps terminals and agents running. On macOS,

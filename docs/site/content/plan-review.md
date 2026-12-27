@@ -3,7 +3,7 @@ title: plan review
 description: Read the plan, fix it, then let the agent start.
 ---
 
-When Claude Code or Codex proposes a plan, Canopy opens it in a tab so you can read it properly before any code gets written.
+When Claude Code or Codex proposes a plan, Canopy opens it on the canvas beside its session, so you can read it properly before any code gets written.
 
 ![A plan open for review with a comment and the approval buttons](shots/plan-review)
 
@@ -11,20 +11,24 @@ When Claude Code or Codex proposes a plan, Canopy opens it in a tab so you can r
 
 Start your agent from the toolbar's **Agent** menu. Claude Code plans appear when it asks for approval. For Codex, first trust the Canopy Stop hook in `/hooks`.
 
-Then use the button at the top right. Its arrow opens the other choices:
+The session and its plan fill the space between the two sides as a [grid](canvas#tile-view). If you are working in something else, nothing moves. A **Plan ready** toast opens the grid when you are.
+
+Then use the button at the top right of the plan. Its arrow opens the other choices:
 
 - **Approve** lets Claude start.
 - **Approve with comments** lets Claude start and hands it your comments with the plan. Once you've commented, it takes the place of **Approve**.
 - **Request changes** sends your comments and saved edits back.
 - **Continue in Codex** hands you Codex's own chooser. Codex can't be approved from Canopy, so it has no **Approve with comments**.
 
-Each waiting plan gets its own tab. A plan from a Claude background session (one started from `claude agents`) opens in the space whose folder holds the session's folder, or in the current space when none does.
+Approving takes you back to the view you had, and the plan stays on your canvas as a pane. **Request changes** keeps the grid open for the next version.
+
+To read plans in tabs instead, set `agents.plan_view` to `"tab"`, or use **Open as tab** on one plan. A plan also gets a tab when its session has no pane on the canvas. One from a Claude background session (one started from `claude agents`) opens in the space whose folder holds the session's folder, or in the current space when none does.
 
 To comment, select some text and type.
 
 ## edit
 
-Open the **⋯** menu, choose **Edit plan**, change the Markdown and click **Done**. Edit first and comment after, because saving clears earlier comments. To send your edits to Codex, use **Request changes**.
+Right-click the plan and choose **Edit plan**. It opens in a tab, where you change the Markdown and click **Done**. In a tab, **Edit plan** is in the **⋯** menu. Edit first and comment after, because saving clears earlier comments. To send your edits to Codex, use **Request changes**.
 
 ## revisions
 
@@ -39,7 +43,7 @@ Claude continues in auto mode by default. To change that, set it in `config.toml
 plan_approve = "manual"   # ask before each edit; or "accept_edits" or "auto"
 ```
 
-Closing a review tab hands the decision back to the agent's terminal. If you hide the panel instead, the review waits: four days for Claude, five minutes for Codex. Claude shows its own chooser in the terminal the whole time, and approving there ends the review here.
+Closing a plan under review hands the decision back to the agent's terminal. If you go back to the canvas instead, the review waits: four days for Claude, five minutes for Codex. Claude shows its own chooser in the terminal the whole time, and approving there ends the review here.
 
 ## how it works
 

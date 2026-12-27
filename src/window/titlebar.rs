@@ -47,7 +47,8 @@ impl AppWindow {
     /// Makes the window match the shown layout's title bar. Cheap; runs on every render.
     pub(super) fn apply_titlebar(&mut self, window: &mut Window) {
         self.fullscreen = window.is_fullscreen();
-        let want = (self.titlebar(), self.chrome.traffic_lights);
+        let [dx, dy] = self.lights_shift();
+        let want = (self.titlebar(), self.chrome.traffic_lights.map(|[x, y]| [x + dx, y + dy]));
         if self.titlebar_applied == Some(want) {
             return;
         }
@@ -93,6 +94,7 @@ impl AppWindow {
             "fullscreen": window.is_fullscreen(),
             "active": self.window_active,
             "hand": self.canvas_state.hand,
+            "tiled": self.canvas_state.locked(),
             "keys": self.canvas_state.actions.is_some(),
         })
     }
@@ -190,16 +192,11 @@ impl AppWindow {
             .into_any_element()
     }
 
+    /// The tab row's window controls when Canopy supplies the frame: the main menu and the buttons
+    /// at the row's start (`left`), or those at its end.
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-    pub(super) fn canvas_strip(&self, bar: Div, content: Div, panel: Option<(Div, f32)>, sides: [bool; 2], cx: &mut Context<Self>) -> AnyElement {
-        linux::CanvasStrip {
-            sides,
-            bar,
-            content,
-            panel,
-            menu: self.main_menu_button(cx),
-            owner: cx.entity().downgrade(),
-        }.into_any_element()
+    pub(super) fn window_controls(&self, left: bool, cx: &mut Context<Self>) -> AnyElement {
+        linux::Controls { left, menu: left.then(|| self.main_menu_button(cx)), owner: cx.entity().downgrade() }.into_any_element()
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -241,41 +238,17 @@ impl AppWindow {
 pub(crate) mod linux {
     use super::*;
 
-    /// Adds native desktop controls to the strip when Canopy supplies the window frame.
     #[derive(IntoElement)]
-    pub(super) struct CanvasStrip {
-        pub(super) bar: Div,
-        pub(super) content: Div,
-        /// The strip above the open side panel, and that panel's width.
-        pub(super) panel: Option<(Div, f32)>,
-        pub(super) menu: AnyElement,
+    pub(super) struct Controls {
+        pub(super) left: bool,
+        pub(super) menu: Option<AnyElement>,
         pub(super) owner: WeakEntity<AppWindow>,
-        /// Which window edges this strip reaches; the orchestrator's header holds the others.
-        pub(super) sides: [bool; 2],
     }
 
-    impl RenderOnce for CanvasStrip {
+    impl RenderOnce for Controls {
         fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-            let owner = self.owner.clone();
-            let [left, right] = caption_buttons(window, cx, move |window, cx| {
-                let _ = owner.update(cx, |this, cx| this.close_window(window, cx));
-            });
-            let menu_on_left = left.is_empty();
-            let [left, right] = [if self.sides[0] { left } else { vec![] }, if self.sides[1] { right } else { vec![] }];
-            let mut bar = self.bar.gap(px(4.));
-            let caption = |buttons: Vec<gpui_base::Button>| (!buttons.is_empty()).then(|| {
-                div().flex().flex_none().items_center().gap(px(4.)).children(buttons)
-                    .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
-            });
-            bar = bar.children(caption(left));
-            let (menu_left, menu_right) = if menu_on_left { (Some(self.menu), None) } else { (None, Some(self.menu)) };
-            bar = bar.children(menu_left).child(self.content);
-            // The menu and window buttons sit inside the panel's width, so its edge meets the panel below.
-            match self.panel {
-                Some((strip, width)) => bar.child(canvas_view::above_panel(div().pr(px(12.)).gap(px(4.))
-                    .child(strip.pr_0()).children(menu_right).children(caption(right)), width)),
-                None => bar.pr(px(12.)).children(menu_right).children(caption(right)),
-            }
+            let buttons = header_buttons(self.owner, [self.left, !self.left], window, cx);
+            div().flex().flex_none().items_center().gap(px(4.)).children(buttons.into_iter().flatten()).children(self.menu)
         }
     }
 

@@ -48,7 +48,11 @@ fn diagnostic_highlight_style(
     }
 }
 
-const QUOTE_BUTTON: Pixels = px(16.);
+const QUOTE_BUTTON: Pixels = px(20.);
+/// The gutter of an editor that offers quotes: where its `+` sits and where its numbers end.
+const QUOTE_GUTTER: Pixels = px(68.);
+const QUOTE_BUTTON_LEFT: Pixels = px(7.);
+const QUOTE_NUMBER_INSET: Pixels = px(20.);
 
 fn ordered_gutter_range(anchor: usize, end: usize) -> (usize, usize) {
     (anchor.min(end), anchor.max(end))
@@ -566,7 +570,7 @@ impl<M: InputModeKind> TextElement<M> {
         let visible_buffer_lines = &last_layout.visible_buffer_lines;
         let caret_for = |row: usize, offset: usize, affinity: bool| -> Point<Pixels> {
             // y of the top of buffer line `row` in content space.
-            let top = line_height * state.display_map.buffer_line_to_display_row(row);
+            let top = line_height * state.display_map.buffer_line_to_display_row(row) + state.blocks.before(row);
             let line_origin = point(px(0.), top);
 
             if let Some(vi) = visible_buffer_lines.iter().position(|&bl| bl == row) {
@@ -801,6 +805,7 @@ impl<M: InputModeKind> TextElement<M> {
                 offset = end;
                 y += last_layout.line_height;
             }
+            y += line.gap;
         }
         (!corners.is_empty()).then_some(corners)
     }
@@ -1055,14 +1060,15 @@ impl<M: InputModeKind> TextElement<M> {
         scroll_top = clamp_auto_grow_vertical_scroll_offset(
             &state.mode,
             scroll_top,
-            line_height * total_lines,
+            line_height * total_lines + state.blocks.total(),
             input_height,
         );
 
         // Display rows are uniformly `line_height` tall, so the visible window maps
         // directly to a display-row range.
-        let viewport_top = (-scroll_top).max(px(0.));
-        let viewport_bottom = viewport_top + input_height;
+        let bottom = |line| state.display_map.buffer_line_to_display_row_range(line).map(|rows| line_height * rows.end);
+        let viewport_top = state.blocks.without((-scroll_top).max(px(0.)), bottom);
+        let viewport_bottom = state.blocks.without((-scroll_top).max(px(0.)) + input_height, bottom);
         let line_height_f = f32::from(line_height);
         let first_display =
             ((f32::from(viewport_top) / line_height_f).floor() as usize).min(display_count - 1);
@@ -1079,7 +1085,7 @@ impl<M: InputModeKind> TextElement<M> {
         {
             Some(range) => line_height * range.start,
             None => line_height * first_display,
-        };
+        } + state.blocks.before(start_line);
 
         let visible_range = start_line..(end_line + 1 + extra_rows).min(buffer_line_count);
 
@@ -1138,6 +1144,9 @@ impl<M: InputModeKind> TextElement<M> {
         if state.mode.is_folding() {
             // Add extra space for fold icons
             line_number_width += FOLD_ICON_HITBOX_WIDTH
+        }
+        if state.gutter_quote {
+            line_number_width = line_number_width.max(QUOTE_GUTTER);
         }
 
         (line_number_width, line_number_len)
@@ -1341,7 +1350,7 @@ impl<M: InputModeKind> TextElement<M> {
                     });
                 }
 
-                offset_y += line.wrapped_lines.len() * last_layout.line_height;
+                offset_y += line.size(last_layout.line_height).height;
             }
 
             infos
@@ -1927,6 +1936,51 @@ impl<M: InputModeKind> TextElement<M> {
             .collect()
     }
 
+    /// Builds and places the blocks under the lines in view, and keeps the height each came to.
+    fn prepaint_blocks(
+        &self,
+        layout: &LastLayout,
+        input_bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (Vec<AnyElement>, Vec<(Pixels, Pixels)>) {
+        let (mut elements, mut tints) = (Vec::new(), Vec::new());
+        let state = self.state.read(cx);
+        if state.blocks.is_empty() {
+            return (elements, tints);
+        }
+        let mut y = layout.visible_top;
+        let mut placed = Vec::new();
+        for (line, &row) in layout.lines.iter().zip(layout.visible_buffer_lines.iter()) {
+            let height = line.size(layout.line_height).height;
+            if state.blocks.tints(row) {
+                tints.push((bounds.origin.y - input_bounds.origin.y + y, height));
+            }
+            let mut top = y + height - line.gap;
+            for (block, room) in state.blocks.iter().filter(|(block, _)| block.line == row) {
+                placed.push((block.clone(), top));
+                top += *room;
+            }
+            y += height;
+        }
+        let width = (input_bounds.size.width - layout.line_number_width).max(px(1.));
+        let mut moved = false;
+        for (block, top) in placed {
+            let mut element = (block.build)(window, cx);
+            let measured = element.layout_as_root(size(gpui::AvailableSpace::Definite(width), gpui::AvailableSpace::MinContent), window, cx);
+            moved |= self.state.update(cx, |state, _| state.blocks.measured(&block.key, measured.height));
+            element.prepaint_at(point(input_bounds.origin.x + layout.line_number_width, bounds.origin.y + top), window, cx);
+            elements.push(element);
+        }
+        if moved {
+            // What is below moves to its place on the next frame.
+            let state = self.state.clone();
+            window.on_next_frame(move |_, cx| state.update(cx, |_, cx| cx.notify()));
+        }
+        (elements, tints)
+    }
+
     fn prepaint_tokens(
         &self,
         layout: &LastLayout,
@@ -2294,6 +2348,9 @@ struct CursorRenderInfo {
 pub(super) struct PrepaintState {
     /// The lines of entire lines.
     last_layout: LastLayout,
+    /// The blocks in view, and the areas tinted for them as (top from the text's origin, height).
+    block_elements: Vec<AnyElement>,
+    block_tints: Vec<(Pixels, Pixels)>,
     token_elements: Vec<AnyElement>,
     /// The lines only contains the visible lines in the viewport, based on `visible_range`.
     ///
@@ -2726,7 +2783,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
         let whitespace_indicators =
             Self::layout_whitespace_indicators(&state, text_size, &text_style, window, cx);
 
-        let lines = Self::layout_lines(
+        let mut lines = Self::layout_lines(
             &state,
             &display_text,
             &last_layout,
@@ -2736,6 +2793,10 @@ impl<M: InputModeKind> Element for TextElement<M> {
             whitespace_indicators,
             window,
         );
+
+        for (line, &buffer_line) in lines.iter_mut().zip(&last_layout.visible_buffer_lines) {
+            line.gap = state.blocks.after(buffer_line);
+        }
 
         let mut longest_line_width = wrap_width.unwrap_or(px(0.));
         // 1. Single line
@@ -2821,6 +2882,7 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 longest_line_width
             },
             (total_wrapped_lines as f32 * line_height
+                + state.blocks.total()
                 + empty_bottom_height.max(ghost_lines_height))
             .max(bounds.size.height),
         );
@@ -2989,7 +3051,10 @@ impl<M: InputModeKind> Element for TextElement<M> {
         let hitbox = window.insert_hitbox(input_bounds, HitboxBehavior::Normal);
 
         let token_elements = self.prepaint_tokens(&last_layout, bounds, token_elements, window, cx);
+        let (block_elements, block_tints) = self.prepaint_blocks(&last_layout, input_bounds, bounds, window, cx);
         PrepaintState {
+            block_elements,
+            block_tints,
             token_elements,
             hitbox,
             bounds,
@@ -3079,8 +3144,17 @@ impl<M: InputModeKind> Element for TextElement<M> {
                     ));
                     break;
                 }
-                y += height;
+                y += height + line.gap;
             }
+        }
+
+        // Lines a block is about, and the block's own room.
+        let tint = editor_style.foreground.opacity(0.06);
+        for &(top, height) in &prepaint.block_tints {
+            window.paint_quad(fill(
+                Bounds::new(point(input_bounds.origin.x, origin.y + top), size(input_bounds.size.width, height)),
+                tint,
+            ));
         }
 
         // Keep scrollbar offset always be positive，Start from the left position
@@ -3241,6 +3315,9 @@ impl<M: InputModeKind> Element for TextElement<M> {
         for element in &mut prepaint.token_elements {
             element.paint(window, cx);
         }
+        for element in &mut prepaint.block_elements {
+            element.paint(window, cx);
+        }
 
         // Paint blinking cursors (shared blink state for all carets)
         if focused && show_cursor {
@@ -3267,17 +3344,21 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 prepaint.ghost_lines_height,
                 editor_paddings,
             );
-            window.paint_quad(fill(gutter_bounds, gutter_bg));
+            // Wrapped text never slides under the gutter, so without a color of its own the
+            // gutter shows what the editor is on.
+            if editor_style.editor_gutter_background.is_some() || !self.state.read(cx).soft_wrap {
+                window.paint_quad(fill(gutter_bounds, gutter_bg));
+            }
 
             let state = self.state.read(cx);
             let quote = state.gutter_quote;
             let range = state.gutter_range.map(|(a, b)| ordered_gutter_range(a, b));
             let (line_marks, mark_colors) = (state.line_marks.clone(), state.mark_colors);
-            let hover = crate::Theme::global(cx).tokens.colors.accent;
+            let colors = &crate::Theme::global(cx).tokens.colors;
+            let (hover, solid, on_solid) = (colors.accent, colors.foreground, colors.background);
             let mut rows = Vec::new();
             let mut button = None;
             let mouse = window.mouse_position();
-            let clip = gutter_bounds.intersect(&window.content_mask().bounds);
             let gutter_right = input_bounds.origin.x + prepaint.last_layout.line_number_width;
             let number_right = gutter_right
                 - if state.mode.is_folding() {
@@ -3287,9 +3368,10 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 };
 
             // Each item is the normal lines.
-            for (lines, &buffer_line) in line_numbers
+            for ((lines, &buffer_line), laid) in line_numbers
                 .iter()
                 .zip(prepaint.last_layout.visible_buffer_lines.iter())
+                .zip(prepaint.last_layout.lines.iter())
             {
                 let p = point(input_bounds.origin.x, origin.y + offset_y);
                 let is_active = prepaint.current_row == Some(buffer_line);
@@ -3310,11 +3392,12 @@ impl<M: InputModeKind> Element for TextElement<M> {
 
                 let number = buffer_line + 1;
                 if quote {
-                    let row = Bounds::new(p, size(number_right - p.x, height)).intersect(&clip);
+                    // The whole line, so the `+` shows wherever on it the pointer is.
+                    let row = Bounds::new(p, size(input_bounds.size.width, height)).intersect(&window.content_mask().bounds);
                     rows.push((number, row));
                     if row.contains(&mouse) && prepaint.hitbox.is_hovered(window) {
                         let box_bounds = Bounds::new(
-                            point(p.x, p.y + (line_height - QUOTE_BUTTON).half()),
+                            point(p.x + QUOTE_BUTTON_LEFT, p.y + (line_height - QUOTE_BUTTON).half()),
                             size(QUOTE_BUTTON, QUOTE_BUTTON),
                         );
                         button = Some((number, box_bounds));
@@ -3338,8 +3421,10 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 }
 
                 for line in lines {
+                    // Beside the `+`, numbers end at one column.
+                    let x = if quote && line.width > px(0.) { gutter_right - p.x - QUOTE_NUMBER_INSET - line.width } else { px(0.) };
                     _ = line.paint(
-                        p + point(if quote { QUOTE_BUTTON } else { px(0.) }, px(0.)),
+                        p + point(x, px(0.)),
                         line_height,
                         TextAlign::Left,
                         None,
@@ -3348,6 +3433,8 @@ impl<M: InputModeKind> Element for TextElement<M> {
                     );
                     offset_y += line_height;
                 }
+
+                offset_y += laid.gap;
 
                 // Add ghost line height after cursor row for line numbers alignment
                 if !prepaint.ghost_lines.is_empty() && prepaint.current_row == Some(buffer_line) {
@@ -3358,19 +3445,19 @@ impl<M: InputModeKind> Element for TextElement<M> {
                 if let Some((_, bounds)) = button {
                     window.paint_quad(gpui::quad(
                         bounds,
-                        px(4.),
-                        hover,
+                        px(6.),
+                        solid,
                         px(0.),
                         gpui::transparent_black(),
                         gpui::BorderStyle::default(),
                     ));
                     let plus = window.text_system().shape_line(
                         "+".into(),
-                        px(12.),
+                        px(14.),
                         &[TextRun {
                             len: 1,
                             font: window.text_style().font(),
-                            color: editor_style.muted_foreground,
+                            color: on_solid,
                             background_color: None,
                             underline: None,
                             strikethrough: None,

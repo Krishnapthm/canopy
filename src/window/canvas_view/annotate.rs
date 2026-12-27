@@ -4,6 +4,7 @@ use super::*;
 type Pos = [f32; 2];
 type Rect = [f32; 4];
 type Color = [u8; 4];
+use crate::comments::{CommentId, Within};
 const COLORS: [(&str, Color); 5] = [
     ("Red", [239, 68, 68, 255]),
     ("Orange", [249, 115, 22, 255]),
@@ -42,11 +43,24 @@ pub(super) enum Mark {
     Text { at: Pos, text: String, color: Color },
 }
 
+impl Mark {
+    /// The same mark `[x, y]` px further.
+    fn moved(&self, [x, y]: Pos) -> Self {
+        let mut mark = self.clone();
+        match &mut mark {
+            Self::Pen { points, .. } => for point in points { *point = [point[0] + x, point[1] + y]; },
+            Self::Box { rect, .. } => { rect[0] += x; rect[1] += y; }
+            Self::Text { at, .. } => *at = [at[0] + x, at[1] + y],
+        }
+        mark
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum Anchor {
     Element(Value),
-    Area(Rect),
-    Text { rects: Vec<Rect> },
+    Area(Rect, Option<Within>),
+    Text { rects: Vec<Rect>, within: Option<Within> },
 }
 
 #[derive(Clone)]
@@ -63,16 +77,34 @@ pub(super) enum Action {
 
 enum Mode { Annotating, Kept }
 
-enum Phase { Live, Refreshing, Still, Composing(Draft) }
+enum Phase {
+    /// The page itself shows: Space is held, or the wheel scrolls it.
+    Live,
+    /// The next still is on its way, with the page still in sight.
+    Capturing,
+    /// The page was asked about the still that shows.
+    Refreshing,
+    Still,
+    Composing(Draft),
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum SendState { Hidden, Disabled(&'static str), Ready(String) }
+
+/// How long the line under the annotation tools shows.
+#[cfg(target_os = "macos")]
+const HINT_TIME: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub(super) struct Annotate {
     pub host: Host,
     pub still: image::RgbaImage,
     pub image: Arc<RenderImage>,
     pub page_size: Pos,
+    /// How far the page was scrolled when the still was taken. Marks and comments count from the
+    /// document's top left, so they move with the page.
+    scroll: Pos,
+    /// Where the page last said each comment is in the still; None while its element is hidden.
+    places: HashMap<CommentId, Option<Rect>>,
     pub done: Vec<Action>,
     pub undone: Vec<Action>,
     pub tool: Tool,
@@ -81,14 +113,14 @@ pub(super) struct Annotate {
     mode: Mode,
     phase: Phase,
     drag: Option<Gesture>,
-    measured: HashMap<String, Option<Rect>>,
     focus: FocusHandle,
     session: Rc<()>,
     was_live: bool,
-    hint: bool,
     /// The element under the pointer while Select is active: its page box and short name.
     hover: Option<(Rect, String)>,
     probe: Probe,
+    /// The line under the tools shows: only at first.
+    hint: bool,
     #[cfg(target_os = "macos")]
     held: Option<Held>,
 }
@@ -148,7 +180,23 @@ impl Annotate {
     pub(super) fn annotating(&self) -> bool { matches!(self.mode, Mode::Annotating) }
 
     pub(super) fn shows_still(&self) -> bool {
-        self.annotating() && !matches!(self.phase, Phase::Live)
+        self.annotating() && !self.shows_page()
+    }
+
+    /// The page itself is in sight.
+    fn shows_page(&self) -> bool { matches!(self.phase, Phase::Live | Phase::Capturing) }
+
+    /// The wheel over it scrolls the page, not the canvas.
+    pub(super) fn takes_wheel(&self) -> bool { self.annotating() && matches!(self.host, Host::Browser { .. }) }
+
+    /// Where a comment is in the still: None while the still does not show it.
+    fn place(&self, comment: &crate::comments::Comment) -> Option<Rect> {
+        let [x, y, w, h] = match self.places.get(&comment.id) {
+            Some(place) => (*place)?,
+            None => comment.anchor.clone().moved(self.scroll.map(|n| -n)).rect()?,
+        };
+        let [width, height] = self.page_size;
+        (x <= width && y <= height && x + w >= 0. && y + h >= 0.).then_some([x, y, w, h])
     }
 
     fn items(&self) -> Vec<Item<'_>> {
@@ -188,7 +236,7 @@ impl Annotate {
     fn send_state(&self, recipient: impl FnOnce() -> Option<String>) -> SendState {
         if self.items().is_empty() { return SendState::Hidden; }
         match &self.phase {
-            Phase::Live | Phase::Refreshing => SendState::Disabled("Waiting for the page"),
+            Phase::Live | Phase::Capturing | Phase::Refreshing => SendState::Disabled("Waiting for the page"),
             Phase::Composing(_) => SendState::Disabled("Finish the comment"),
             Phase::Still => match recipient() {
                 Some(addr) => SendState::Ready(addr),
@@ -203,9 +251,8 @@ impl Annotate {
 
     fn anchor_rects(&self, anchor: &Anchor) -> Vec<Rect> {
         match anchor {
-            Anchor::Element(el) => self.measured.get(el["selector"].as_str().unwrap_or_default())
-                .copied().flatten().or_else(|| numbers(&el["rect"])).into_iter().collect(),
-            Anchor::Area(rect) => vec![*rect],
+            Anchor::Element(el) => numbers(&el["rect"]).into_iter().collect(),
+            Anchor::Area(rect, _) => vec![*rect],
             Anchor::Text { rects, .. } => rects.clone(),
         }
     }
@@ -260,7 +307,13 @@ fn tidy_text(value: &Value) -> Option<Anchor> {
     let text = page_string(&value["text"], 300);
     let selector = page_string(&value["selector"], 1024);
     let rects: Vec<Rect> = value["rects"].as_array()?.iter().take(512).filter_map(numbers).collect();
-    (!text.is_empty() && !selector.is_empty() && !rects.is_empty()).then_some(Anchor::Text { rects })
+    (!text.is_empty() && !selector.is_empty() && !rects.is_empty()).then_some(Anchor::Text { rects, within: tidy_within(value) })
+}
+
+fn tidy_within(value: &Value) -> Option<Within> {
+    let selector = page_string(&value["within"]["selector"], 1024);
+    let offset = numbers(&value["within"]["offset"])?;
+    (!selector.is_empty()).then_some(Within { selector, offset })
 }
 
 /// Contain the page in the body, returning its screen scale and top-left point.
@@ -414,20 +467,16 @@ impl AppWindow {
         let pane = self.comment_context(target).0.ok_or("The annotated pane is closed")?;
         let Some(annotation) = self.canvas_state.annotations.get(&pane) else { return Ok(()) };
         let marks: Vec<_> = annotation.items().into_iter().filter_map(|item| match item {
-            Item::Mark(mark) => Some(mark.clone()),
+            Item::Mark(mark) => Some(mark.moved(annotation.scroll.map(|n| -n))),
             Item::Comment(..) => None,
         }).collect();
-        let pins: Vec<_> = set.comments.iter().filter_map(|comment| {
-            let rect = match &comment.anchor {
-                crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => *rect,
-                crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => return None,
-            };
-            Some(annotation.pin_position(rect))
-        }).collect();
+        // A comment the page has scrolled away from keeps the picture it was made on.
+        let shown: Vec<_> = set.comments.iter().filter_map(|comment| Some((comment, annotation.place(comment)?))).collect();
+        let pins: Vec<_> = shown.iter().map(|(_, rect)| annotation.pin_position(*rect)).collect();
         let still = burn(annotation.still.clone(), annotation.page_size, &marks, &pins)
             .map_err(|error| format!("Cannot prepare annotated screenshot: {error:#}"))?;
         let store = crate::comments::Store::app_home();
-        for comment in &set.comments {
+        for (comment, _) in shown {
             let path = store.still_path(&comment.id);
             std::fs::create_dir_all(path.parent().unwrap()).map_err(|error| format!("Cannot save annotated screenshot: {error}"))?;
             crate::control::save_png(&still, &path).map_err(|error| format!("Cannot save annotated screenshot: {error}"))?;
@@ -458,8 +507,8 @@ impl AppWindow {
                 selector: value["selector"].as_str().unwrap_or_default().to_owned(),
                 rect: numbers(&value["rect"]).unwrap_or([0.; 4]),
             },
-            Anchor::Area(rect) => crate::comments::Anchor::Region { rect },
-            Anchor::Text { rects, .. } => {
+            Anchor::Area(rect, within) => crate::comments::Anchor::Region { rect, within },
+            Anchor::Text { rects, within } => {
                 let mut union = [0.; 4];
                 if let Some(first) = rects.first() {
                     union = *first;
@@ -472,7 +521,7 @@ impl AppWindow {
                         union[3] = bottom - union[1];
                     }
                 }
-                crate::comments::Anchor::Region { rect: union }
+                crate::comments::Anchor::Region { rect: union, within }
             }
         }
     }
@@ -574,6 +623,8 @@ impl AppWindow {
             .load(target.clone(), None)
             .map_err(|error| format!("Cannot load comments: {error}"))?;
         let comments = loaded.set.comments.clone();
+        if let Some(shelved) = &mut self.canvas_state.comment_shelved { shelved.remove(&target); }
+        self.index_comment_lines(&loaded.set);
         self.canvas_state.comment_sets.insert(target.clone(), loaded.set);
         let (_, _, origin) = self.comment_context(&target);
         self.canvas_state.comment_ui.entry(target.clone()).or_insert_with(|| {
@@ -601,7 +652,7 @@ impl AppWindow {
             canvas::Kind::Image { path } => Some(crate::comments::Target::Image(Path::new(path).to_owned())),
             canvas::Kind::Sim { .. } => pane.sim().map(|device| crate::comments::Target::Sim(device.to_owned())),
             canvas::Kind::Visual { path, .. } => visual_pane::target(path),
-            canvas::Kind::Terminal { .. } | canvas::Kind::Sub { .. } | canvas::Kind::Mod { .. } => None,
+            canvas::Kind::Terminal { .. } | canvas::Kind::Mod { .. } => None,
         }).collect()
     }
 
@@ -620,11 +671,22 @@ impl AppWindow {
         let mut removed = false;
         for target in targets {
             if is_open(&target, self) { continue; }
+            self.keep_comment_draft(&target, cx);
+            // Closed is not sent: what is stored stays in the list.
+            let stored = self.canvas_state.comment_sets.get(&target).filter(|set| !set.comments.is_empty()).cloned();
             removed |= self.forget_comment_set(&target, cx);
+            if let (Some(set), Some(shelved)) = (stored, &mut self.canvas_state.comment_shelved) { shelved.insert(target.clone(), set); }
             self.canvas_state.comment_ui.remove(&target);
             self.canvas_state.comment_sending.remove(&target);
         }
         if removed { self.publish_comment_sets(cx); }
+    }
+
+    /// Stores a half written comment before its file closes, so closing never loses words.
+    fn keep_comment_draft(&mut self, target: &crate::comments::Target, cx: &mut Context<Self>) {
+        let Some((id, _)) = self.canvas_state.comment_drafts.get(target).cloned() else { return };
+        if self.canvas_state.comment_inputs.get(&id).is_none_or(|input| input.read(cx).value().trim().is_empty()) { return; }
+        if let Err(error) = self.commit_comment_quietly(target, &id, cx) { self.fail(format!("Cannot save comment: {error}")); }
     }
 
     /// Persists a legacy highlight before its old mark is removed. Exact anchor
@@ -697,7 +759,7 @@ impl AppWindow {
         }
         self.canvas_state.comment_points.remove(target);
         let Some(set) = self.canvas_state.comment_sets.remove(target) else { return removed_draft };
-        for comment in set.comments {
+        for comment in &set.comments {
             self.canvas_state.comment_inputs.remove(&comment.id);
             self.canvas_state.comment_enters.remove(&comment.id);
         }
@@ -714,7 +776,7 @@ impl AppWindow {
         Ok(source)
     }
 
-    fn open_text_comment(&mut self, target: &crate::comments::Target, id: &crate::comments::CommentId,
+    pub(super) fn open_text_comment(&mut self, target: &crate::comments::Target, id: &crate::comments::CommentId,
         at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>,
     ) {
         use gpui_base::input::RopeExt;
@@ -808,6 +870,12 @@ impl AppWindow {
         if text.is_empty() {
             let comment = crate::comments::Comment::new(anchor.clone(), String::new());
             let id = comment.id;
+            // A draft names its lines before it is stored.
+            if let crate::comments::Target::File(path) | crate::comments::Target::Plan(path) = &target
+                && let Some(lines) = std::fs::read_to_string(path).ok().and_then(|source| super::file_comments::anchor_lines(&anchor, &source))
+            {
+                self.canvas_state.comment_lines.insert(id.clone(), lines);
+            }
             self.canvas_state.comment_drafts.insert(target.clone(), (id.clone(), anchor));
             if text_target {
                 self.canvas_state.text_comment_editor = Some((target.clone(), id.clone()));
@@ -824,6 +892,7 @@ impl AppWindow {
                 .save(&set)
                 .map_err(|error| format!("Cannot save comment: {error}"))?;
             self.save_annotation_stills(&target, &set)?;
+            self.index_comment_lines(&set);
             self.canvas_state.comment_sets.insert(target.clone(), set);
             self.ensure_comment_input(target.clone(), id, &text, window, cx);
             self.publish_comment_sets(cx);
@@ -832,11 +901,20 @@ impl AppWindow {
         Ok(())
     }
 
-    fn commit_comment(
+    pub(super) fn commit_comment(
         &mut self,
         target: &crate::comments::Target,
         id: &crate::comments::CommentId,
         _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        self.commit_comment_quietly(target, id, cx)
+    }
+
+    fn commit_comment_quietly(
+        &mut self,
+        target: &crate::comments::Target,
+        id: &crate::comments::CommentId,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let Some(input) = self.canvas_state.comment_inputs.get(id) else { return Ok(()) };
@@ -864,6 +942,7 @@ impl AppWindow {
         };
         crate::comments::Store::app_home().save(&set).map_err(|error| format!("Cannot save comment: {error}"))?;
         self.save_annotation_stills(target, &set)?;
+        self.index_comment_lines(&set);
         self.canvas_state.comment_sets.insert(target.clone(), set);
         if draft { self.canvas_state.comment_drafts.remove(target); }
         self.publish_comment_sets(cx);
@@ -871,7 +950,7 @@ impl AppWindow {
         Ok(())
     }
 
-    fn delete_comment(
+    pub(super) fn delete_comment(
         &mut self,
         target: &crate::comments::Target,
         id: &crate::comments::CommentId,
@@ -915,7 +994,7 @@ impl AppWindow {
         true
     }
 
-    fn comment_context(
+    pub(super) fn comment_context(
         &self,
         target: &crate::comments::Target,
     ) -> (Option<String>, Option<String>, Option<String>) {
@@ -973,7 +1052,7 @@ impl AppWindow {
     }
 
     /// The Choose agent menu: the shared list menu of ranked agents, the current choice checked.
-    fn open_comment_target_menu(&mut self, target: &crate::comments::Target, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_comment_target_menu(&mut self, target: &crate::comments::Target, window: &mut Window, cx: &mut Context<Self>) {
         let (pane, home, _) = self.comment_context(target);
         let chosen = self.canvas_state.comment_ui.get(target).and_then(|state| state.target.clone());
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref());
@@ -984,7 +1063,9 @@ impl AppWindow {
             if split.is_some() && i == 0 { items.push(crate::menu::Item::heading("Wired")); }
             if split == Some(i) { items.push(crate::menu::Item::heading("Other agents")); }
             let checked = chosen.as_deref() == Some(address.as_str());
-            items.push(crate::menu::Item::new(row["name"].as_str().unwrap_or_default(), "canvas.pane_comment_target", json!({"target": target, "to": address}))
+            let name = row["name"].as_str().unwrap_or_default();
+            let label = self.pane_number(&address).map_or_else(|| name.to_owned(), |number| format!("{number}  {name}"));
+            items.push(crate::menu::Item::new(label, "canvas.pane_comment_target", json!({"target": target, "to": address}))
                 .icon(row["icon"].as_str().unwrap_or("icons/agent.svg"), row["tint"].as_bool().unwrap_or(true))
                 .checked(checked));
         }
@@ -1028,7 +1109,7 @@ impl AppWindow {
         let (pane, home, _) = self.comment_context(target);
         let mut ui = self.canvas_state.comment_ui.get(target)?.clone();
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref()).into_iter().map(|(address, _, row)| {
-            comments_ui::Agent { address, name: row["name"].as_str().unwrap_or_default().to_owned(),
+            comments_ui::Agent { number: self.pane_number(&address), address, name: row["name"].as_str().unwrap_or_default().to_owned(),
                 icon: row["icon"].as_str().unwrap_or("icons/agent.svg").to_owned(), tint: row["tint"].as_bool().unwrap_or(true) }
         }).collect::<Vec<_>>();
         if ui.target.as_ref().is_none_or(|address| !agents.iter().any(|agent| &agent.address == address))
@@ -1082,32 +1163,38 @@ impl AppWindow {
             {
                 continue;
             }
-            let Some(input) = self.canvas_state.comment_inputs.get(&comment.id) else { continue };
-            let target_for_delete = target.clone();
-            let id_for_delete = comment.id.clone();
-            let target_for_send = target.clone();
-            let id_for_send = comment.id.clone();
-            let id_for_voice = comment.id.clone();
-            let voice = self.canvas_state.comment_voice.as_ref().filter(|v| v.holds(&comment.id)).map(|v| v.dictation.clone());
-            cards.push(comments_ui::card(
-                &comment,
-                input,
-                voice,
-                move |this, window, cx| this.voice_press_comment(id_for_voice.clone(), window, cx),
-                move |this, _, cx| this.delete_comment(&target_for_delete, &id_for_delete, cx),
-                move |this, window, cx| {
-                    this.voice_end_comment(&id_for_send, cx);
-                    if let Err(error) = this.send_comments(&target_for_send, None, Some(id_for_send.clone()), window, cx) {
-                        this.fail(error);
-                    }
-                },
-                cx,
-            ));
+            cards.extend(self.comment_card(target, &comment, cx));
         }
         cards
     }
 
-    fn send_comments(
+    /// The comments on diff lines, saved and being written: where each sits.
+    pub(in crate::window) fn diff_comments(&self) -> Vec<(std::path::PathBuf, crate::comments::LineSide, u32, crate::comments::CommentId)> {
+        use crate::comments::{Anchor, Target};
+        let saved = self.canvas_state.comment_sets.iter().flat_map(|(target, set)| set.comments.iter().map(move |c| (target, &c.anchor, &c.id)));
+        let drafts = self.canvas_state.comment_drafts.iter().map(|(target, (id, anchor))| (target, anchor, id));
+        saved.chain(drafts).filter_map(|(target, anchor, id)| match (target, anchor) {
+            (Target::File(path), Anchor::Line { side, line, .. }) => Some((path.clone(), *side, *line, id.clone())),
+            _ => None,
+        }).collect()
+    }
+
+    /// The `+` beside a diff line: its comment, or a new one.
+    pub(in crate::window) fn comment_on_line(&mut self, path: std::path::PathBuf, side: crate::comments::LineSide, line: u32, quote: String,
+        at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>,
+    ) {
+        let target = crate::comments::Target::File(path.clone());
+        if let Err(error) = self.load_comment_set(target.clone(), window, cx) { return self.command_error("Comment", &error, window, cx); }
+        if let Some((.., id)) = self.diff_comments().into_iter().find(|c| c.0 == path && c.1 == side && c.2 == line) {
+            return self.open_text_comment(&target, &id, at, window, cx);
+        }
+        let anchor = crate::comments::Anchor::Line { side, line, quote };
+        if let Err(error) = self.add_comment_draft(target, anchor, String::new(), [f32::from(at.x), f32::from(at.y)], window, cx) {
+            self.command_error("Comment", &error, window, cx);
+        }
+    }
+
+    pub(super) fn send_comments(
         &mut self,
         target: &crate::comments::Target,
         recipient: Option<String>,
@@ -1176,51 +1263,93 @@ impl AppWindow {
             return Ok(());
         }
         let to = self.comment_recipient(target, recipient)?;
-        let set = self.canvas_state.comment_sets.get(target).ok_or("No comments to send")?;
-        let mut selected = set.clone();
-        if let Some(id) = &only {
-            selected.comments.retain(|comment| &comment.id == id);
+        self.deliver_comments(vec![target.clone()], only, to, window, cx)
+    }
+
+    /// Sends the comments of many targets to one agent as one message. A plan under review is
+    /// answered through its review instead.
+    pub(super) fn send_all_comments(&mut self, targets: Vec<crate::comments::Target>, to: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut batch = Vec::new();
+        for target in targets {
+            let reviewed = matches!(&target, crate::comments::Target::Plan(path) if path.to_str().is_some_and(|p| self.plan_reviews.contains_key(p)));
+            // With one target, or no agent, the single send keeps its own ways (a visual resumes its agent).
+            if reviewed || to.is_none() {
+                if let Err(error) = self.send_comments(&target, None, None, window, cx) { self.command_error("Send comments", &error, window, cx); }
+                continue;
+            }
+            if !self.canvas_state.comment_sets.contains_key(&target) {
+                // Taken as stored: reading the file again could drop a comment before it was sent.
+                match self.canvas_state.comment_shelved.as_mut().and_then(|shelved| shelved.remove(&target)) {
+                    Some(set) => { self.canvas_state.comment_sets.insert(target.clone(), set); }
+                    None => continue,
+                }
+            }
+            if self.finish_text_comment_for(&target, window, cx) { batch.push(target); }
         }
-        if selected.comments.is_empty() {
-            return Err("Add a comment before sending".into());
+        let Some(to) = to.filter(|_| !batch.is_empty()) else { return };
+        if let Err(error) = self.deliver_comments(batch, None, crate::comments::AgentAddr(to), window, cx) {
+            self.command_error("Send comments", &error, window, cx);
         }
-        if self.canvas_state.comment_sending.contains_key(target) {
-            return Err("These comments are already being sent".into());
-        }
+    }
+
+    /// Pastes the comments of `targets` (or the one in `only`) into `to`, and removes each only
+    /// once it was delivered.
+    fn deliver_comments(&mut self, targets: Vec<crate::comments::Target>, only: Option<crate::comments::CommentId>,
+        to: crate::comments::AgentAddr, window: &mut Window, cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let store = crate::comments::Store::app_home();
-        let delivery = store.send(&selected, to);
-        let ids = delivery.comment_ids.clone();
-        let current_target = target.clone();
-        let current_ids = ids.clone();
-        let send_target = target.clone();
+        let mut sent: Vec<(crate::comments::Target, Vec<crate::comments::CommentId>)> = Vec::new();
+        let mut delivery: Option<crate::comments::Delivery> = None;
+        for target in targets {
+            let mut selected = self.canvas_state.comment_sets.get(&target).ok_or("No comments to send")?.clone();
+            if let Some(id) = &only {
+                selected.comments.retain(|comment| &comment.id == id);
+            }
+            if selected.comments.is_empty() { continue; }
+            if self.canvas_state.comment_sending.contains_key(&target) {
+                return Err("These comments are already being sent".into());
+            }
+            let next = store.send(&selected, to.clone());
+            sent.push((target, next.comment_ids.clone()));
+            delivery = Some(match delivery { None => next, Some(all) => all.and(next) });
+        }
+        let delivery = delivery.ok_or("Add a comment before sending")?;
         let session = Rc::new(());
-        self.canvas_state.comment_sending.insert(target.clone(), session.clone());
-        let pane_key = pane.unwrap_or_else(|| format!("comment:{target:?}"));
+        for (target, _) in &sent { self.canvas_state.comment_sending.insert(target.clone(), session.clone()); }
+        let first = sent[0].0.clone();
+        let pane_key = self.comment_context(&first).0.unwrap_or_else(|| format!("comment:{first:?}"));
+        let current = sent.clone();
         self.paste_comment_message(
             delivery,
             pane_key,
             session,
-            move |this, _, session| this.canvas_state.comment_sending.get(&current_target)
-                .is_some_and(|current| Rc::ptr_eq(current, session))
-                && this.canvas_state.comment_sets.get(&current_target)
-                    .is_some_and(|set| current_ids.iter().all(|id| set.comments.iter().any(|comment| &comment.id == id))),
-            move |this, _, _, session, ids, result, window, cx| {
-                if this.canvas_state.comment_sending.get(&send_target).is_some_and(|current| Rc::ptr_eq(current, session)) {
-                    this.canvas_state.comment_sending.remove(&send_target);
-                }
-                if let Err(error) = result {
-                    if error.contains("not submitted") {
-                        this.remove_sent_comments(&send_target, ids, window, cx);
+            move |this, _, session| current.iter().all(|(target, ids)| {
+                this.canvas_state.comment_sending.get(target).is_some_and(|now| Rc::ptr_eq(now, session))
+                    && this.canvas_state.comment_sets.get(target)
+                        .is_some_and(|set| ids.iter().all(|id| set.comments.iter().any(|comment| &comment.id == id)))
+            }),
+            move |this, _, _, session, _, result, window, cx| {
+                for (target, _) in &sent {
+                    if this.canvas_state.comment_sending.get(target).is_some_and(|now| Rc::ptr_eq(now, session)) {
+                        this.canvas_state.comment_sending.remove(target);
                     }
-                    this.toast(Toast {
-                        title: if error.contains("not submitted") { "Comment is in the prompt, not submitted" } else { "Comment was not sent" }.into(),
-                        body: Some(error),
-                        level: Level::Error,
-                        action: this.comment_jump_action(&send_target),
-                    }, window, cx);
-                    return;
                 }
-                this.remove_sent_comments(&send_target, ids, window, cx);
+                let landed = match result {
+                    Ok(()) => true,
+                    Err(error) => {
+                        let landed = error.contains("not submitted");
+                        this.toast(Toast {
+                            title: if landed { "Comment is in the prompt, not submitted" } else { "Comment was not sent" }.into(),
+                            body: Some(error),
+                            level: Level::Error,
+                            action: this.comment_jump_action(&first),
+                        }, window, cx);
+                        landed
+                    }
+                };
+                if landed {
+                    for (target, ids) in &sent { this.remove_sent_comments(target, ids, window, cx); }
+                }
             },
             window,
             cx,
@@ -1230,7 +1359,7 @@ impl AppWindow {
 
     /// The agent a send for `target` goes to: the one asked for, else the menu's choice, the sole
     /// running agent, or the sole wired one.
-    fn comment_recipient(&self, target: &crate::comments::Target, recipient: Option<String>) -> Result<crate::comments::AgentAddr, String> {
+    pub(super) fn comment_recipient(&self, target: &crate::comments::Target, recipient: Option<String>) -> Result<crate::comments::AgentAddr, String> {
         let (pane, home, _) = self.comment_context(target);
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref());
         let explicit = self.canvas_state.comment_ui.get(target).and_then(|state| state.target.as_deref())
@@ -1340,6 +1469,11 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if name == "canvas.comments_target" {
+            self.canvas_state.comment_list_agent = Some(args["to"].as_str().ok_or("Comment recipient must be a terminal address")?.to_owned());
+            cx.notify();
+            return Ok(());
+        }
         let target = serde_json::from_value::<crate::comments::Target>(args["target"].clone())
             .map_err(|error| format!("invalid comment target: {error}"))?;
         let target = match target {
@@ -1431,7 +1565,7 @@ impl AppWindow {
 
     fn clear_annotation_bounds(&self, id: &str) {
         let mut bounds = self.bounds.borrow_mut();
-        for prefix in ["annotate-body:", "cover:annotate:", "cover:annotate-hint:"] {
+        for prefix in ["annotate-body:", "cover:annotate:"] {
             bounds.remove(&format!("{prefix}{id}"));
         }
     }
@@ -1447,11 +1581,6 @@ fn render_image(mut still: image::RgbaImage) -> Arc<RenderImage> {
 }
 
 #[cfg(target_os = "macos")]
-fn annotation_hint_file() -> PathBuf {
-    mods::app_dir().join("browser").join("annotate-hint-seen")
-}
-
-#[cfg(target_os = "macos")]
 type Capture = (image::RgbaImage, Pos);
 
 #[cfg(target_os = "macos")]
@@ -1462,7 +1591,13 @@ impl AppWindow {
             let popped = self.browser_popped(id);
             if !popped && !self.annotation_pane_visible(id) { return Err("Bring the pane into view to annotate it".into()); }
             let was_live = match a.host {
-                Host::Browser { .. } => !popped && self.hide_browser_for_annotation(id, cx),
+                Host::Browser { .. } => {
+                    let was_live = self.browser_live(id);
+                    if self.raw_browser(id).is_none() {
+                        if popped { self.ensure_view(id, window, cx)?; } else { self.wake_for_annotation(id, window, cx)?; }
+                    }
+                    was_live
+                }
                 Host::Sim => {
                     if self.canvas_state.sims.get(id).is_some_and(|view| view.popped.is_some()) {
                         return Err("Bring the simulator back to annotate it".into());
@@ -1474,8 +1609,11 @@ impl AppWindow {
             a.mode = Mode::Annotating;
             a.was_live = was_live;
             a.focus.focus(window, cx);
+            // The page has moved on since the kept still.
+            let refreeze = matches!(a.host, Host::Browser { .. });
             self.canvas_state.selected = vec![id.to_owned()];
             self.canvas_state.space_down = false;
+            if refreeze { self.annotation_refreeze(id, window, cx); }
             cx.notify();
             return Ok(());
         }
@@ -1585,6 +1723,8 @@ impl AppWindow {
             let (tx, rx) = async_channel::bounded(1);
             if this.update_in(cx, |this, _, cx| {
                 if this.annotation_capture_pending(&id, &session) {
+                    // The still has Canopy's own cards over it.
+                    this.send_page_pins(&id, vec![]);
                     this.freeze_browser(&id, move |_, still, _| { let _ = tx.try_send(still); }, cx);
                 }
             }).is_err() { return; }
@@ -1605,15 +1745,27 @@ impl AppWindow {
             self.canvas_state.selected = vec![pane.clone()];
             self.canvas_state.space_down = false;
         }
-        let tool = if host.takes_comments() { Tool::Select } else { Tool::Pen };
+        let page = host.takes_comments();
+        let tool = if page { Tool::Select } else { Tool::Pen };
         let a = Annotate {
-            host, image: render_image(still.clone()), still, page_size,
+            host, image: render_image(still.clone()), still, page_size, scroll: [0.; 2], places: HashMap::new(),
             done: vec![], undone: vec![], tool, color: COLORS[0].1, width: STROKES[1].1,
-            mode: Mode::Annotating, phase: Phase::Still, drag: None, measured: HashMap::new(),
-            focus, session: Rc::new(()), was_live, hint: !annotation_hint_file().exists(),
-        hover: None, probe: Probe::Idle, held: None,
+            mode: Mode::Annotating, phase: Phase::Still, drag: None,
+            focus, session: Rc::new(()), was_live, hover: None, probe: Probe::Idle, hint: true, held: None,
         };
-        self.canvas_state.annotations.insert(pane, a);
+        let session = a.session.clone();
+        self.canvas_state.annotations.insert(pane.clone(), a);
+        let hinted = pane.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HINT_TIME).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(a) = this.canvas_state.annotations.get_mut(&hinted).filter(|a| Rc::ptr_eq(&a.session, &session)) {
+                    a.hint = false;
+                    cx.notify();
+                }
+            });
+        }).detach();
+        if page { self.annotation_measure(&pane, window, cx); }
         cx.notify();
     }
 
@@ -1621,9 +1773,15 @@ impl AppWindow {
         self.toast(Toast { title: title.into(), body: None, level: Level::Error, action: None }, window, cx);
     }
 
-    /// Leaves the still and its history available when the pane returns to normal use.
+    /// Leaves the marks and their history available when the pane returns to normal use. The
+    /// comments go on in the page (`sync_page_pins`).
     fn annotation_close(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         if !self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating()) { return Ok(()) }
+        // A half written comment is kept, an empty one goes.
+        if let Some(target) = self.annotation_card_target(id) {
+            self.keep_comment_draft(&target, cx);
+            self.cancel_comment_draft(&target, cx);
+        }
         self.end_annotation(id, false, window, cx)
     }
 
@@ -1634,7 +1792,7 @@ impl AppWindow {
         let annotating = a.annotating();
         let browser = matches!(a.host, Host::Browser { .. });
         let wake = sent || a.was_live;
-        let live = matches!(a.phase, Phase::Live);
+        let live = a.shows_page();
         if sent || (a.items().is_empty() && !has_comments) {
             let a = self.canvas_state.annotations.remove(id).unwrap();
             cx.defer(move |cx| cx.drop_image(a.image, None));
@@ -1716,11 +1874,11 @@ impl AppWindow {
     fn annotation_release(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(a) = self.canvas_state.annotations.get_mut(id).filter(|a| a.held.is_some()) else { return };
         a.held.take();
-        a.phase = Phase::Refreshing;
         a.focus.focus(window, cx);
         let sim = matches!(a.host, Host::Sim);
         cx.notify();
         if sim {
+            a.phase = Phase::Refreshing;
             if let Some(screen) = self.canvas_state.sims.get(id).and_then(|v| v.live.as_ref()) {
                 screen.update(cx, |s, _| s.touch_up(window.mouse_position()));
             }
@@ -1731,40 +1889,143 @@ impl AppWindow {
         self.annotation_refreeze(id, window, cx);
     }
 
-    /// Takes a fresh browser still and re-measures the commented elements, which may have moved.
+    /// Once the page stops scrolling, takes a fresh still of it and asks where its comments are now.
     fn annotation_refreeze(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(a) = self.canvas_state.annotations.get_mut(id) else { return };
-        a.phase = Phase::Refreshing;
-        let session = a.session.clone();
-        cx.notify();
-        let id = id.to_owned();
-        self.capture_browser(&id.clone(), session.clone(), window, cx, move |this, result, window, cx| {
-            if !this.annotation_is(&id, &session) { return; }
-            let success = result.is_ok();
-            this.replace_annotation_still(&id, result, window, cx);
-            if !success { return; }
-            let a = this.canvas_state.annotations.get_mut(&id).unwrap();
-            let mut selectors: Vec<_> = a.done.iter().chain(&a.undone).filter_map(|action| match action {
-                Action::Comment(c) | Action::Edit { comment: Some(c), .. } => match &c.anchor {
-                    Anchor::Element(el) => el["selector"].as_str().map(str::to_owned),
-                    Anchor::Area(_) | Anchor::Text { .. } => None,
-                },
-                Action::Mark(_) | Action::Edit { comment: None, .. } => None,
-            }).collect();
-            selectors.sort_unstable();
-            selectors.dedup();
-            if selectors.is_empty() { return; }
-            a.phase = Phase::Refreshing;
-            this.annotation_query(&id.clone(), format!("return window.__canopy.rects({})", json!(selectors)), window, cx,
-                move |this, value, _, cx| {
-                    let a = this.canvas_state.annotations.get_mut(&id).unwrap();
-                    if let Some(values) = value.and_then(|v| v.as_array().cloned()) {
-                        for (selector, value) in selectors.into_iter().zip(values) { a.measured.insert(selector, numbers(&value)); }
-                    }
-                    a.phase = Phase::Still;
-                    cx.notify();
+        a.phase = Phase::Live;
+        let (id, session) = (id.to_owned(), a.session.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let (tx, rx) = async_channel::bounded(1);
+                let asked = this.update_in(cx, |this, _, _| {
+                    // Space pressed during the scroll: its release comes back here.
+                    let waits = this.annotation_is(&id, &session)
+                        && this.canvas_state.annotations.get(&id).is_some_and(|a| matches!(a.phase, Phase::Live) && a.held.is_none());
+                    if waits { this.eval_browser_json(&id, "return await window.__canopy.settled()", move |value| { let _ = tx.try_send(value); }); }
+                    waits
                 });
+                if !matches!(asked, Ok(true)) { return; }
+                let reply = rx.recv().with_timeout(Duration::from_secs(2), cx.background_executor()).await.ok().and_then(Result::ok).flatten();
+                if reply != Some(Value::Bool(false)) { break; }
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(a) = this.canvas_state.annotations.get_mut(&id).filter(|a| Rc::ptr_eq(&a.session, &session) && a.held.is_none()) else { return };
+                a.phase = Phase::Capturing;
+                cx.notify();
+                this.capture_browser(&id.clone(), session.clone(), window, cx, move |this, result, window, cx| {
+                    if !this.annotation_is(&id, &session) { return; }
+                    let success = result.is_ok();
+                    this.replace_annotation_still(&id, result, window, cx);
+                    if success { this.annotation_measure(&id, window, cx); }
+                });
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    /// Asks the page how far it is scrolled and where each comment is, for the still just taken.
+    fn annotation_measure(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (ids, pins): (Vec<_>, Vec<_>) = self.page_comments(id).into_iter().unzip();
+        let Some(a) = self.canvas_state.annotations.get_mut(id) else { return };
+        a.phase = Phase::Refreshing;
+        let id = id.to_owned();
+        self.annotation_query(&id.clone(), format!("return window.__canopy.places({})", json!(pins)), window, cx, move |this, value, window, cx| {
+            let a = this.canvas_state.annotations.get_mut(&id).unwrap();
+            a.phase = Phase::Still;
+            cx.notify();
+            let Some(value) = value else { return };
+            // It scrolled on while the still was taken: they do not match.
+            if value["still"] == false { return this.annotation_refreeze(&id, window, cx); }
+            a.scroll = numbers(&value["scroll"]).unwrap_or_default();
+            let places = value["places"].as_array().map_or(&[][..], Vec::as_slice);
+            a.places = ids.into_iter().zip(places).map(|(id, place)| (id, numbers(place))).collect();
         });
+    }
+
+    /// The wheel over the still shows the page and scrolls it. The next still comes when it stops.
+    fn annotation_wheel(&mut self, id: &str, e: &gpui::ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let body = self.bounds.borrow().get(&format!("annotate-body:{id}")).copied();
+        let Some(a) = self.canvas_state.annotations.get(id).filter(|a| a.takes_wheel()) else { return };
+        cx.stop_propagation();
+        let delta = e.delta.pixel_delta(px(16.));
+        let Some(([x, y], scale)) = annotation_point(body, a.page_size, e.position, false) else { return };
+        if delta == Point::default() || a.drag.is_some() { return; }
+        match a.phase {
+            Phase::Live => {}
+            Phase::Still => {
+                if !self.browser_popped(id) && let Err(error) = self.wake_for_annotation(id, window, cx) {
+                    return self.annotation_error(error, window, cx);
+                }
+                if let Some(raw) = self.raw_browser(id) { let _ = raw.raw().focus_parent(); }
+                let a = self.canvas_state.annotations.get_mut(id).unwrap();
+                a.probe.leave();
+                a.hover = None;
+                a.focus.focus(window, cx);
+                self.annotation_refreeze(id, window, cx);
+            }
+            Phase::Capturing | Phase::Refreshing | Phase::Composing(_) => return,
+        }
+        let [dx, dy] = [delta.x, delta.y].map(|n| -f32::from(n) / scale);
+        self.eval_browser_json(id, &format!("window.__canopy.wheel({dx},{dy},{x},{y})"), |_| {});
+    }
+
+    /// The comments of the page in pane `id`, as browser.js takes them; the one being written last.
+    fn page_comments(&self, id: &str) -> Vec<(CommentId, Value)> {
+        use crate::comments::Anchor;
+        let Some(target) = self.annotation_card_target(id) else { return vec![] };
+        let set = self.canvas_state.comment_sets.get(&target);
+        let draft = self.canvas_state.comment_drafts.get(&target).map(|(id, anchor)| (id, anchor, ""));
+        set.into_iter().flat_map(|set| &set.comments).map(|c| (&c.id, &c.anchor, c.text.as_str())).chain(draft).enumerate()
+            .filter_map(|(index, (id, anchor, text))| {
+                let (rect, selector, offset, area) = match anchor {
+                    Anchor::Region { rect, within } => (rect, within.as_ref().map(|w| &w.selector), within.as_ref().map(|w| w.offset), true),
+                    Anchor::Element { selector, rect } => (rect, Some(selector), None, false),
+                    Anchor::Text { .. } | Anchor::Page { .. } | Anchor::PageQuote { .. } | Anchor::Line { .. } => return None,
+                };
+                Some((id.clone(), json!({"number": index + 1, "text": text, "rect": rect, "selector": selector, "offset": offset, "area": area})))
+            }).collect()
+    }
+
+    /// Keeps the comments drawn in the page as they are saved here. Called as the page is drawn, it
+    /// sends only what changed; a page at rest then takes a new still.
+    pub(super) fn sync_page_pins(&self, id: &str, cx: &mut Context<Self>) {
+        let annotation = self.canvas_state.annotations.get(id).filter(|a| a.annotating());
+        let shows = !self.canvas_state.annotation_starts.contains_key(id)
+            && annotation.map_or(self.person.browser_show_comments, |a| matches!(a.phase, Phase::Live));
+        let pins = if shows { self.page_comments(id).into_iter().map(|(_, pin)| pin).collect() } else { vec![] };
+        if self.send_page_pins(id, pins) && annotation.is_none() {
+            let (this, id) = (cx.entity(), id.to_owned());
+            cx.defer(move |cx| this.update(cx, |this, cx| this.refresh_browser_still(&id, cx)));
+        }
+    }
+
+    /// Whether these pins are news to the page.
+    fn send_page_pins(&self, id: &str, pins: Vec<Value>) -> bool {
+        let Some(key) = self.page_key(id).filter(|_| self.raw_browser(id).is_some()) else { return false };
+        let pins = json!(pins).to_string();
+        let mut sent = self.canvas_state.browsers.pins.borrow_mut();
+        // A page that was never sent any has none.
+        if sent.get(&key).map_or("[]", String::as_str) == pins { return false; }
+        self.eval_browser_json(id, &format!("window.__canopy?.pins({pins})"), |_| {});
+        sent.insert(key, pins);
+        true
+    }
+
+    /// The button that shows or hides the comments on a page, while it has any.
+    pub(super) fn page_comments_button(&self, id: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating()) || self.page_comments(id).is_empty() { return None; }
+        let on = self.person.browser_show_comments;
+        let label = if on { "Hide comments" } else { "Show comments" };
+        Some(panel_button("browser-comments", "icons/message-square.svg", c(if on { "foreground" } else { "muted-foreground" }), c("hover"))
+            .when(on, |d| d.bg(c("hover"))).aria_label(label).tooltip(strip_tooltip(label.into(), None))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                match settings::set_setting("browser.show_comments", &json!(!on)) {
+                    Ok(()) => this.person.browser_show_comments = !on,
+                    Err(error) => this.toast(Toast { title: "The choice was not saved".into(), body: Some(error), level: Level::Error, action: None }, window, cx),
+                }
+                window.refresh();
+                cx.notify();
+            })))
     }
 
     fn annotation_capture_pending(&self, id: &str, session: &Rc<()>) -> bool {
@@ -1821,10 +2082,10 @@ impl AppWindow {
 
 #[cfg(target_os = "macos")]
 const TOOLS: [(Tool, &str, &str, &str); 4] = [
-    (Tool::Select, "select", "Select", "icons/mouse-pointer-2.svg"),
-    (Tool::Pen, "pen", "Pen", "icons/pencil.svg"),
-    (Tool::Box, "box", "Box", "icons/square.svg"),
-    (Tool::Text, "text", "Text", "icons/type.svg"),
+    (Tool::Select, "select", "Comment on an element, or drag over an area", "icons/mouse-pointer-2.svg"),
+    (Tool::Pen, "pen", "Draw", "icons/pencil.svg"),
+    (Tool::Box, "box", "Draw a box", "icons/square.svg"),
+    (Tool::Text, "text", "Add a label", "icons/type.svg"),
 ];
 
 /// The selected tool supplies graphic choices only for properties it uses.
@@ -1920,38 +2181,8 @@ impl AppWindow {
     /// `[w, h]` is the body's screen size: a card's (`canophy::Layout::body`) or the pop-out window's.
     pub(super) fn annotate_body(&self, pane: &canvas::Pane, native: AnyElement, [w, h]: Pos, cx: &mut Context<Self>) -> AnyElement {
         let id = &pane.id;
-        let Some(a) = self.canvas_state.annotations.get(id) else {
-            let Some(target) = self.annotation_card_target(id) else { return native };
-            let Some(set) = self.canvas_state.comment_sets.get(&target) else { return native };
-            if set.comments.is_empty() && !self.canvas_state.comment_drafts.contains_key(&target) { return native; }
-            let mut comments = set.comments.clone();
-            if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
-                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None });
-            }
-            let cards = self.comment_cards(&target, cx);
-            return div().relative().size_full().child(native).children(comments.iter().zip(cards).enumerate().map(|(index, (_, card))| {
-                div().absolute().left(px(8.)).top(px(8. + index as f32 * 54.)).max_w(px(288.)).child(card)
-            })).into_any_element();
-        };
-        if !a.annotating() {
-            let Some(target) = self.annotation_card_target(id) else { return native };
-            let Some(set) = self.canvas_state.comment_sets.get(&target) else { return native };
-            if set.comments.is_empty() { return native; }
-            let cards = self.comment_cards(&target, cx);
-            let (scale, [ox, oy]) = fit([0., 0., w, h], a.page_size);
-            let mut comments = set.comments.clone();
-            if let Some((draft_id, anchor)) = self.canvas_state.comment_drafts.get(&target) {
-                comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None });
-            }
-            return div().relative().size_full().child(native).children(comments.iter().zip(cards).filter_map(|(comment, card)| {
-                let rect = match &comment.anchor {
-                    crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => Some(*rect),
-                    crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
-                };
-                rect.map(|[x, y, ..]| div().absolute().left(px((ox + x * scale + 12.).clamp(4., (w - 300.).max(0.))))
-                    .top(px((oy + y * scale + 12.).clamp(4., (h - 70.).max(0.)))).max_w(px(288.)).child(card))
-            })).into_any_element();
-        }
+        self.sync_page_pins(id, cx);
+        let Some(a) = self.canvas_state.annotations.get(id).filter(|a| a.annotating()) else { return native };
         // The simulator still uses the same screen rectangle and bezel as the live phone.
         let sim = if matches!(a.host, Host::Sim) {
             self.canvas_state.sims.get(id).and_then(|view| view.live.clone()).and_then(|screen| {
@@ -1975,6 +2206,10 @@ impl AppWindow {
                 };
                 bounds.borrow_mut().insert(mark_key, window.drawn_bounds(b));
             }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .on_scroll_wheel(cx.listener({
+                let id = id.clone();
+                move |this, e: &gpui::ScrollWheelEvent, window, cx| this.annotation_wheel(&id, e, window, cx)
+            }))
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 let mods = e.keystroke.modifiers;
                 let comment_target = this.annotation_comment_target(&target);
@@ -2019,7 +2254,7 @@ impl AppWindow {
                 });
             }).absolute().top_0().left_0().size_full());
         }
-        if matches!(a.phase, Phase::Live) {
+        if a.shows_page() {
             root = root.child(native);
         } else {
             let (target, hovering, leaving) = (id.clone(), id.clone(), id.clone());
@@ -2065,13 +2300,13 @@ impl AppWindow {
             for item in a.items() {
                 match item {
                     // In page pixels: the marks layer starts at the page's (or the device screen's) corner.
-                    Item::Mark(Mark::Text { at, text, color }) => labels.push(div().absolute().left(px(at[0] * scale)).top(px(at[1] * scale))
+                    Item::Mark(Mark::Text { at, text, color }) => labels.push(div().absolute().left(px((at[0] - a.scroll[0]) * scale)).top(px((at[1] - a.scroll[1]) * scale))
                         .text_size(px((14. * scale).max(9.))).text_color(swatch(*color)).child(text.clone())),
-                    Item::Mark(mark) => marks.push(mark.clone()),
+                    Item::Mark(mark) => marks.push(mark.moved(a.scroll.map(|n| -n))),
                     Item::Comment(index, comment) => {
                         pins += 1;
                         let rects = a.anchor_rects(&comment.anchor);
-                        if matches!(comment.anchor, Anchor::Text { .. } | Anchor::Area(_)) {
+                        if matches!(comment.anchor, Anchor::Text { .. } | Anchor::Area(..)) {
                             for &r in &rects { root = root.child(box_at(r).bg(gpui::rgba(0x2563eb38))); }
                         }
                         let Some(&rect) = rects.first() else { continue };
@@ -2149,21 +2384,22 @@ impl AppWindow {
                     comments.push(crate::comments::Comment { id: draft_id.clone(), anchor: anchor.clone(), text: String::new(), created: 0, on: None });
                 }
                 let cards = self.comment_cards(&target, cx);
-                let (comment_scale, [comment_ox, comment_oy]) = fit([0., 0., w, h], a.page_size);
-                for (comment, card) in comments.iter().zip(cards) {
-                    let rect = match &comment.anchor {
-                        crate::comments::Anchor::Region { rect } | crate::comments::Anchor::Element { rect, .. } => Some(*rect),
-                        crate::comments::Anchor::Text { .. } | crate::comments::Anchor::Page { .. } | crate::comments::Anchor::PageQuote { .. } => None,
+                let writing = self.canvas_state.comment_drafts.get(&target).map(|(id, _)| id);
+                for (index, (comment, card)) in comments.iter().zip(cards).enumerate() {
+                    let Some(rect) = a.place(comment) else {
+                        // Never lose sight of a comment being written.
+                        if writing == Some(&comment.id) { root = root.child(div().absolute().left(px(8.)).top(px(8.)).max_w(px(248.)).child(card)); }
+                        continue;
                     };
-                    let point = rect.map(|[x, y, ..]| [comment_ox + x * comment_scale, comment_oy + y * comment_scale])
-                        .or_else(|| self.canvas_state.comment_points.get(&target).map(|point| {
-                            let body = self.bounds.borrow().get(&format!("annotate-body:{id}")).copied();
-                            [point[0] - body.map_or(0., |bounds| f32::from(bounds.origin.x)), point[1] - body.map_or(0., |bounds| f32::from(bounds.origin.y))]
-                        }));
-                    if let Some([x, y]) = point {
-                        root = root.child(div().absolute().left(px((x + 12.).clamp(0., (w - 260.).max(0.))))
-                            .top(px((y + 12.).clamp(0., (h - 60.).max(0.)))).max_w(px(248.)).child(card));
+                    let [x, y] = screen(a.pin_position(rect));
+                    if matches!(comment.anchor, crate::comments::Anchor::Region { .. }) {
+                        root = root.child(box_at(rect).border_1().border_color(swatch(PIN)).bg(gpui::rgba(0x2563eb1f)));
                     }
+                    // In the lower half a card stands on its pin, so it grows into the pane.
+                    let below = y < h / 2.;
+                    root = root.child(pin(x, y, (20. * scale).max(16.), index + 1))
+                        .child(div().absolute().left(px((x + 12.).clamp(0., (w - 260.).max(0.)))).max_w(px(248.))
+                            .map(|d| if below { d.top(px((y + 12.).max(0.))) } else { d.bottom(px((h - y + 12.).max(0.))) }).child(card));
                 }
             }
             if let Phase::Composing(draft) = &a.phase {
@@ -2183,7 +2419,7 @@ impl AppWindow {
                     (Host::Browser { url, .. }, DraftKind::Comment { anchor: Anchor::Element(el) }) => Some(element_reference(el, url)),
                     (Host::Sim, DraftKind::Label { .. } | DraftKind::Comment { .. })
                     | (Host::Browser { .. }, DraftKind::Label { .. } | DraftKind::Comment {
-                        anchor: Anchor::Area(_) | Anchor::Text { .. },
+                        anchor: Anchor::Area(..) | Anchor::Text { .. },
                     }) => None,
                 };
                 root = root.child(self.annotation_composer(id, draft, reference, at, [w, h], cx));
@@ -2198,9 +2434,13 @@ impl AppWindow {
     fn annotation_controls(&self, id: &str, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let a = &self.canvas_state.annotations[id];
         div().id(SharedString::from(format!("annotation-controls-{id}")))
-            .flex().flex_col().items_center().gap(px(8.))
+            .flex().flex_col().items_center().rounded(px(ui::RADIUS)).bg(c("popover")).occlude()
             .child(self.annotation_bar(id, a, cx))
-            .when(a.hint, |controls| controls.child(self.annotation_hint(id, a, width, cx)))
+            .when(a.hint, |d| d.child(Self::annotation_hint(a, width)))
+            .when(a.shows_page() && matches!(a.host, Host::Browser { .. }), |d| {
+                let (bounds, cover) = (self.bounds.clone(), format!("cover:annotate:{id}"));
+                d.child(canvas(move |b, _, _| { bounds.borrow_mut().insert(cover, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            })
     }
 
     /// Swaps the component file the page reported (a dev-server URL or a bare name) for its path on
@@ -2289,7 +2529,7 @@ impl AppWindow {
                 self.annotation_draft(id, drag.start, DraftKind::Label { color }, None, "", window, cx);
             }
             Tool::Pen | Tool::Box => {
-                if let Some(mark) = drag.mark(a.tool, a.color, a.width) { a.push(Action::Mark(mark)); }
+                if let Some(mark) = drag.mark(a.tool, a.color, a.width) { a.push(Action::Mark(mark.moved(a.scroll))); }
             }
             Tool::Select if browser => {
                 a.phase = Phase::Refreshing;
@@ -2298,7 +2538,8 @@ impl AppWindow {
                 let [x, y] = drag.start;
                 let [ex, ey] = end;
                 let query = if dragged {
-                    format!("return window.__canopy.isText({x},{y}) ? window.__canopy.textAt({x},{y},{ex},{ey}) : null")
+                    format!("return (window.__canopy.isText({x},{y}) ? window.__canopy.textAt({x},{y},{ex},{ey}) : null) ?? {{ within: window.__canopy.within({}) }}",
+                        area.map(|n| n.to_string()).join(","))
                 } else {
                     format!("return await window.__canopy.at({x},{y})")
                 };
@@ -2306,7 +2547,7 @@ impl AppWindow {
                 self.annotation_query(&id.clone(), query, window, cx, move |this, value, window, cx| {
                     this.canvas_state.annotations.get_mut(&id).unwrap().phase = Phase::Still;
                     let Some(value) = value else { return cx.notify() };
-                    let anchor = if dragged { Some(tidy_text(&value).unwrap_or(Anchor::Area(area))) } else { tidy_element(&value).map(|a| this.resolve_component_file(&id, a)) };
+                    let anchor = if dragged { Some(tidy_text(&value).unwrap_or_else(|| Anchor::Area(area, tidy_within(&value)))) } else { tidy_element(&value).map(|a| this.resolve_component_file(&id, a)) };
                     if let Some(anchor) = anchor {
                         this.annotation_draft(&id, end, DraftKind::Comment { anchor }, None, "", window, cx);
                     } else {
@@ -2337,7 +2578,8 @@ impl AppWindow {
         let kind = match kind {
             DraftKind::Comment { anchor } => {
                 if let Some(target) = self.annotation_comment_target(id) {
-                    let anchor = Self::typed_annotation_anchor(anchor);
+                    let anchor = Self::typed_annotation_anchor(anchor)
+                        .moved(self.canvas_state.annotations.get(id).map_or([0.; 2], |a| a.scroll));
                 let point = window.mouse_position();
                 if let Err(error) = self.add_comment_draft(
                     target,
@@ -2400,7 +2642,7 @@ impl AppWindow {
         } else {
             let Phase::Composing(draft) = std::mem::replace(&mut a.phase, Phase::Still) else { unreachable!() };
             let action = match (draft.kind, draft.editing) {
-                (DraftKind::Label { color }, None | Some(_)) => Action::Mark(Mark::Text { at: draft.at, text, color }),
+                (DraftKind::Label { color }, None | Some(_)) => Action::Mark(Mark::Text { at: draft.at, text, color }.moved(a.scroll)),
                 (DraftKind::Comment { anchor }, Some(original)) => Action::Edit { original, comment: (!text.is_empty()).then_some(Comment { anchor, text }) },
                 (DraftKind::Comment { anchor }, None) => Action::Comment(Comment { anchor, text }),
             };
@@ -2466,14 +2708,6 @@ impl AppWindow {
         match action {
             "close" => return self.annotation_close(id, window, cx),
             "send" => return self.send_pane_comments(id, window, cx),
-            "hint" => {
-                let path = annotation_hint_file();
-                std::fs::create_dir_all(path.parent().unwrap()).and_then(|()| std::fs::write(path, []))
-                    .map_err(|error| format!("Cannot save the annotation hint preference: {error}"))?;
-                for a in self.canvas_state.annotations.values_mut() { a.hint = false; }
-                cx.notify();
-                return Ok(());
-            }
             _ if !a.annotating() || !matches!(a.phase, Phase::Still) => return Ok(()),
             "undo" => a.undo(),
             "redo" => a.redo(),
@@ -2532,6 +2766,15 @@ impl AppWindow {
         Some(button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
     }
 
+    /// Who gets the page's comments and Send all, while its comments show.
+    pub(super) fn page_comments_send(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let target = self.annotation_comment_target(id)?;
+        let any = self.canvas_state.comment_sets.get(&target).is_some_and(|set| !set.comments.is_empty());
+        // Comments with no place on the page have no button that hides them.
+        let shown = self.person.browser_show_comments || self.page_comments(id).is_empty();
+        if any && shown { self.kept_annotation_send(id, cx) } else { None }
+    }
+
     pub(super) fn kept_annotation_send(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating()) { return None; }
         let target = self.annotation_comment_target(id)?;
@@ -2549,9 +2792,7 @@ impl AppWindow {
                 button = button.on_click(self.annotation_click(id, action, cx));
             } else {
                 let pane = id.to_owned();
-                button = button.relative()
-                    .child(svg().path("icons/chevron-down.svg").absolute().bottom(px(0.)).right(px(0.))
-                        .size(px(7.)).text_color(c("muted-foreground")))
+                button = button
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if this.canvas_state.annotations.get(&pane).is_some_and(|a| a.tool == tool) {
                             this.open_annotation_options(&pane, tool, event.position(), window, cx);
@@ -2577,12 +2818,7 @@ impl AppWindow {
         {
             bar = bar.child(header);
         }
-        bar = bar.child(annotation_button("close", "icons/x.svg", "Stop annotating", false).on_click(self.annotation_click(id, "close", cx)));
-        if matches!(a.phase, Phase::Live) && matches!(a.host, Host::Browser { .. }) {
-            let bounds = self.bounds.clone();
-            let cover = format!("cover:annotate:{id}");
-            bar = bar.child(canvas(move |b, _, _| { bounds.borrow_mut().insert(cover, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
-        }
+        bar = bar.child(annotation_button("close", "icons/x.svg", "Stop annotating (Esc). Comments stay on the page", false).on_click(self.annotation_click(id, "close", cx)));
         bar
     }
 
@@ -2595,28 +2831,14 @@ impl AppWindow {
         }
     }
 
-    fn annotation_hint(&self, id: &str, a: &Annotate, width: f32, cx: &mut Context<Self>) -> Div {
-        let target = id.to_owned();
+    /// What the pointer, the wheel and Space do here, under the tools for `HINT_TIME`.
+    fn annotation_hint(a: &Annotate, width: f32) -> Div {
         let text = if a.host.takes_comments() {
-            "Click anywhere to comment, or drag to select an area. Hold Space to temporarily use the webpage."
+            "Click or drag to comment \u{b7} Scroll to move \u{b7} Hold Space to use the page"
         } else {
-            "Draw or label on the screen, then Send. Hold Space to temporarily use the simulator."
+            "Draw or label, then Send \u{b7} Hold Space to use the simulator"
         };
-        let bounds = self.bounds.clone();
-        let cover = format!("cover:annotate-hint:{id}");
-        div().relative().w(px((width - 8.).clamp(1., 370.))).p(px(8.)).flex().flex_col().items_end().gap(px(5.))
-            .bg(c("popover")).border_1().border_color(c("border")).rounded(px(ui::RADIUS)).shadow_md()
-            .text_size(px(12.)).occlude()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().w_full().child(text))
-            .child(div().id("annotate-hint-ok").role(gpui::Role::Button).aria_label("Got it")
-                .px(px(8.)).py(px(3.)).rounded(px(ui::RADIUS_SM)).bg(swatch(PIN)).text_color(gpui::white()).cursor_pointer()
-                .child("Got it").on_click(cx.listener(move |this, _, window, cx| {
-                    if let Err(error) = this.annotation_action(&target, "hint", window, cx) { this.annotation_error(error, window, cx); }
-                })))
-            .when(matches!(a.phase, Phase::Live) && matches!(a.host, Host::Browser { .. }), |d| {
-                d.child(canvas(move |b, _, _| { bounds.borrow_mut().insert(cover, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-            })
+        div().max_w(px((width - 16.).max(1.))).px(px(8.)).pb(px(3.)).text_size(px(10.)).line_height(px(13.)).text_color(c("muted-foreground")).truncate().child(text)
     }
 
     pub(in crate::window) fn annotation_escape(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -2636,7 +2858,7 @@ impl AppWindow {
         if self.browser_popped(id) { return None; }
         if !a.annotating() || !self.annotation_pane_visible(id) { return None; }
         match &a.phase {
-            Phase::Live => None,
+            Phase::Live | Phase::Capturing => None,
             Phase::Refreshing | Phase::Still => Some(a.focus.clone()),
             Phase::Composing(draft) => Some(draft.input.read(cx).focus_handle(cx)),
         }
@@ -2724,14 +2946,34 @@ mod tests {
         let still = image::RgbaImage::from_pixel(20, 20, image::Rgba([255; 4]));
         let image = Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(still.clone())]));
         Annotate {
-            host, still, image, page_size: [1280., 800.],
+            host, still, image, page_size: [1280., 800.], scroll: [0.; 2], places: HashMap::new(),
             done: vec![], undone: vec![], tool: Tool::Select, color: COLORS[0].1, width: STROKES[1].1,
-            mode: Mode::Annotating, phase: Phase::Still, drag: None, measured: HashMap::new(),
+            mode: Mode::Annotating, phase: Phase::Still, drag: None,
             focus: cx.update(|cx| cx.focus_handle()), session: Rc::new(()), was_live: false,
-            hint: false, hover: None, probe: Probe::Idle,
+            hover: None, probe: Probe::Idle, hint: true,
             #[cfg(target_os = "macos")]
             held: None,
         }
+    }
+
+    #[gpui::test]
+    fn a_comment_scrolls_with_its_page(cx: &mut TestAppContext) {
+        use crate::comments::{Anchor, Comment};
+        let mut a = example(Host::Browser { url: "http://localhost/".into() }, cx);
+        a.scroll = [0., 300.];
+        let made = |y: f32| Comment::new(Anchor::Region { rect: [10., y, 40., 20.], within: None }.moved(a.scroll), "here".into());
+        let comment = made(50.);
+        assert_eq!(comment.anchor.rect(), Some([10., 350., 40., 20.]), "it counts from the document's top");
+        assert_eq!(a.place(&comment), Some([10., 50., 40., 20.]));
+        a.scroll = [0., 340.];
+        assert_eq!(a.place(&comment), Some([10., 10., 40., 20.]));
+        a.scroll = [0., 900.];
+        assert_eq!(a.place(&comment), None, "scrolled out of sight");
+        // The page knows better: its element moved, or is hidden.
+        a.places = HashMap::from([(comment.id.clone(), Some([5., 6., 40., 20.]))]);
+        assert_eq!(a.place(&comment), Some([5., 6., 40., 20.]));
+        a.places = HashMap::from([(comment.id.clone(), None)]);
+        assert_eq!(a.place(&comment), None);
     }
 
     fn comment(text: &str, anchor: Anchor) -> Action {
@@ -2742,7 +2984,7 @@ mod tests {
     fn send_state_follows_items_phase_and_recipient(cx: &mut TestAppContext) {
         let mut a = example(Host::Browser { url: "http://localhost/".into() }, cx);
         assert_eq!(a.send_state(|| panic!("no items")), SendState::Hidden);
-        a.push(comment("Move this", Anchor::Area([-4., 900., 2., 2.])));
+        a.push(comment("Move this", Anchor::Area([-4., 900., 2., 2.], None)));
         assert_eq!(a.pin_position([-4., 900., 2., 2.]), [0., 800.]);
         assert_eq!(a.send_state(|| None), SendState::Disabled("Wire or pick an agent"));
         a.mode = Mode::Kept;
@@ -2809,7 +3051,7 @@ mod tests {
     fn undo_redo_keeps_marks_and_comments_in_order(cx: &mut TestAppContext) {
         let mut a = example(Host::Browser { url: "http://localhost/".into() }, cx);
         a.push(Action::Mark(Mark::Pen { points: vec![[2., 2.]], width: 4., color: COLORS[0].1 }));
-        a.push(comment("Here", Anchor::Area([4., 5., 1., 1.])));
+        a.push(comment("Here", Anchor::Area([4., 5., 1., 1.], None)));
         a.undo();
         assert!(matches!(a.items().as_slice(), [Item::Mark(_)]));
         a.undo();

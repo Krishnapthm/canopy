@@ -5,7 +5,21 @@ description: Change how Canopy looks, sounds and behaves.
 
 Press `Cmd+,` to open **Settings**. Your changes save as you make them.
 
+`Tab` moves between controls and `Esc` closes.
+
 ![The Settings window with the Look section open](shots/settings)
+
+## pages
+
+| Page | What it changes |
+| --- | --- |
+| **Look** | the layout, themes, canvas color and dots, zoom and fonts |
+| **Canvas** | pane numbers, where browsers open, fit and grid behavior |
+| **General** | diff view, plans, the browser, running in the background, the config file |
+| **Keyboard** | what the Option key does |
+| **Shortcuts** | [keys](keys) |
+| **Voice** | [dictation](voice) |
+| **Alerts** | [notifications and sounds](notifications) |
 
 ## themes
 
@@ -13,7 +27,7 @@ Press `Cmd+,` to open **Settings**. Your changes save as you make them.
 2. Choose **System**, **Light** or **Dark** under **Appearance**.
 3. Click a theme under **Dark** or **Light**.
 
-**Canopy Vivid Dark** and **Canopy Vivid Light** are the defaults. To remap keys, open **Shortcuts** or read [keys](keys).
+**Canopy Dark** and **Canopy Light** are the defaults. To remap keys, open **Shortcuts** or read [keys](keys).
 
 ## config.toml
 
@@ -30,7 +44,7 @@ check = false
 
 Save the file and Canopy applies it. `app.core` is the exception: it applies at the next start.
 
-To open the file from the app, go to the **Config file** row at the end of **Look** and click **Open in Canopy**. Each feature's page lists its own settings, the [config reference](config-reference) says which page, and `canopy config` prints them all.
+To open the file from the app, go to **Config file** under **General** and click **Open in Canopy**. Each feature's page lists its own settings, the [config reference](config-reference) says which page, and `canopy config` prints them all.
 
 ## errors
 
@@ -38,7 +52,7 @@ A broken file keeps your last good settings and shows a toast with the line and 
 
 ## background
 
-Your terminals and agents keep running when you quit. To see them in the Dock too, turn on **Run in Background** under **Look** > **App**. The tile shows how many are running.
+Your terminals and agents keep running when you quit. To see them in the Dock too, turn on **Run in Background** under **General**. The tile shows how many are running.
 
 > **Careful:** **Quit Completely** in that tile's menu stops the core, along with every terminal and agent in it.
 
@@ -58,6 +72,7 @@ The Canopy icon in the menu bar shows how much of each plan limit your agents ha
 | `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
 | `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
+| `layout` | `"docked"` | The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/. |
 | `core` | unset | Core binary override, read at startup. |
 | `ui_font` | unset | Panel font where the layout leaves it unset. |
 | `option_as_alt` | unset | macOS Option behavior: auto, off, on, left, right. |

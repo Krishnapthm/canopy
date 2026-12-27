@@ -3,7 +3,7 @@
 
 use super::*;
 use ai_elements::*;
-use ai_elements::{Confirmation, ContextUsage, Menu, MenuItem, Role};
+use ai_elements::{Confirmation, ContextUsage, MessageAction, Menu, MenuItem, Role};
 
 fn pad(e: impl IntoElement) -> Div { div().p(u(16.)).flex().flex_col().gap(u(12.)).child(e) }
 
@@ -44,7 +44,7 @@ fn questions() -> impl IntoElement {
 fn approval() -> impl IntoElement {
     Confirmation::new("approval").title(Sentence::new().text("Allow the orchestrator to do this?"))
         .child(div().text_size(u(13.)).line_height(u(20.)).child(div().child("Close pane t2 (a running shell)")))
-        .action("always", "Always allow", Variant::Ghost).action(REJECT, "Deny", Variant::Outline).action(APPROVE, "Allow", Variant::Default)
+        .action(APPROVE, "Allow", Variant::Default).action(REJECT, "Deny", Variant::Outline).action("always", "Always allow", Variant::Ghost)
 }
 
 const EXAMPLES: [&str; 3] = ["What is every agent doing?", "Start a reviewer for the diff", "Open a terminal and tile the canvas"];
@@ -67,6 +67,16 @@ fn reply(_: &mut Window, cx: &mut App) -> AnyView {
         .child(MessageResponse::new(&text).files(|t| t.contains('/').then(|| t.to_owned().into()))))))
 }
 
+/// A person's words, and the answer under them with its copy button out of the way.
+fn said(_: &mut Window, cx: &mut App) -> AnyView {
+    let (asked, answer) = (markdown("Fix the canvas jump, get Codex on the tests, then tidy up.", cx), markdown("Claude Code is on the fix and Codex is writing the tests.", cx));
+    still(cx, move |_, _| pad(div().flex().flex_col().gap(u(14.))
+        .child(Message::new("u", Role::User).action(MessageAction::new("copy", "copy-lucide").label("Copy"))
+            .child(MessageContent::new(Role::User).child(MessageResponse::new(&asked).plain())))
+        .child(Message::new("a", Role::Assistant).action(MessageAction::new("copy", "copy-lucide").label("Copy"))
+            .child(MessageContent::new(Role::Assistant).child(MessageResponse::new(&answer))))))
+}
+
 fn hard(_: &mut Window, cx: &mut App) -> AnyView {
     let long = "a".repeat(90);
     let text = markdown(&format!("See `{long}`.\n\n```sh\ncargo test --locked --workspace -- --nocapture --test-threads=1 one_very_long_filter\n```\n\n| Agent | Task | State |\n| --- | --- | --- |\n| Opus | Fix the layout of the settings page | Done |\n\n{long}"), cx);
@@ -82,9 +92,8 @@ fn composer(running: bool, window: &mut Window, cx: &mut App) -> AnyView {
     let input = cx.new(|cx| {
         let mut input = PromptInput::new(window, cx);
         input.set_placeholder("Ask the orchestrator", window, cx);
-        input.tools(|_, _, _| vec![ContextUsage::new("ctx").size(ButtonSize::Sm).usage(Usage { used: 62_000, max: Some(200_000), ..Default::default() }).into_any_element(),
-            div().flex().min_w_0().child(Button::new("model").variant(Variant::Ghost).size(ButtonSize::Sm).shrink()
-                .child(div().min_w_0().truncate().child("Opus 5.6")).child("Medium")).into_any_element()], cx);
+        input.set_sees("4 on canvas, 2 in tabs", "It can read every pane.", cx);
+        input.tools(|_, _| vec![ContextUsage::new("ctx").usage(Usage { used: 62_000, max: Some(200_000), ..Default::default() }).into_any_element()], cx);
         if running { input.set_status(PromptStatus::Streaming, cx); }
         input
     });
@@ -113,6 +122,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "chat-approval-320", size: (320., 190.), act: None, build: |_, cx| still(cx, |_, _| pad(approval())) },
         Scene { name: "chat-empty-320", size: (320., 560.), act: None, build: empty },
         Scene { name: "chat-empty-900", size: (900., 500.), act: None, build: empty },
+        Scene { name: "chat-said-356", size: (356., 150.), act: None, build: said },
         Scene { name: "chat-reply-420", size: (420., 110.), act: None, build: reply },
         Scene { name: "chat-composer-320", size: (320., 164.), act: None, build: |w, cx| composer(false, w, cx) },
         Scene { name: "chat-composer-900-running", size: (700., 164.), act: None, build: |w, cx| composer(true, w, cx) },

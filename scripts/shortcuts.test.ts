@@ -39,10 +39,10 @@ test("conflicts handle platform aliases, modifier order, uppercase keys and minu
 
 test("binding preserves sections and object arguments, and refuses collisions and the reserved key", () => {
   const action = { command: "canvas.new", args: { like: true } };
-  const row = { section: "layout:main", action, name: JSON.stringify(action) };
-  const current = { "layout:main": { "cmd-t": action, "cmd-n": "canvas.new" }, global: { "cmd-t": "tab.new" } };
+  const row = { section: "canvas", action, name: JSON.stringify(action) };
+  const current = { "canvas": { "cmd-t": action, "cmd-n": "canvas.new" }, global: { "cmd-t": "tab.new" } };
   bindShortcut(current, row, ["cmd-k"], "cmd");
-  expect(current).toEqual({ "layout:main": { "cmd-k": action, "cmd-n": "canvas.new" }, global: { "cmd-t": "tab.new" } });
+  expect(current).toEqual({ "canvas": { "cmd-k": action, "cmd-n": "canvas.new" }, global: { "cmd-t": "tab.new" } });
   expect(() => bindShortcut(structuredClone(current), row, ["cmd-n"], "cmd")).toThrow("already binds");
   expect(() => bindShortcut(structuredClone(current), row, ["ctrl-alt-shift-escape"], "cmd")).toThrow("reserved");
 });

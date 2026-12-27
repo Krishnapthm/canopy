@@ -79,7 +79,7 @@ name_type!(
 pub struct HelperId(String);
 impl HelperId {
     pub fn parse(s: &str) -> Res<Self> {
-        if crate::subs::valid_id(s) { Ok(Self(s.to_owned())) } else { Err(MemoryError::Invalid(format!("{s:?} is not a terminal id"))) }
+        if crate::caller::valid_id(s) { Ok(Self(s.to_owned())) } else { Err(MemoryError::Invalid(format!("{s:?} is not a terminal id"))) }
     }
     pub fn as_str(&self) -> &str { &self.0 }
 }

@@ -51,12 +51,14 @@ fn problem_report(message: &str, fix: Fix, plan: SwitchPlan, request: impl FnOnc
         Fix::KeyRefused => "The API key was refused",
         Fix::Config => "The brain's endpoint needs attention",
         Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => "The brain stopped",
+        Fix::StartOver => "The thread is too long",
     };
     let toast = |title: &str, body: String, level, action| Toast { title: title.into(), body: Some(body), level, action: Some(action) };
     let report = match fix {
         // A key problem is fixed in place: the toast opens the prompt for it, whatever fallback exists.
         Fix::KeyMissing | Fix::KeyRefused => toast(title, message.to_owned(), Level::Error, ("chat.api_key".into(), json!({}))),
         Fix::Config => toast(title, message.to_owned(), Level::Error, open_config()),
+        Fix::StartOver => toast(title, message.to_owned(), Level::Error, ("chat.start_over".into(), json!({}))),
         Fix::Login | Fix::Install | Fix::Retry | Fix::None | Fix::SwitchBrain | Fix::Compact => match plan {
             SwitchPlan::Auto(next) => {
                 let switch = Switch::Brain(next.clone());
@@ -200,7 +202,9 @@ impl AppWindow {
     /// Runs one `chat.*` command, sent by the pane.
     pub(in crate::window) fn chat_command(&mut self, name: &str, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
         // Needs no brain, so it works even when the profiles do not load.
-        if name == "chat.toggle" { return self.toggle_orchestrator(window, cx); }
+        if name == "chat.toggle" {
+            return if a["expand"] == true { self.expand_orchestrator(cx) } else { self.toggle_orchestrator(window, cx) };
+        }
         if name == "chat.stop" { return self.chat_stop(cx); }
         let profiles = match Profiles::load() {
             Ok(p) => p,
@@ -226,7 +230,7 @@ impl AppWindow {
                 self.uncover_orchestrator(window, cx);
                 self.show_dock("mod:memory", window, cx)
             } else {
-                self.chat_toast("Memory opens in the Canvas layout", "The Memory tab lives in the Files panel of the canvas.".into(), Level::Info, None, window, cx)
+                self.chat_toast("Memory opens beside the canvas", "Its tab needs a layout with the canvas.".into(), Level::Info, None, window, cx)
             },
             "chat.send" => {
                 let Some(body) = text("text").map(str::trim).filter(|t| !t.is_empty()) else { return self.fail("chat.send needs text") };
@@ -317,11 +321,13 @@ impl AppWindow {
             }
             "chat.api_key" => self.chat_api_key(text("name"), text("key"), &profiles, window, cx),
             "chat.api_key_remove" => self.chat_api_key_remove(text("name"), &profiles, window, cx),
-            "chat.new_thread" => {
-                self.chat.new_thread();
-                self.chat_picked(true, &profiles, window, cx);
-                self.chat_warm(window, cx);
-            }
+            "chat.start_over" => match self.chat.start_over() {
+                Ok(()) => {
+                    self.chat_picked(true, &profiles, window, cx);
+                    self.chat_warm(window, cx);
+                }
+                Err(e) => self.chat_toast("Could not start over", e, Level::Warning, Some(open_chat()), window, cx),
+            },
             "chat.terminal" => match self.chat.terminal(&profiles, &self.person) {
                 Ok((argv, folder)) => {
                     let mut args = json!({"argv": argv, "name": "Orchestrator"});
@@ -964,12 +970,16 @@ impl AppWindow {
         let spaces: Vec<_> = self.model.spaces.iter().filter_map(local).collect();
         let shown = if self.has_canvas() { self.canvas_state.doc.room.as_deref().and_then(|r| self.model.space(r)) } else { self.model.active_space() };
         let active = shown.and_then(local).map_or_else(Project::general, |(p, _)| p);
-        if self.chat.set_spaces(spaces, active)
-            && let Ok(profiles) = Profiles::load()
-        {
-            self.chat_push_thread(&profiles, cx);
-            // The thread left behind may still have a trace to write.
-            self.chat_write_trace(window, cx);
+        let before = self.chat.spaces().to_vec();
+        if self.chat.set_spaces(spaces, active) {
+            if let Ok(profiles) = Profiles::load() {
+                self.chat_push_thread(&profiles, cx);
+                // The thread left behind may still have a trace to write.
+                self.chat_write_trace(window, cx);
+            }
+        // The header names its space, so a rename shows at once.
+        } else if self.chat.spaces() != before && let Ok(profiles) = Profiles::load() {
+            self.chat_push_state(&profiles, cx);
         }
         if let Some(why) = self.chat.take_lost_pick() {
             self.chat_toast("Could not open the thread you picked", why, Level::Warning, Some(open_chat()), window, cx);
@@ -1028,6 +1038,7 @@ pub(in crate::window) struct ChatSlot {
 #[cfg(test)]
 mod tests {
     use super::{BrainEvent, Fix, Requested, Switch, SwitchPlan, coalesce, problem_report};
+    use serde_json::json;
 
     #[test]
     fn neighbouring_pieces_join_and_their_order_stays() {
@@ -1047,6 +1058,11 @@ mod tests {
         assert_eq!(made, Some(Switch::Brain(next())));
         let (queued, made) = problem_report("Limit.", Fix::SwitchBrain, SwitchPlan::Auto(next()), |_| Requested::Queued);
         assert_eq!((action(&queued).as_str(), made), ("chat.apply_now", None));
+        // A thread too long for its model gets a button, whatever brain it could switch to.
+        let (stuck, made) = problem_report("Too long.", Fix::StartOver, SwitchPlan::Auto(next()), |_| panic!("asked, not made"));
+        assert_eq!((action(&stuck).as_str(), made), ("chat.start_over", None));
+        let note = crate::window::toast_json(&stuck);
+        assert_eq!((&note["notification"]["actions"][0]["label"], &note["notification"]["action"]["name"]), (&json!("Start over"), &json!("canvas.pane_new")));
         let (key, _) = problem_report("No key.", Fix::KeyMissing, SwitchPlan::Auto(next()), |_| panic!("a key is fixed in place"));
         assert_eq!(action(&key), "chat.api_key");
     }

@@ -14,7 +14,7 @@ list a new page in `docs/site/content/meta.json`.
 | tech-stack | what Canopy is built with and how the pieces connect | `Cargo.toml`, `src/hc.rs` |
 | features | the list of what Canopy does |  |
 | canvas | pan, zoom, selection, moving, Arrange, tile view | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
-| spaces | spaces, Home, the top strip, worktrees, parallel branches | `defaults/mods/space-new`, `spaces`, `worktree` |
+| spaces | spaces, Home, the spaces strip, worktrees, parallel branches | `defaults/mods/space-new`, `spaces`, `worktree` |
 | panes | pane kinds, opening, closing, stacking, the toolbar and helper bar | `src/panes.rs`, `defaults/mods/toolbar`, `helper_bar.rs` |
 | terminals | expand, enter, rename, pop out, restored shells | `src/window/canvas_view*` |
 | quick-commands | saved commands and their dropdown | `defaults/mods/quick-commands`, `src/quick_command.rs` |
@@ -24,11 +24,11 @@ list a new page in `docs/site/content/meta.json`.
 | browser | browser panes and annotating | `canvas_view/browser.rs` |
 | simulator | iOS simulator panes | `src/sim.rs`, `canvas_view/sim.rs` |
 | visuals | agent drawings, versions, `[visuals]` | `src/visual.rs`, `canvas_view/visual_pane.rs` |
-| agents | starting agents, states, supported CLIs | `defaults/programs.json`, `defaults/mods/workspace-status` |
+| agents | starting agents, states, supported CLIs | `defaults/programs.json` |
 | notifications | hook notifications, `canopy notify`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |
 | wiring | wires, messaging, writer and reviewer pairs | `src/wire.rs`, `wire_view.rs` |
 | helpers | `canopy spawn`, sub-agents | `src/wire.rs`, `src/subs.rs` |
-| quotes-and-comments | quoting and commenting on any pane, what the agent receives | `defaults/mods/quote`, `src/comments.rs`, `canvas_view.rs` `format_quote` |
+| quotes-and-comments | quoting and commenting on any pane, what the agent receives | `src/comments.rs`, `canvas_view/file_comments.rs`, `canvas_view.rs` `format_quote` |
 | plan-review | plan tabs, approval, request changes | `src/plan_review.rs`, `src/window/canvas_view.rs` |
 | teach-agents | the `canopy` skill, `canopy --skill`, `canopy pane`, agents showing you things | `src/skill.rs`, `src/panes.rs`, `pane_commands.rs` |
 | orchestrator | the orchestrator role, the chat pane, groups | `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |

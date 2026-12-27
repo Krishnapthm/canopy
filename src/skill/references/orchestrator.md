@@ -1,7 +1,7 @@
 # Orchestrating: every pane, groups, tiers
 
 ```sh
-canopy pane list                      # every pane: kind, name, project, group, status, wired peers
+canopy pane list                      # every pane: number, kind, name, project, group, status, wired peers
 canopy pane list --group api --lines 5  # one group, 5 lines of output per terminal
 canopy group set t2 api               # put a pane in a group ("" name clears)
 canopy group tile api                 # tile view of that group (from its space)

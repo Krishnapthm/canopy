@@ -1,6 +1,5 @@
 //! Expanded terminal pane title, agent status and controls. See docs/site/content/panes.md.
 use super::*;
-use crate::settings::{HeaderButton, HeaderButtons};
 
 impl AppWindow {
     pub(super) fn terminal_header_text<'a>(
@@ -25,13 +24,7 @@ impl AppWindow {
             .map(String::as_str)
             .or_else(|| rec["cwd"].as_str())
             .unwrap_or_default();
-        let home = super::super::home();
-        let cwd = match cwd.strip_prefix(home.trim_end_matches(['/', '\\'])) {
-            Some(rest) if home.len() > 1 && (rest.is_empty() || rest.starts_with(['/', '\\'])) => {
-                format!("~{rest}")
-            }
-            _ => cwd.to_owned(),
-        };
+        let cwd = super::home_relative(cwd, &super::super::home());
         let branch = self
             .model
             .folder_info
@@ -61,7 +54,8 @@ impl AppWindow {
         )
     }
 
-    /// Hover reveals controls and can focus a tile once the current selection or drag is over.
+    /// With `tile.focus_follows_mouse`, hover focuses a tile once the current selection or drag is
+    /// over.
     pub(super) fn terminal_hover(
         &mut self,
         id: &str,
@@ -69,13 +63,6 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.person.pane_header_buttons == HeaderButtons::Hover {
-            let was_hovered = self.canvas_state.terminal_hovered.as_deref() == Some(id);
-            if hovered != was_hovered {
-                self.canvas_state.terminal_hovered = hovered.then(|| id.to_owned());
-                cx.notify();
-            }
-        }
         let state = &self.canvas_state;
         if hovered
             && self.person.tile_focus_follows_mouse
@@ -92,124 +79,64 @@ impl AppWindow {
         }
     }
 
-    pub(super) fn terminal_header_controls(
-        &self,
-        header: Stateful<Div>,
-        id: &str,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let state = &self.canvas_state;
-        let visible = match self.person.pane_header_buttons {
-            HeaderButtons::Hover => {
-                state.terminal_hovered.as_deref() == Some(id)
-                    || state.selected.iter().any(|pane| pane == id)
+    /// In tile view the grip that swaps panes.
+    pub(super) fn tile_grip(&self, id: &str, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
+        if !self.person.pane_header_show_grip || !self.canvas_state.tile.as_ref().is_some_and(|tile| tile.contains(id)) { return None; }
+        let id = id.to_owned();
+        let label = "Drag to swap panes";
+        Some(pane_action(SharedString::from(format!("terminal-grip-{id}")), format!("terminal-grip-{id}"), "icons/grip-vertical.svg", label, false, cx)
+            .debug_selector(|| "pane-grip".into())
+            .cursor(CursorStyle::OpenHand)
+            .tooltip(strip_tooltip(label.into(), None))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, _| {
+                    if let Some(tile) = &mut this.canvas_state.tile
+                        && tile.contains(&id)
+                    {
+                        tile.swap_drag = Some(id.clone());
+                    }
+                    // The header handles selection.
+                }),
+            ))
+    }
+}
+
+// macOS only: its text system can be made off the main thread (see `docs_pictures`).
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use gpui::{Context, HeadlessAppContext, IntoElement, Render, StyledText, TextLayout, Window, div, prelude::*, px, size};
+    use std::{cell::RefCell, rc::Rc};
+
+    /// A pane header's name is a one-line clamp: with room to spare it is never cut, whatever
+    /// the zoom. Real fonts, since a fake text system measures and truncates alike.
+    #[test]
+    fn a_name_with_room_is_never_cut() {
+        const NAMES: [&str; 5] = ["Codex", "Claude Code", "zsh", "OpenCode", "AVATAR.md"];
+        struct Names { size: f32, drawn: Rc<RefCell<Vec<TextLayout>>> }
+        impl Render for Names {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.drawn.borrow_mut().clear();
+                div().size_full().flex().flex_col().text_size(px(self.size)).children(NAMES.map(|name| {
+                    let text = StyledText::new(name);
+                    self.drawn.borrow_mut().push(text.layout().clone());
+                    div().flex().w_full().child(div().min_w_0().line_clamp(1).text_ellipsis().child(text)).child(div().flex_1())
+                }))
             }
-            HeaderButtons::Always => true,
-            HeaderButtons::Never => false,
-        };
-        if !visible {
-            return header;
         }
-        let tiled = state.tile.as_ref().is_some_and(|tile| tile.contains(id));
-        let zoomed = state
-            .tile
-            .as_ref()
-            .map_or(true, |tile| tile.zoomed.as_deref() == Some(id));
-        let control = || {
-            div()
-                .size(wpx(20.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(wpx(4.))
-                .text_color(c("muted-foreground"))
-                .hover(|d| d.bg(c("hover")).text_color(c("foreground")))
-        };
-        let mut controls = div().flex().flex_none().items_center();
-        if self.person.pane_header_show_grip {
-            let label = if tiled {
-                "Drag to swap panes"
-            } else {
-                "Drag to move"
-            };
-            let id = id.to_owned();
-            controls = controls.child(
-                control()
-                    .id("terminal-grip")
-                    .group("terminal-grip")
-                    .cursor(CursorStyle::OpenHand)
-                    .aria_label(label)
-                    .tooltip(strip_tooltip(label.into(), None))
-                    .child(svg().path("icons/grip-vertical.svg").size(wpx(14.)).text_color(c("muted-foreground")).group_hover("terminal-grip", |s| s.text_color(c("foreground"))))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, _| {
-                            if let Some(tile) = &mut this.canvas_state.tile
-                                && tile.contains(&id)
-                            {
-                                tile.swap_drag = Some(id.clone());
-                            }
-                            // The header handles selection and free-canvas movement.
-                        }),
-                    ),
-            );
+        let mut cx = HeadlessAppContext::with_platform(
+            std::sync::Arc::new(gpui_macos::MacTextSystem::new()),
+            std::sync::Arc::new(()),
+            gpui_platform::current_headless_renderer,
+        );
+        for zoom in [0.5, 0.75, 1., 1.1, 1.244, 1.33, 1.5, 2.] {
+            let drawn = Rc::default();
+            let layouts = Rc::clone(&drawn);
+            let handle = cx.open_window(size(px(600.), px(300.)), |_, cx| cx.new(|_| Names { size: 13. * zoom, drawn })).unwrap();
+            cx.update_window(handle.into(), |_, window, cx| { let _ = window.draw(cx); }).unwrap();
+            for (layout, name) in layouts.borrow().iter().zip(NAMES) {
+                assert_eq!(layout.text(), name, "at zoom {zoom}");
+            }
         }
-        controls = controls.child(self.header_buttons(id, cx));
-        for (index, button) in self.person.pane_header_button_list.iter().enumerate() {
-            let (icon, label, command, binding, args) = match button {
-                HeaderButton::SplitRight => (
-                    "mods/pane/split-right.svg",
-                    "Split right",
-                    "pane.split",
-                    "pane.split:right",
-                    json!({"pane":id,"direction":"right"}),
-                ),
-                HeaderButton::SplitDown => (
-                    "mods/pane/split-down.svg",
-                    "Split down",
-                    "pane.split",
-                    "pane.split:down",
-                    json!({"pane":id,"direction":"down"}),
-                ),
-                HeaderButton::Zoom if zoomed => (
-                    "mods/pane/unzoom.svg",
-                    "Unzoom",
-                    "pane.zoom",
-                    "pane.zoom",
-                    json!({"pane":id}),
-                ),
-                HeaderButton::Zoom => (
-                    "mods/pane/zoom.svg",
-                    "Zoom",
-                    "pane.zoom",
-                    "pane.zoom",
-                    json!({"pane":id}),
-                ),
-                HeaderButton::Close => (
-                    "mods/pane/close.svg",
-                    "Close",
-                    "pane.close",
-                    "pane.close",
-                    json!({"pane":id}),
-                ),
-            };
-            let group = SharedString::from(format!("terminal-header-button-{index}"));
-            controls = controls.child(
-                control()
-                    .id(("terminal-header-button", index))
-                    .group(group.clone())
-                    .cursor_pointer()
-                    .role(gpui::Role::Button)
-                    .aria_label(label)
-                    .tooltip(strip_tooltip(label.into(), Some(binding)))
-                    .child(svg().path(icon).size(wpx(14.)).text_color(c("muted-foreground")).group_hover(group, |s| s.text_color(c("foreground"))))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.run(command, args.clone(), window, cx)
-                    })),
-            );
-        }
-        header.child(controls)
     }
 }

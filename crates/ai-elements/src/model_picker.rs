@@ -10,7 +10,7 @@ use gpui::{
     Subscription, Window, canvas, deferred, div, prelude::*,
 };
 
-use crate::{Button, ButtonSize, Menu, MenuEvent, MenuItem, Tokens, Variant, u};
+use crate::{Button, ButtonSize, Icon, Menu, MenuEvent, MenuItem, Tokens, Variant, u};
 
 /// What the person did with a [`ModelPicker`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,11 +119,12 @@ impl Render for ModelPicker {
         let geometry = self.geometry.clone();
         div().relative().flex().min_w_0().debug_selector(|| "model-trigger".into())
             .child(canvas(move |bounds, window, _| geometry.set(Geometry { trigger: bounds, pane: window.content_mask().bounds }), |_, _, _, _| {}).absolute().inset_0())
-            .child(Button::new("model-picker").variant(Variant::Ghost).size(ButtonSize::Sm).has_icon().shrink()
+            .child(Button::new("model-picker").variant(Variant::Ghost).size(ButtonSize::Xs).picker().shrink()
                 .label(self.label.clone()).tooltip(self.tooltip.clone()).selected(self.is_open())
                 .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.toggle(event.is_keyboard(), window, cx)))
-                .child(div().min_w_0().truncate().text_color(t.foreground).child(self.name.clone()))
-                .children(self.effort.clone().map(|effort| div().flex_none().text_color(t.muted_foreground).child(effort))))
+                .child(div().min_w_0().truncate().child(self.name.clone()))
+                .children(self.effort.clone().map(|effort| div().flex_none().text_color(t.faint).child(effort)))
+                .child(Icon::new("updown").size(14.)))
             .children(self.layer(window))
     }
 }

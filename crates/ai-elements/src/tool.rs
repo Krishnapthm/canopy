@@ -133,7 +133,7 @@ impl RenderOnce for Tool {
             div().size_full().flex().items_center().justify_between().gap(u(16.))
                 .child(div().flex().flex_1().min_w_0().items_center().gap(u(8.))
                     .child(Icon::new("wrench").color(t.muted_foreground))
-                    .child(div().min_w_0().truncate().text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::MEDIUM).child(title))
+                    .child(div().min_w_0().truncate().text_size(u(13.)).line_height(u(19.)).font_weight(FontWeight::MEDIUM).child(title))
                     .child(Badge::new().variant(Variant::Secondary).gap(u(6.)).when(fold, |b| b.px(u(4.))).child(status_icon(state, cx)).when(!fold, |b| b.child(state.label())))
                     .when_some(summary, |d, summary| d.child(div().flex_1().min_w_0().truncate().text_size(u(12.)).line_height(u(16.))
                         .font_weight(FontWeight::NORMAL).text_color(t.muted_foreground).child(summary))))

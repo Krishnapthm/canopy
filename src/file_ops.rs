@@ -1,4 +1,4 @@
-//! Local file operations shared by commands and the Files panel.
+//! Local file operations shared by commands and the file tree.
 
 use std::fs::{self, File};
 use std::io;

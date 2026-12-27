@@ -4,7 +4,7 @@ use super::camera::Camera;
 use super::rules::resize_from;
 use super::traits::traits;
 use super::units::{Point, Rect, WorldRect};
-use crate::canvas::{Document, Rest, TermView};
+use crate::canvas::{Document, Rest};
 
 /// The canvas as the person sees it: its size and the part no floating chrome covers, both in
 /// screen px relative to the canvas's top-left. Every rule that asks "how big is the view"
@@ -30,10 +30,6 @@ pub enum Intent {
     /// Pinch or a modified wheel: zoom to `zoom` with screen point `anchor` held still, kept
     /// inside `range`.
     ZoomAt { zoom: f32, anchor: Point, range: [f32; 2] },
-    /// Center a pane at 100% when the person enters it and zoom-on-enter is enabled.
-    EnterZoom { id: String, enabled: bool },
-    /// Restore the saved camera only if it still matches the entry zoom.
-    LeaveZoom { before: Camera, fitted: Camera },
     /// Put the camera exactly here: one frame of an ease, a restore, or a computed fit.
     Camera(Camera),
     /// Show another place: a space, or Home for None. Each place keeps its own camera.
@@ -47,19 +43,12 @@ pub enum Intent {
     Place(Vec<(String, WorldRect)>),
     /// Undo: put back the geometry of a snapshot (panes and spaces that still exist).
     Restore(Rest),
-    /// Collapse: put the panes `moved` made room for back where `base` had them, unless they
-    /// moved again since.
-    PutBack { base: Rest, moved: Rest },
-    /// Show or hide a terminal's grid while keeping its last open size.
-    TerminalView { id: String, view: TermView },
-    /// Set a terminal's saved open size in world px, header included.
+    /// Set a terminal's size in world px, header included.
     TerminalSize { id: String, size: Point },
     /// Put a core terminal on the canvas at `point` (or move it there when it already is).
     Adopt { id: String, point: Point, size: Point },
     /// Bring a docked pane back to the canvas, centered on `center` when it never had a rect.
     Undock { id: String, center: Point },
-    /// Add sub-agent panes beside their parents and drop the ones that ended (`sub_ids`).
-    SyncSubs(Vec<(String, Vec<String>)>),
     /// Pin a pane at a screen rect, or unpin it (None).
     Pin { id: String, screen: Option<Rect> },
     /// The canvas size or its uncovered part changed. The camera keeps the world point at the
@@ -69,15 +58,31 @@ pub enum Intent {
 }
 
 impl Intent {
+    /// Law 13: whether this ends a fit whose row holds the panes `in_row` names, so their own
+    /// places and sizes come back first. A move or resize of the fitted pane itself is dropped
+    /// instead (`State::step`).
+    pub fn ends_fit(&self, in_row: impl Fn(&str) -> bool) -> bool {
+        match self {
+            // A frame left over from an ease pans by nothing; only a pan that moves ends a fit.
+            Intent::Pan(by) => *by != [0., 0.],
+            Intent::ZoomAt { .. } | Intent::Go(_) | Intent::Restore(_) => true,
+            Intent::Move { .. } | Intent::Resize { .. } => true,
+            Intent::Place(rects) => rects.iter().any(|(id, _)| in_row(id)),
+            Intent::TerminalSize { id, .. } | Intent::Adopt { id, .. }
+            | Intent::Undock { id, .. } | Intent::Pin { id, .. } => in_row(id),
+            Intent::Camera(_) | Intent::ViewportChanged { .. } => false,
+        }
+    }
+
     /// Law 12: whether the person is moving the view or a pane by hand. Tile view locks these;
     /// everything else (the tiling itself, eases, opened panes, undo) still goes through.
     pub fn by_hand(&self) -> bool {
         match self {
             Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Move { .. } | Intent::Resize { .. } => true,
-            Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_) | Intent::Go(_)
-            | Intent::Place(_) | Intent::Restore(_) | Intent::PutBack { .. } | Intent::TerminalView { .. }
+            Intent::Camera(_) | Intent::Go(_)
+            | Intent::Place(_) | Intent::Restore(_)
             | Intent::TerminalSize { .. } | Intent::Adopt { .. } | Intent::Undock { .. }
-            | Intent::SyncSubs(_) | Intent::Pin { .. } | Intent::ViewportChanged { .. } => false,
+            | Intent::Pin { .. } | Intent::ViewportChanged { .. } => false,
         }
     }
 }
@@ -91,25 +96,19 @@ pub struct Effects {
 
 /// Applies `intent` to `doc`, then runs the laws in order: size, camera, pinned panes, and
 /// (debug builds) the invariants. Push (`rules::solve`) runs after this in the window, which
-/// knows each pill's measured size. Nothing here reads a clock or settings, so replaying the
+/// has the push settings. Nothing here reads a clock or settings, so replaying the
 /// same intents gives the same document.
 pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     #[cfg(debug_assertions)]
     ring::record(&intent);
     let before = doc.camera;
     let mut panes = false;
+    // Law 14: what closed or left its grid since the last step is out before this one reads it.
+    doc.seat_grids();
     // 1. apply, with the size law where the intent changes a size.
     match &intent {
         Intent::Pan(d) => doc.camera.pan(*d),
         Intent::ZoomAt { zoom, anchor, range } => doc.camera.zoom_at(zoom.clamp(range[0], range[1]), *anchor),
-        Intent::EnterZoom { id, enabled } if *enabled => {
-            if let Some(pane) = doc.panes.iter().find(|p| &p.id == id && p.pinned.is_none() && doc.shown(p)) {
-                if let Some(camera) = super::camera::reveal(doc.camera, pane.rect, view.open, 1.) { doc.camera = camera; }
-            }
-        }
-        Intent::EnterZoom { .. } => {}
-        Intent::LeaveZoom { before, fitted } if doc.camera == *fitted => doc.camera = *before,
-        Intent::LeaveZoom { .. } => {}
         Intent::Camera(camera) => doc.camera = *camera,
         Intent::Go(room) => doc.go(room.clone()),
         Intent::Move { ids, world, screen } => {
@@ -121,6 +120,8 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
                 panes = true;
             }
         }
+        // Law 14: a cell of a kept grid has the size its splits give it.
+        Intent::Resize { id, .. } if doc.grid_of(id).is_some() => {}
         Intent::Resize { id, zone, world, screen } => {
             if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) {
                 let min = traits(&p.kind).min.into();
@@ -144,22 +145,15 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
                 if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) { p.rect = *rect; panes = true; }
             }
         }
-        Intent::TerminalView { id, view } => {
-            if let Some(pane) = doc.panes.iter_mut().find(|p| &p.id == id) {
-                panes = pane.set_term_view(*view);
-            }
-        }
         Intent::TerminalSize { id, size } => {
-            if let Some(slot) = doc.panes.iter_mut().find(|p| &p.id == id).and_then(|p| p.saved_size_mut()) {
+            if let Some(slot) = doc.panes.iter_mut().find(|p| &p.id == id).and_then(|p| p.size_mut()) {
                 *slot = *size;
                 panes = true;
             }
         }
         Intent::Restore(rest) => { rest.restore(doc); panes = true; }
-        Intent::PutBack { base, moved } => { base.put_back(moved, doc); panes = true; }
         Intent::Adopt { id, point, size } => { doc.place(id, *point, *size); panes = true; }
         Intent::Undock { id, center } => { doc.undock(id, *center); panes = true; }
-        Intent::SyncSubs(subs) => panes = doc.sync_subs(subs),
         Intent::Pin { id, screen } => {
             if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) { p.pinned = *screen; panes = true; }
         }
@@ -171,6 +165,16 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     // Size law: a resized or unpinned pane is at least its kind's minimum on both axes (an
     // unpinned pane's world size was its screen size over the zoom, which can be smaller).
     if let Intent::Resize { id, .. } | Intent::Pin { id, screen: None } = &intent { at_least_min(doc, id); }
+    // Law 14: a kept grid goes where its pane was put, whole.
+    match &intent {
+        Intent::Move { ids, .. } => doc.carry_grids(|id| ids.iter().any(|k| k == id)),
+        Intent::Place(rects) => doc.carry_grids(|id| rects.iter().any(|(k, _)| k == id)),
+        Intent::Restore(rest) => doc.carry_grids(|id| rest.holds(id)),
+        Intent::Adopt { id: placed, .. } => doc.carry_grids(|id| id == placed),
+        Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Camera(_) | Intent::Go(_) | Intent::Resize { .. }
+        | Intent::TerminalSize { .. } | Intent::Undock { .. } | Intent::Pin { .. } | Intent::ViewportChanged { .. } => {}
+    }
+    doc.seat_grids();
     // 2. camera laws: the zoom never leaves `ZOOMS`.
     doc.camera = doc.camera.clamped();
     let camera = doc.camera != before;
@@ -184,14 +188,13 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     Effects { camera, panes }
 }
 
-/// Grows a boxed pane, or an expanded terminal, to its kind's minimum. Pills (collapsed
-/// terminals and sub-agent cells) have their own fixed size and are left alone.
+/// Grows a pane to its kind's minimum.
 fn at_least_min(doc: &mut Document, id: &str) {
     let Some(p) = doc.panes.iter_mut().find(|p| p.id == id && p.pinned.is_none()) else { return };
     let min = traits(&p.kind).min;
     if let Some(size) = p.size_mut() {
         *size = [size[0].max(min.w), size[1].max(min.h)];
-    } else if p.boxed() {
+    } else {
         (p.rect.w, p.rect.h) = (p.rect.w.max(min.w), p.rect.h.max(min.h));
     }
 }

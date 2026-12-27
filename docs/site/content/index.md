@@ -7,7 +7,7 @@ Canopy is an AI native, agentic development environment. You, your agents and ev
 
 It runs on macOS with Apple silicon. Linux isn't tested yet, so these docs cover the Mac only.
 
-![A Canopy canvas with agents, a browser and an iOS simulator side by side](shots/canvas)
+![A Canopy canvas with agents and terminals, the files on the left and the orchestrator on the right](shots/canvas)
 
 ## why
 

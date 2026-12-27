@@ -57,7 +57,7 @@ fn searchable(path: &str, mode: FileMode) -> bool {
 
 impl AppWindow {
     /// The code editor of a mod slot's view, if it shows one.
-    fn slot_editor(&self, slot: &str, cx: &App) -> Option<Entity<EditorState>> {
+    pub(super) fn slot_editor(&self, slot: &str, cx: &App) -> Option<Entity<EditorState>> {
         let root = self.copies.get(slot)?.root.as_ref()?;
         self.runtime.as_ref()?.view_editor(root.read(cx).content().entity_id())
     }
@@ -67,7 +67,7 @@ impl AppWindow {
     }
 
     /// Every place a file is on screen or could be: the panel's tab, then the drawn cards.
-    fn file_hosts(&self) -> Vec<(FileHost, String)> {
+    pub(super) fn file_hosts(&self) -> Vec<(FileHost, String)> {
         let state = &self.canvas_state;
         state.file_path().map(|path| (FileHost::Panel, path.clone())).into_iter()
             .chain(state.doc.panes.iter().filter(|pane| state.doc.shown(pane))
@@ -353,7 +353,7 @@ impl AppWindow {
     /// Shows a tab of the current space's panel without moving the keyboard, which
     /// `select_panel_tab` would.
     pub(super) fn bring_tab_forward(&mut self, tab: canvas::PanelTab, window: &mut Window, cx: &mut Context<Self>) {
-        (self.canvas_state.file, self.canvas_state.closed) = (Some(tab), None);
+        self.canvas_state.file = Some(tab);
         self.load_previews(None, window, cx);
         self.sync(window, cx);
         cx.notify();
@@ -362,7 +362,7 @@ impl AppWindow {
     /// Whether switching the panel's tab could take the keyboard from what the user types in.
     fn typing_in_panel(&self, window: &Window, cx: &App) -> bool {
         let state = &self.canvas_state;
-        if state.file.is_none() && !state.files { return false; }
+        if state.file.is_none() { return false; }
         state.file_path().is_some_and(|path| state.dirty.contains_key(path))
             || state.text_comment_editor.is_some()
             || window.focused(cx).is_some() && !self.focus.is_focused(window)

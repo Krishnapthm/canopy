@@ -50,7 +50,7 @@ supersedes yours, Canopy reports cancellation.
   `booted` uses the device assigned to the wired pane first. A specific UDID
   reuses a pane showing that device or an empty wired picker. Use `--fresh`
   when you need a separate wired pane.
-- Panes you open land on the canvas; `--place panel` docks one in the Files panel.
+- Panes you open land on the canvas; `--place panel` opens one as a tab.
 
 ## Read and drive it
 

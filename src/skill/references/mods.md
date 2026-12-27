@@ -36,9 +36,9 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
 5. Show it: a pane kind with `canopy pane new mod:<name>`; then
    `canopy shot /tmp/mod.png` (or `canopy pane shot <pane>`) and look at the picture.
 
-## Example: a pane kind with helper bar buttons
+## Example: a pane kind with actions
 
-A 25-minute countdown on the canvas. Its helper bar gets **Start or pause** and
+A 25-minute countdown on the canvas. Its right-click menu gets **Start or pause** and
 **Reset**, and an agent can read the time left with `canopy pane read`. This
 example passes `canopy check` as written.
 
@@ -64,7 +64,7 @@ example passes `canopy check` as written.
 `mods/countdown/main.js`:
 
 ```js
-// A countdown pane. Its helper bar has Start or pause and Reset (declared in mod.json),
+// A countdown pane. Its right-click menu has Start or pause and Reset (declared in mod.json),
 // and `canopy pane read <pane>` returns the time left.
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
@@ -153,8 +153,9 @@ What it shows:
 
 - `"pane"` in `mod.json` declares the kind `mod:countdown`. `size` and `min` are
   world pixels at 100% zoom; `"header": false` hides the standard header.
-- Each `actions` entry is a helper bar button `{icon, label, command, args}` that
-  runs a command with the pane selected. The app draws the bar; never draw your own.
+- Each `actions` entry `{icon, label, command, args}` runs a command with the pane
+  selected, from the pane's right-click menu (from the panel header when the pane is
+  a tab). The app draws these; never draw your own.
 - `"<mod>.<command>"` (from a button, a key under `[keys]` in config.toml, or `canopy do` with
   that name) arrives in `nextCommand()` as `"toggle"`. Every
   shown copy of the mod receives it.
