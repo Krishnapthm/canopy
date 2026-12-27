@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="109" viewBox="0 0 1400 109" font-family="Menlo,monospace" font-size="11">
+<style>.f{cursor:pointer}.f:hover rect{stroke:#000}.hit rect{fill:#c04dd0!important}.b{cursor:pointer;fill:#0645ad}</style>
+<rect width="100%" height="100%" fill="#fffdf7"/><text x="12" y="20" font-size="14" font-weight="bold">baseline: mem-memory-scene-home</text>
+<text x="12" y="38">total 116.5 MB. Width is share of the total. Click a box to zoom. Hover for numbers.</text>
+<text id="reset" class="b" x="1180" y="20">reset zoom</text><text id="find" class="b" x="1290" y="20">search</text><text id="found" x="900" y="38"></text>
+<g class="f" data-n="all" data-x="0.000000" data-w="1.000000"><title>all
+116.50 MB (100.0%)</title><rect x="12.00" y="46" width="1375.50" height="16" fill="rgb(221,195,51)"/><text x="15.00" y="58">all</text></g>
+<g class="f" data-n="app" data-x="0.000000" data-w="0.667641"><title>app
+77.78 MB (66.8%)</title><rect x="12.00" y="63" width="918.17" height="16" fill="rgb(220,125,50)"/><text x="15.00" y="75">app</text></g>
+<g class="f" data-n="App-Specific Tag 1" data-x="0.000268" data-w="0.002682"><title>App-Specific Tag 1
+0.31 MB (0.3%)</title><rect x="12.37" y="80" width="3.19" height="16" fill="rgb(246,104,63)"/><text x="15.37" y="92"></text></g>
+<g class="f" data-n="CoreAnimation" data-x="0.004024" data-w="0.009254"><title>CoreAnimation
+1.08 MB (0.9%)</title><rect x="17.54" y="80" width="12.23" height="16" fill="rgb(235,103,62)"/><text x="20.54" y="92"></text></g>
+<g class="f" data-n="CoreUI Image Data" data-x="0.013814" data-w="0.004828"><title>CoreUI Image Data
+0.56 MB (0.5%)</title><rect x="31.01" y="80" width="6.14" height="16" fill="rgb(248,188,51)"/><text x="34.01" y="92"></text></g>
+<g class="f" data-n="IOAccelerator (graphics)" data-x="0.019179" data-w="0.103002"><title>IOAccelerator (graphics)
+12.00 MB (10.3%)</title><rect x="38.39" y="80" width="141.23" height="16" fill="rgb(244,184,57)"/><text x="41.39" y="92">IOAccelerator (gra..</text></g>
+<g class="f" data-n="IOSurface" data-x="0.122717" data-w="0.283254"><title>IOSurface
+33.00 MB (28.3%)</title><rect x="180.86" y="80" width="389.26" height="16" fill="rgb(253,189,60)"/><text x="183.86" y="92">IOSurface</text></g>
+<g class="f" data-n="Malloc Metadata" data-x="0.405971" data-w="0.007645"><title>Malloc Metadata
+0.89 MB (0.8%)</title><rect x="570.62" y="80" width="10.02" height="16" fill="rgb(233,146,61)"/><text x="573.62" y="92"></text></g>
+<g class="f" data-n="Malloc Small" data-x="0.413616" data-w="0.171669"><title>Malloc Small
+20.00 MB (17.2%)</title><rect x="581.14" y="80" width="235.72" height="16" fill="rgb(218,159,45)"/><text x="584.14" y="92">Malloc Small</text></g>
+<g class="f" data-n="Owned physical footprint (unmapped) (graphics)" data-x="0.585554" data-w="0.007511"><title>Owned physical footprint (unmapped) (graphics)
+0.88 MB (0.8%)</title><rect x="817.72" y="80" width="9.83" height="16" fill="rgb(250,160,65)"/><text x="820.72" y="92"></text></g>
+<g class="f" data-n="Stack" data-x="0.593064" data-w="0.006303"><title>Stack
+0.73 MB (0.6%)</title><rect x="828.06" y="80" width="8.17" height="16" fill="rgb(248,103,73)"/><text x="831.06" y="92"></text></g>
+<g class="f" data-n="Untagged" data-x="0.599368" data-w="0.004962"><title>Untagged
+0.58 MB (0.5%)</title><rect x="836.73" y="80" width="6.33" height="16" fill="rgb(225,178,66)"/><text x="839.73" y="92"></text></g>
+<g class="f" data-n="__AUTH" data-x="0.604866" data-w="0.004342"><title>__AUTH
+0.51 MB (0.4%)</title><rect x="844.30" y="80" width="5.47" height="16" fill="rgb(243,138,41)"/><text x="847.30" y="92"></text></g>
+<g class="f" data-n="__DATA" data-x="0.609208" data-w="0.013303"><title>__DATA
+1.55 MB (1.3%)</title><rect x="850.27" y="80" width="17.80" height="16" fill="rgb(247,187,67)"/><text x="853.27" y="92"></text></g>
+<g class="f" data-n="__DATA_CONST" data-x="0.622511" data-w="0.019581"><title>__DATA_CONST
+2.28 MB (2.0%)</title><rect x="868.58" y="80" width="26.44" height="16" fill="rgb(249,131,46)"/><text x="871.58" y="92">_..</text></g>
+<g class="f" data-n="__DATA_DIRTY" data-x="0.642092" data-w="0.014971"><title>__DATA_DIRTY
+1.74 MB (1.5%)</title><rect x="895.52" y="80" width="20.10" height="16" fill="rgb(244,132,68)"/><text x="898.52" y="92"></text></g>
+<g class="f" data-n="page table" data-x="0.659913" data-w="0.006178"><title>page table
+0.72 MB (0.6%)</title><rect x="920.04" y="80" width="8.00" height="16" fill="rgb(217,149,62)"/><text x="923.04" y="92"></text></g>
+<g class="f" data-n="core (hc holder)" data-x="0.667641" data-w="0.064787"><title>core (hc holder)
+7.55 MB (6.5%)</title><rect x="930.67" y="63" width="88.65" height="16" fill="rgb(247,109,57)"/><text x="933.67" y="75">core (hc h..</text></g>
+<g class="f" data-n="Malloc Metadata" data-x="0.667910" data-w="0.006035"><title>Malloc Metadata
+0.70 MB (0.6%)</title><rect x="931.04" y="80" width="7.80" height="16" fill="rgb(233,146,61)"/><text x="934.04" y="92"></text></g>
+<g class="f" data-n="Malloc Small" data-x="0.674347" data-w="0.029640"><title>Malloc Small
+3.45 MB (3.0%)</title><rect x="939.90" y="80" width="40.28" height="16" fill="rgb(218,159,45)"/><text x="942.90" y="92">Mal..</text></g>
+<g class="f" data-n="Stack" data-x="0.705462" data-w="0.003353"><title>Stack
+0.39 MB (0.3%)</title><rect x="982.72" y="80" width="4.11" height="16" fill="rgb(248,103,73)"/><text x="985.72" y="92"></text></g>
+<g class="f" data-n="Untagged" data-x="0.708815" data-w="0.002682"><title>Untagged
+0.31 MB (0.3%)</title><rect x="987.33" y="80" width="3.19" height="16" fill="rgb(225,178,66)"/><text x="990.33" y="92"></text></g>
+<g class="f" data-n="__DATA" data-x="0.712721" data-w="0.003588"><title>__DATA
+0.42 MB (0.4%)</title><rect x="992.70" y="80" width="4.44" height="16" fill="rgb(247,187,67)"/><text x="995.70" y="92"></text></g>
+<g class="f" data-n="__DATA_DIRTY" data-x="0.717382" data-w="0.007226"><title>__DATA_DIRTY
+0.84 MB (0.7%)</title><rect x="999.12" y="80" width="9.44" height="16" fill="rgb(244,132,68)"/><text x="1002.12" y="92"></text></g>
+<g class="f" data-n="page table" data-x="0.727323" data-w="0.004300"><title>page table
+0.50 MB (0.4%)</title><rect x="1012.80" y="80" width="5.42" height="16" fill="rgb(217,149,62)"/><text x="1015.80" y="92"></text></g>
+<g class="f" data-n="core (hc server)" data-x="0.732428" data-w="0.034737"><title>core (hc server)
+4.05 MB (3.5%)</title><rect x="1019.82" y="63" width="47.30" height="16" fill="rgb(238,173,79)"/><text x="1022.82" y="75">core..</text></g>
+<g class="f" data-n="App-Specific Tag 1" data-x="0.732428" data-w="0.003621"><title>App-Specific Tag 1
+0.42 MB (0.4%)</title><rect x="1019.82" y="80" width="4.48" height="16" fill="rgb(246,104,63)"/><text x="1022.82" y="92"></text></g>
+<g class="f" data-n="Malloc Metadata" data-x="0.736049" data-w="0.003353"><title>Malloc Metadata
+0.39 MB (0.3%)</title><rect x="1024.80" y="80" width="4.11" height="16" fill="rgb(233,146,61)"/><text x="1027.80" y="92"></text></g>
+<g class="f" data-n="Malloc Small" data-x="0.739402" data-w="0.014350"><title>Malloc Small
+1.67 MB (1.4%)</title><rect x="1029.42" y="80" width="19.25" height="16" fill="rgb(218,159,45)"/><text x="1032.42" y="92"></text></g>
+<g class="f" data-n="__DATA_DIRTY" data-x="0.760291" data-w="0.002674"><title>__DATA_DIRTY
+0.31 MB (0.3%)</title><rect x="1058.16" y="80" width="3.18" height="16" fill="rgb(244,132,68)"/><text x="1061.16" y="92"></text></g>
+<g class="f" data-n="page table" data-x="0.763669" data-w="0.002951"><title>page table
+0.34 MB (0.3%)</title><rect x="1062.81" y="80" width="3.56" height="16" fill="rgb(217,149,62)"/><text x="1065.81" y="92"></text></g>
+<g class="f" data-n="helper MTLCompilerService" data-x="0.767165" data-w="0.205878"><title>helper MTLCompilerService
+23.99 MB (20.6%)</title><rect x="1067.62" y="63" width="282.79" height="16" fill="rgb(231,135,45)"/><text x="1070.62" y="75">helper MTLCompilerService</text></g>
+<g class="f" data-n="Malloc Metadata" data-x="0.767701" data-w="0.004426"><title>Malloc Metadata
+0.52 MB (0.4%)</title><rect x="1068.36" y="80" width="5.59" height="16" fill="rgb(233,146,61)"/><text x="1071.36" y="92"></text></g>
+<g class="f" data-n="Malloc Small" data-x="0.772127" data-w="0.163086"><title>Malloc Small
+19.00 MB (16.3%)</title><rect x="1074.45" y="80" width="223.91" height="16" fill="rgb(218,159,45)"/><text x="1077.45" y="92">Malloc Small</text></g>
+<g class="f" data-n="__AUTH_CONST" data-x="0.939387" data-w="0.008449"><title>__AUTH_CONST
+0.98 MB (0.8%)</title><rect x="1304.60" y="80" width="11.13" height="16" fill="rgb(225,162,44)"/><text x="1307.60" y="92"></text></g>
+<g class="f" data-n="__DATA_CONST" data-x="0.949262" data-w="0.013546"><title>__DATA_CONST
+1.58 MB (1.4%)</title><rect x="1318.18" y="80" width="18.14" height="16" fill="rgb(249,131,46)"/><text x="1321.18" y="92"></text></g>
+<g class="f" data-n="__DATA_DIRTY" data-x="0.962807" data-w="0.005583"><title>__DATA_DIRTY
+0.65 MB (0.6%)</title><rect x="1336.82" y="80" width="7.18" height="16" fill="rgb(244,132,68)"/><text x="1339.82" y="92"></text></g>
+<g class="f" data-n="page table" data-x="0.969128" data-w="0.003093"><title>page table
+0.36 MB (0.3%)</title><rect x="1345.52" y="80" width="3.76" height="16" fill="rgb(217,149,62)"/><text x="1348.52" y="92"></text></g>
+<g class="f" data-n="helper herdr-core" data-x="0.973042" data-w="0.026958"><title>helper herdr-core
+3.14 MB (2.7%)</title><rect x="1350.91" y="63" width="36.59" height="16" fill="rgb(251,186,53)"/><text x="1353.91" y="75">he..</text></g>
+<g class="f" data-n="Malloc Metadata" data-x="0.973042" data-w="0.004158"><title>Malloc Metadata
+0.48 MB (0.4%)</title><rect x="1350.91" y="80" width="5.22" height="16" fill="rgb(233,146,61)"/><text x="1353.91" y="92"></text></g>
+<g class="f" data-n="Malloc Small" data-x="0.977200" data-w="0.011936"><title>Malloc Small
+1.39 MB (1.2%)</title><rect x="1356.63" y="80" width="15.92" height="16" fill="rgb(218,159,45)"/><text x="1359.63" y="92"></text></g>
+<g class="f" data-n="page table" data-x="0.996798" data-w="0.002682"><title>page table
+0.31 MB (0.3%)</title><rect x="1383.59" y="80" width="3.19" height="16" fill="rgb(217,149,62)"/><text x="1386.59" y="92"></text></g>
+<script><![CDATA[
+var W=1376,svg=document.documentElement,all=[].slice.call(svg.querySelectorAll('g.f'));
+function place(x0,w0){all.forEach(function(g){var x=+g.dataset.x,w=+g.dataset.w,r=g.firstElementChild.nextElementSibling,t=r.nextElementSibling,l,v;
+ if(x+w<=x0+1e-9||x>=x0+w0-1e-9){g.style.display='none';return}g.style.display='';l=Math.max(0,(x-x0)/w0)*W+12;v=Math.min(1,(x+w-x0)/w0)*W+12-l;
+ r.setAttribute('x',l);r.setAttribute('width',Math.max(v-.5,.2));t.setAttribute('x',l+3);var n=g.dataset.n,c=Math.floor((v-6)/6.6);
+ t.textContent=c<3?'':n.length<=c?n:n.slice(0,c-2)+'..'})}
+all.forEach(function(g){g.addEventListener('click',function(){place(+g.dataset.x,+g.dataset.w)})});
+document.getElementById('reset').addEventListener('click',function(){place(0,1)});
+document.getElementById('find').addEventListener('click',function(){var q=prompt('Search for (regular expression):');if(!q)return;var re=new RegExp(q,'i'),sp=[];
+ all.forEach(function(g){var hit=re.test(g.dataset.n);g.classList.toggle('hit',hit);if(hit)sp.push([+g.dataset.x,+g.dataset.x+(+g.dataset.w)])});
+ sp.sort(function(a,b){return a[0]-b[0]});var t=0,end=0;sp.forEach(function(s){if(s[1]>end){t+=s[1]-Math.max(s[0],end);end=s[1]}});
+ document.getElementById('found').textContent=q+': '+(100*t).toFixed(1)+'% of the graph'});
+place(0,1);
+]]></script></svg>

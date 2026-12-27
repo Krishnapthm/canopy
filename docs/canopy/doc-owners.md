@@ -60,3 +60,4 @@ Pages in `docs/canopy/` for people changing Canopy itself.
 |---|---|---|
 | canophy.md | The canvas laws, the canophy pieces, adding a pane kind or a law. | `src/canophy/`, `src/window/canvas_view/scaled.rs` |
 | benchmarks.md | Benchmark method, comparable scenes and results. | `scripts/bench.py`, `scripts/bench_compare.py` |
+| flame/README.md | Flame graphs of the app, build and CI, the ranked costs, and how to measure a later build. | `docs/canopy/flame/flame.py` |

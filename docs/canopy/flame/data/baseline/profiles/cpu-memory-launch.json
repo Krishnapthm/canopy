@@ -1,0 +1,17 @@
+{
+ "scenario": "memory-launch",
+ "mode": "cpu",
+ "covered": 0.0,
+ "window": 1.1,
+ "terminal": 0.0,
+ "grid": 0.0,
+ "rows": 0.0,
+ "window_ms": 0.2,
+ "frame_ms": 1.2,
+ "scripts": 0.2,
+ "script_ms": 0.1,
+ "materialize": 2.4,
+ "materialize_ms": 0.1,
+ "render_to_paint_ms": 1.11,
+ "display": "4096x2304 at 2x"
+}

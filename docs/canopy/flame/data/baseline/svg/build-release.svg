@@ -1,0 +1,309 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="143" viewBox="0 0 1400 143" font-family="Menlo,monospace" font-size="11">
+<style>.f{cursor:pointer}.f:hover rect{stroke:#000}.hit rect{fill:#c04dd0!important}.b{cursor:pointer;fill:#0645ad}</style>
+<rect width="100%" height="100%" fill="#fffdf7"/><text x="12" y="20" font-size="14" font-weight="bold">baseline: build-release</text>
+<text x="12" y="38">total 2,278.0 s of compile time. Width is share of the total. Click a box to zoom. Hover for numbers.</text>
+<text id="reset" class="b" x="1180" y="20">reset zoom</text><text id="find" class="b" x="1290" y="20">search</text><text id="found" x="900" y="38"></text>
+<g class="f" data-n="all" data-x="0.000000" data-w="1.000000"><title>all
+2,278.00 s of compile time (100.0%)</title><rect x="12.00" y="46" width="1375.50" height="16" fill="rgb(221,195,51)"/><text x="15.00" y="58">all</text></g>
+<g class="f" data-n="release build" data-x="0.000000" data-w="1.000000"><title>release build
+2,278.00 s of compile time (100.0%)</title><rect x="12.00" y="63" width="1375.50" height="16" fill="rgb(239,181,45)"/><text x="15.00" y="75">release build</text></g>
+<g class="f" data-n="canopy" data-x="0.000000" data-w="0.070237"><title>canopy
+160.00 s of compile time (7.0%)</title><rect x="12.00" y="80" width="96.15" height="16" fill="rgb(215,102,74)"/><text x="15.00" y="92">canopy</text></g>
+<g class="f" data-n="canopy 0.1.11" data-x="0.000000" data-w="0.070237"><title>canopy 0.1.11
+160.00 s of compile time (7.0%)</title><rect x="12.00" y="97" width="96.15" height="16" fill="rgb(241,187,40)"/><text x="15.00" y="109">canopy 0.1.11</text></g>
+<g class="f" data-n="canopy &quot;bin&quot; (todo)" data-x="0.001317" data-w="0.068920"><title>canopy &quot;bin&quot; (todo)
+157.00 s of compile time (6.9%)</title><rect x="13.81" y="114" width="94.33" height="16" fill="rgb(218,204,88)"/><text x="16.81" y="126">canopy &quot;bin..</text></g>
+<g class="f" data-n="crates.io and git dependencies" data-x="0.070237" data-w="0.621598"><title>crates.io and git dependencies
+1,416.00 s of compile time (62.2%)</title><rect x="108.65" y="80" width="854.82" height="16" fill="rgb(226,133,67)"/><text x="111.65" y="92">crates.io and git dependencies</text></g>
+<g class="f" data-n="accesskit_consumer 0.38.0" data-x="0.070676" data-w="0.002634"><title>accesskit_consumer 0.38.0
+6.00 s of compile time (0.3%)</title><rect x="109.25" y="97" width="3.12" height="16" fill="rgb(238,185,77)"/><text x="112.25" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.070676" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="109.25" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="112.25" y="126"></text></g>
+<g class="f" data-n="backtrace 0.3.76" data-x="0.082529" data-w="0.002634"><title>backtrace 0.3.76
+6.00 s of compile time (0.3%)</title><rect x="125.56" y="97" width="3.12" height="16" fill="rgb(241,116,70)"/><text x="128.56" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.082529" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="125.56" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="128.56" y="126"></text></g>
+<g class="f" data-n="cranelift-codegen 0.116.1" data-x="0.111501" data-w="0.048288"><title>cranelift-codegen 0.116.1
+110.00 s of compile time (4.8%)</title><rect x="165.43" y="97" width="65.94" height="16" fill="rgb(253,132,59)"/><text x="168.43" y="109">craneli..</text></g>
+<g class="f" data-n="library (todo)" data-x="0.113696" data-w="0.046093"><title>library (todo)
+105.00 s of compile time (4.6%)</title><rect x="168.45" y="114" width="62.92" height="16" fill="rgb(236,104,56)"/><text x="171.45" y="126">librar..</text></g>
+<g class="f" data-n="cranelift-frontend 0.116.1" data-x="0.160667" data-w="0.002634"><title>cranelift-frontend 0.116.1
+6.00 s of compile time (0.3%)</title><rect x="233.08" y="97" width="3.12" height="16" fill="rgb(235,108,73)"/><text x="236.08" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.160667" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="233.08" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="236.08" y="126"></text></g>
+<g class="f" data-n="crypto-bigint 0.7.5" data-x="0.165496" data-w="0.004390"><title>crypto-bigint 0.7.5
+10.00 s of compile time (0.4%)</title><rect x="239.72" y="97" width="5.54" height="16" fill="rgb(254,141,81)"/><text x="242.72" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.165496" data-w="0.004390"><title>library (todo)
+10.00 s of compile time (0.4%)</title><rect x="239.72" y="114" width="5.54" height="16" fill="rgb(236,104,56)"/><text x="242.72" y="126"></text></g>
+<g class="f" data-n="encoding_rs 0.8.35" data-x="0.180860" data-w="0.003073"><title>encoding_rs 0.8.35
+7.00 s of compile time (0.3%)</title><rect x="260.86" y="97" width="3.73" height="16" fill="rgb(248,115,88)"/><text x="263.86" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.180860" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="260.86" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="263.86" y="126"></text></g>
+<g class="f" data-n="exr 1.74.2" data-x="0.184372" data-w="0.004829"><title>exr 1.74.2
+11.00 s of compile time (0.5%)</title><rect x="265.70" y="97" width="6.14" height="16" fill="rgb(220,185,69)"/><text x="268.70" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.184372" data-w="0.004829"><title>library (todo)
+11.00 s of compile time (0.5%)</title><rect x="265.70" y="114" width="6.14" height="16" fill="rgb(236,104,56)"/><text x="268.70" y="126"></text></g>
+<g class="f" data-n="fancy-regex 0.16.2" data-x="0.189201" data-w="0.003073"><title>fancy-regex 0.16.2
+7.00 s of compile time (0.3%)</title><rect x="272.34" y="97" width="3.73" height="16" fill="rgb(217,163,75)"/><text x="275.34" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.189201" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="272.34" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="275.34" y="126"></text></g>
+<g class="f" data-n="fancy-regex 0.19.2" data-x="0.192274" data-w="0.004390"><title>fancy-regex 0.19.2
+10.00 s of compile time (0.4%)</title><rect x="276.57" y="97" width="5.54" height="16" fill="rgb(247,183,54)"/><text x="279.57" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.192274" data-w="0.004390"><title>library (todo)
+10.00 s of compile time (0.4%)</title><rect x="276.57" y="114" width="5.54" height="16" fill="rgb(236,104,56)"/><text x="279.57" y="126"></text></g>
+<g class="f" data-n="gimli 0.31.1" data-x="0.207199" data-w="0.003073"><title>gimli 0.31.1
+7.00 s of compile time (0.3%)</title><rect x="297.11" y="97" width="3.73" height="16" fill="rgb(222,130,89)"/><text x="300.11" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.207199" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="297.11" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="300.11" y="126"></text></g>
+<g class="f" data-n="gpui-pre-reqwest 0.12.15" data-x="0.213784" data-w="0.014047"><title>gpui-pre-reqwest 0.12.15
+32.00 s of compile time (1.4%)</title><rect x="306.17" y="97" width="18.83" height="16" fill="rgb(251,137,70)"/><text x="309.17" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.213784" data-w="0.014047"><title>library (todo)
+32.00 s of compile time (1.4%)</title><rect x="306.17" y="114" width="18.83" height="16" fill="rgb(236,104,56)"/><text x="309.17" y="126"></text></g>
+<g class="f" data-n="h2 0.4.19" data-x="0.230904" data-w="0.004829"><title>h2 0.4.19
+11.00 s of compile time (0.5%)</title><rect x="329.72" y="97" width="6.14" height="16" fill="rgb(227,203,88)"/><text x="332.72" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.230904" data-w="0.004829"><title>library (todo)
+11.00 s of compile time (0.5%)</title><rect x="329.72" y="114" width="6.14" height="16" fill="rgb(236,104,56)"/><text x="332.72" y="126"></text></g>
+<g class="f" data-n="hayro 0.8.0" data-x="0.237489" data-w="0.004829"><title>hayro 0.8.0
+11.00 s of compile time (0.5%)</title><rect x="338.78" y="97" width="6.14" height="16" fill="rgb(252,157,88)"/><text x="341.78" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.237489" data-w="0.004829"><title>library (todo)
+11.00 s of compile time (0.5%)</title><rect x="338.78" y="114" width="6.14" height="16" fill="rgb(236,104,56)"/><text x="341.78" y="126"></text></g>
+<g class="f" data-n="hayro-interpret 0.8.0" data-x="0.243196" data-w="0.014925"><title>hayro-interpret 0.8.0
+34.00 s of compile time (1.5%)</title><rect x="346.64" y="97" width="20.04" height="16" fill="rgb(245,113,85)"/><text x="349.64" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.243196" data-w="0.014925"><title>library (todo)
+34.00 s of compile time (1.5%)</title><rect x="346.64" y="114" width="20.04" height="16" fill="rgb(236,104,56)"/><text x="349.64" y="126"></text></g>
+<g class="f" data-n="hayro-jbig2 0.3.1" data-x="0.258121" data-w="0.004829"><title>hayro-jbig2 0.3.1
+11.00 s of compile time (0.5%)</title><rect x="367.17" y="97" width="6.14" height="16" fill="rgb(226,119,86)"/><text x="370.17" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.258121" data-w="0.004829"><title>library (todo)
+11.00 s of compile time (0.5%)</title><rect x="367.17" y="114" width="6.14" height="16" fill="rgb(236,104,56)"/><text x="370.17" y="126"></text></g>
+<g class="f" data-n="hayro-jpeg2000 0.4.1" data-x="0.262950" data-w="0.005268"><title>hayro-jpeg2000 0.4.1
+12.00 s of compile time (0.5%)</title><rect x="373.82" y="97" width="6.75" height="16" fill="rgb(241,158,86)"/><text x="376.82" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.262950" data-w="0.005268"><title>library (todo)
+12.00 s of compile time (0.5%)</title><rect x="373.82" y="114" width="6.75" height="16" fill="rgb(236,104,56)"/><text x="376.82" y="126"></text></g>
+<g class="f" data-n="hayro-syntax 0.8.0" data-x="0.268657" data-w="0.009658"><title>hayro-syntax 0.8.0
+22.00 s of compile time (1.0%)</title><rect x="381.67" y="97" width="12.79" height="16" fill="rgb(223,206,50)"/><text x="384.67" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.268657" data-w="0.009658"><title>library (todo)
+22.00 s of compile time (1.0%)</title><rect x="381.67" y="114" width="12.79" height="16" fill="rgb(236,104,56)"/><text x="384.67" y="126"></text></g>
+<g class="f" data-n="hyper 1.11.1" data-x="0.280948" data-w="0.002634"><title>hyper 1.11.1
+6.00 s of compile time (0.3%)</title><rect x="398.58" y="97" width="3.12" height="16" fill="rgb(235,188,89)"/><text x="401.58" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.280948" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="398.58" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="401.58" y="126"></text></g>
+<g class="f" data-n="image 0.25.10" data-x="0.288411" data-w="0.018437"><title>image 0.25.10
+42.00 s of compile time (1.8%)</title><rect x="408.85" y="97" width="24.87" height="16" fill="rgb(244,122,49)"/><text x="411.85" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.288411" data-w="0.018437"><title>library (todo)
+42.00 s of compile time (1.8%)</title><rect x="408.85" y="114" width="24.87" height="16" fill="rgb(236,104,56)"/><text x="411.85" y="126"></text></g>
+<g class="f" data-n="lb-wry 0.53.3" data-x="0.312994" data-w="0.003073"><title>lb-wry 0.53.3
+7.00 s of compile time (0.3%)</title><rect x="442.68" y="97" width="3.73" height="16" fill="rgb(228,143,43)"/><text x="445.68" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.312994" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="442.68" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="445.68" y="126"></text></g>
+<g class="f" data-n="llrt_buffer 0.9.0-beta" data-x="0.321335" data-w="0.003951"><title>llrt_buffer 0.9.0-beta
+9.00 s of compile time (0.4%)</title><rect x="454.16" y="97" width="4.94" height="16" fill="rgb(239,139,83)"/><text x="457.16" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.321335" data-w="0.003951"><title>library (todo)
+9.00 s of compile time (0.4%)</title><rect x="454.16" y="114" width="4.94" height="16" fill="rgb(236,104,56)"/><text x="457.16" y="126"></text></g>
+<g class="f" data-n="llrt_crypto 0.9.0-beta" data-x="0.326163" data-w="0.015803"><title>llrt_crypto 0.9.0-beta
+36.00 s of compile time (1.6%)</title><rect x="460.80" y="97" width="21.25" height="16" fill="rgb(254,125,74)"/><text x="463.80" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.326163" data-w="0.015803"><title>library (todo)
+36.00 s of compile time (1.6%)</title><rect x="460.80" y="114" width="21.25" height="16" fill="rgb(236,104,56)"/><text x="463.80" y="126"></text></g>
+<g class="f" data-n="llrt_events 0.9.0-beta" data-x="0.342406" data-w="0.002634"><title>llrt_events 0.9.0-beta
+6.00 s of compile time (0.3%)</title><rect x="483.15" y="97" width="3.12" height="16" fill="rgb(240,110,78)"/><text x="486.15" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.342406" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="483.15" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="486.15" y="126"></text></g>
+<g class="f" data-n="llrt_stream_web 0.9.0-beta" data-x="0.348990" data-w="0.017559"><title>llrt_stream_web 0.9.0-beta
+40.00 s of compile time (1.8%)</title><rect x="492.21" y="97" width="23.66" height="16" fill="rgb(237,140,48)"/><text x="495.21" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.348990" data-w="0.017559"><title>library (todo)
+40.00 s of compile time (1.8%)</title><rect x="492.21" y="114" width="23.66" height="16" fill="rgb(236,104,56)"/><text x="495.21" y="126"></text></g>
+<g class="f" data-n="llrt_url 0.9.0-beta" data-x="0.367428" data-w="0.003512"><title>llrt_url 0.9.0-beta
+8.00 s of compile time (0.4%)</title><rect x="517.58" y="97" width="4.33" height="16" fill="rgb(224,171,82)"/><text x="520.58" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.367428" data-w="0.003512"><title>library (todo)
+8.00 s of compile time (0.4%)</title><rect x="517.58" y="114" width="4.33" height="16" fill="rgb(236,104,56)"/><text x="520.58" y="126"></text></g>
+<g class="f" data-n="llrt_zlib 0.9.0-beta" data-x="0.371817" data-w="0.007463"><title>llrt_zlib 0.9.0-beta
+17.00 s of compile time (0.7%)</title><rect x="523.62" y="97" width="9.77" height="16" fill="rgb(228,180,84)"/><text x="526.62" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.371817" data-w="0.007463"><title>library (todo)
+17.00 s of compile time (0.7%)</title><rect x="523.62" y="114" width="9.77" height="16" fill="rgb(236,104,56)"/><text x="526.62" y="126"></text></g>
+<g class="f" data-n="lsp-types 0.97.0" data-x="0.379719" data-w="0.004829"><title>lsp-types 0.97.0
+11.00 s of compile time (0.5%)</title><rect x="534.49" y="97" width="6.14" height="16" fill="rgb(219,206,64)"/><text x="537.49" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.379719" data-w="0.004829"><title>library (todo)
+11.00 s of compile time (0.5%)</title><rect x="534.49" y="114" width="6.14" height="16" fill="rgb(236,104,56)"/><text x="537.49" y="126"></text></g>
+<g class="f" data-n="markdown 1.0.0" data-x="0.387182" data-w="0.004390"><title>markdown 1.0.0
+10.00 s of compile time (0.4%)</title><rect x="544.76" y="97" width="5.54" height="16" fill="rgb(234,101,40)"/><text x="547.76" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.387182" data-w="0.004390"><title>library (todo)
+10.00 s of compile time (0.4%)</title><rect x="544.76" y="114" width="5.54" height="16" fill="rgb(236,104,56)"/><text x="547.76" y="126"></text></g>
+<g class="f" data-n="moxcms 0.8.1" data-x="0.397717" data-w="0.009219"><title>moxcms 0.8.1
+21.00 s of compile time (0.9%)</title><rect x="559.26" y="97" width="12.18" height="16" fill="rgb(249,162,41)"/><text x="562.26" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.397717" data-w="0.009219"><title>library (todo)
+21.00 s of compile time (0.9%)</title><rect x="559.26" y="114" width="12.18" height="16" fill="rgb(236,104,56)"/><text x="562.26" y="126"></text></g>
+<g class="f" data-n="objc2-app-kit 0.3.2" data-x="0.413521" data-w="0.018876"><title>objc2-app-kit 0.3.2
+43.00 s of compile time (1.9%)</title><rect x="581.00" y="97" width="25.47" height="16" fill="rgb(237,206,80)"/><text x="584.00" y="109">o..</text></g>
+<g class="f" data-n="library (todo)" data-x="0.413521" data-w="0.018876"><title>library (todo)
+43.00 s of compile time (1.9%)</title><rect x="581.00" y="114" width="25.47" height="16" fill="rgb(236,104,56)"/><text x="584.00" y="126">l..</text></g>
+<g class="f" data-n="objc2-foundation 0.2.2" data-x="0.434153" data-w="0.002634"><title>objc2-foundation 0.2.2
+6.00 s of compile time (0.3%)</title><rect x="609.39" y="97" width="3.12" height="16" fill="rgb(249,170,40)"/><text x="612.39" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.434153" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="609.39" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="612.39" y="126"></text></g>
+<g class="f" data-n="objc2-foundation 0.3.2" data-x="0.436787" data-w="0.007024"><title>objc2-foundation 0.3.2
+16.00 s of compile time (0.7%)</title><rect x="613.02" y="97" width="9.16" height="16" fill="rgb(252,153,75)"/><text x="616.02" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.436787" data-w="0.007024"><title>library (todo)
+16.00 s of compile time (0.7%)</title><rect x="613.02" y="114" width="9.16" height="16" fill="rgb(236,104,56)"/><text x="616.02" y="126"></text></g>
+<g class="f" data-n="object 0.36.7" data-x="0.446444" data-w="0.004390"><title>object 0.36.7
+10.00 s of compile time (0.4%)</title><rect x="626.31" y="97" width="5.54" height="16" fill="rgb(237,153,43)"/><text x="629.31" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.446444" data-w="0.004390"><title>library (todo)
+10.00 s of compile time (0.4%)</title><rect x="626.31" y="114" width="5.54" height="16" fill="rgb(236,104,56)"/><text x="629.31" y="126"></text></g>
+<g class="f" data-n="p384 0.14.0" data-x="0.454785" data-w="0.002634"><title>p384 0.14.0
+6.00 s of compile time (0.3%)</title><rect x="637.78" y="97" width="3.12" height="16" fill="rgb(244,105,43)"/><text x="640.78" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.454785" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="637.78" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="640.78" y="126"></text></g>
+<g class="f" data-n="p521 0.14.0" data-x="0.457419" data-w="0.003951"><title>p521 0.14.0
+9.00 s of compile time (0.4%)</title><rect x="641.41" y="97" width="4.94" height="16" fill="rgb(250,193,68)"/><text x="644.41" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.457419" data-w="0.003951"><title>library (todo)
+9.00 s of compile time (0.4%)</title><rect x="641.41" y="114" width="4.94" height="16" fill="rgb(236,104,56)"/><text x="644.41" y="126"></text></g>
+<g class="f" data-n="pic-scale 0.7.13" data-x="0.464442" data-w="0.010975"><title>pic-scale 0.7.13
+25.00 s of compile time (1.1%)</title><rect x="651.07" y="97" width="14.60" height="16" fill="rgb(232,107,57)"/><text x="654.07" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.464442" data-w="0.010975"><title>library (todo)
+25.00 s of compile time (1.1%)</title><rect x="651.07" y="114" width="14.60" height="16" fill="rgb(236,104,56)"/><text x="654.07" y="126"></text></g>
+<g class="f" data-n="pxfm 0.1.30" data-x="0.482880" data-w="0.003951"><title>pxfm 0.1.30
+9.00 s of compile time (0.4%)</title><rect x="676.44" y="97" width="4.94" height="16" fill="rgb(235,146,84)"/><text x="679.44" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.482880" data-w="0.003951"><title>library (todo)
+9.00 s of compile time (0.4%)</title><rect x="676.44" y="114" width="4.94" height="16" fill="rgb(236,104,56)"/><text x="679.44" y="126"></text></g>
+<g class="f" data-n="quickjs-jit-sys 0.12.11" data-x="0.490342" data-w="0.008341"><title>quickjs-jit-sys 0.12.11
+19.00 s of compile time (0.8%)</title><rect x="686.71" y="97" width="10.98" height="16" fill="rgb(254,163,73)"/><text x="689.71" y="109"></text></g>
+<g class="f" data-n="build-script (run) (run-custom-build)" data-x="0.490342" data-w="0.008341"><title>build-script (run) (run-custom-build)
+19.00 s of compile time (0.8%)</title><rect x="686.71" y="114" width="10.98" height="16" fill="rgb(217,185,46)"/><text x="689.71" y="126"></text></g>
+<g class="f" data-n="read-fonts 0.43.3" data-x="0.502195" data-w="0.014486"><title>read-fonts 0.43.3
+33.00 s of compile time (1.4%)</title><rect x="703.02" y="97" width="19.43" height="16" fill="rgb(237,116,86)"/><text x="706.02" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.502195" data-w="0.014486"><title>library (todo)
+33.00 s of compile time (1.4%)</title><rect x="703.02" y="114" width="19.43" height="16" fill="rgb(236,104,56)"/><text x="706.02" y="126"></text></g>
+<g class="f" data-n="regex-automata 0.4.18" data-x="0.519315" data-w="0.007024"><title>regex-automata 0.4.18
+16.00 s of compile time (0.7%)</title><rect x="726.58" y="97" width="9.16" height="16" fill="rgb(227,202,54)"/><text x="729.58" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.519315" data-w="0.007024"><title>library (todo)
+16.00 s of compile time (0.7%)</title><rect x="726.58" y="114" width="9.16" height="16" fill="rgb(236,104,56)"/><text x="729.58" y="126"></text></g>
+<g class="f" data-n="regex-syntax 0.8.11" data-x="0.526339" data-w="0.003073"><title>regex-syntax 0.8.11
+7.00 s of compile time (0.3%)</title><rect x="736.24" y="97" width="3.73" height="16" fill="rgb(232,209,81)"/><text x="739.24" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.526339" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="736.24" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="739.24" y="126"></text></g>
+<g class="f" data-n="resvg 0.46.0" data-x="0.529412" data-w="0.003073"><title>resvg 0.46.0
+7.00 s of compile time (0.3%)</title><rect x="740.47" y="97" width="3.73" height="16" fill="rgb(230,145,58)"/><text x="743.47" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.529412" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="740.47" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="743.47" y="126"></text></g>
+<g class="f" data-n="ring 0.17.14" data-x="0.532485" data-w="0.004390"><title>ring 0.17.14
+10.00 s of compile time (0.4%)</title><rect x="744.70" y="97" width="5.54" height="16" fill="rgb(249,110,86)"/><text x="747.70" y="109"></text></g>
+<g class="f" data-n="rsa 0.10.0-rc.18" data-x="0.539508" data-w="0.003073"><title>rsa 0.10.0-rc.18
+7.00 s of compile time (0.3%)</title><rect x="754.36" y="97" width="3.73" height="16" fill="rgb(239,163,80)"/><text x="757.36" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.539508" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="754.36" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="757.36" y="126"></text></g>
+<g class="f" data-n="rustix 1.1.4" data-x="0.543020" data-w="0.002634"><title>rustix 1.1.4
+6.00 s of compile time (0.3%)</title><rect x="759.20" y="97" width="3.12" height="16" fill="rgb(234,181,71)"/><text x="762.20" y="109"></text></g>
+<g class="f" data-n="rustls 0.23.43" data-x="0.545654" data-w="0.014486"><title>rustls 0.23.43
+33.00 s of compile time (1.4%)</title><rect x="762.82" y="97" width="19.43" height="16" fill="rgb(243,187,51)"/><text x="765.82" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.545654" data-w="0.014486"><title>library (todo)
+33.00 s of compile time (1.4%)</title><rect x="762.82" y="114" width="19.43" height="16" fill="rgb(236,104,56)"/><text x="765.82" y="126"></text></g>
+<g class="f" data-n="rustybuzz 0.20.1" data-x="0.563213" data-w="0.005707"><title>rustybuzz 0.20.1
+13.00 s of compile time (0.6%)</title><rect x="786.98" y="97" width="7.35" height="16" fill="rgb(219,170,64)"/><text x="789.98" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.563213" data-w="0.005707"><title>library (todo)
+13.00 s of compile time (0.6%)</title><rect x="786.98" y="114" width="7.35" height="16" fill="rgb(236,104,56)"/><text x="789.98" y="126"></text></g>
+<g class="f" data-n="schemars 1.2.2" data-x="0.568920" data-w="0.002634"><title>schemars 1.2.2
+6.00 s of compile time (0.3%)</title><rect x="794.83" y="97" width="3.12" height="16" fill="rgb(228,194,55)"/><text x="797.83" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.568920" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="794.83" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="797.83" y="126"></text></g>
+<g class="f" data-n="security-framework 3.7.0" data-x="0.572432" data-w="0.002634"><title>security-framework 3.7.0
+6.00 s of compile time (0.3%)</title><rect x="799.67" y="97" width="3.12" height="16" fill="rgb(248,104,41)"/><text x="802.67" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.572432" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="799.67" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="802.67" y="126"></text></g>
+<g class="f" data-n="serde_yaml 0.9.34+deprecated" data-x="0.580773" data-w="0.003073"><title>serde_yaml 0.9.34+deprecated
+7.00 s of compile time (0.3%)</title><rect x="811.14" y="97" width="3.73" height="16" fill="rgb(252,182,46)"/><text x="814.14" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.580773" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="811.14" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="814.14" y="126"></text></g>
+<g class="f" data-n="skrifa 0.46.2" data-x="0.588674" data-w="0.013169"><title>skrifa 0.46.2
+30.00 s of compile time (1.3%)</title><rect x="822.02" y="97" width="17.62" height="16" fill="rgb(246,121,72)"/><text x="825.02" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.588674" data-w="0.013169"><title>library (todo)
+30.00 s of compile time (1.3%)</title><rect x="822.02" y="114" width="17.62" height="16" fill="rgb(236,104,56)"/><text x="825.02" y="126"></text></g>
+<g class="f" data-n="syntect 5.3.0" data-x="0.607112" data-w="0.004829"><title>syntect 5.3.0
+11.00 s of compile time (0.5%)</title><rect x="847.39" y="97" width="6.14" height="16" fill="rgb(220,134,84)"/><text x="850.39" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.607112" data-w="0.004829"><title>library (todo)
+11.00 s of compile time (0.5%)</title><rect x="847.39" y="114" width="6.14" height="16" fill="rgb(236,104,56)"/><text x="850.39" y="126"></text></g>
+<g class="f" data-n="tiny-skia 0.11.4" data-x="0.620281" data-w="0.002634"><title>tiny-skia 0.11.4
+6.00 s of compile time (0.3%)</title><rect x="865.51" y="97" width="3.12" height="16" fill="rgb(216,177,59)"/><text x="868.51" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.620281" data-w="0.002634"><title>library (todo)
+6.00 s of compile time (0.3%)</title><rect x="865.51" y="114" width="3.12" height="16" fill="rgb(236,104,56)"/><text x="868.51" y="126"></text></g>
+<g class="f" data-n="tokio 1.53.1" data-x="0.623354" data-w="0.003512"><title>tokio 1.53.1
+8.00 s of compile time (0.4%)</title><rect x="869.73" y="97" width="4.33" height="16" fill="rgb(234,152,82)"/><text x="872.73" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.623354" data-w="0.003512"><title>library (todo)
+8.00 s of compile time (0.4%)</title><rect x="869.73" y="114" width="4.33" height="16" fill="rgb(236,104,56)"/><text x="872.73" y="126"></text></g>
+<g class="f" data-n="toml_edit 0.22.27" data-x="0.629500" data-w="0.007024"><title>toml_edit 0.22.27
+16.00 s of compile time (0.7%)</title><rect x="878.19" y="97" width="9.16" height="16" fill="rgb(234,122,49)"/><text x="881.19" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.629500" data-w="0.007024"><title>library (todo)
+16.00 s of compile time (0.7%)</title><rect x="878.19" y="114" width="9.16" height="16" fill="rgb(236,104,56)"/><text x="881.19" y="126"></text></g>
+<g class="f" data-n="tracing-subscriber 0.3.23" data-x="0.638718" data-w="0.003951"><title>tracing-subscriber 0.3.23
+9.00 s of compile time (0.4%)</title><rect x="890.88" y="97" width="4.94" height="16" fill="rgb(215,151,69)"/><text x="893.88" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.638718" data-w="0.003951"><title>library (todo)
+9.00 s of compile time (0.4%)</title><rect x="890.88" y="114" width="4.94" height="16" fill="rgb(236,104,56)"/><text x="893.88" y="126"></text></g>
+<g class="f" data-n="tungstenite 0.29.0" data-x="0.644864" data-w="0.003951"><title>tungstenite 0.29.0
+9.00 s of compile time (0.4%)</title><rect x="899.33" y="97" width="4.94" height="16" fill="rgb(238,142,75)"/><text x="902.33" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.644864" data-w="0.003951"><title>library (todo)
+9.00 s of compile time (0.4%)</title><rect x="899.33" y="114" width="4.94" height="16" fill="rgb(236,104,56)"/><text x="902.33" y="126"></text></g>
+<g class="f" data-n="usvg 0.46.0" data-x="0.653644" data-w="0.006146"><title>usvg 0.46.0
+14.00 s of compile time (0.6%)</title><rect x="911.41" y="97" width="7.96" height="16" fill="rgb(226,188,54)"/><text x="914.41" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.653644" data-w="0.006146"><title>library (todo)
+14.00 s of compile time (0.6%)</title><rect x="911.41" y="114" width="7.96" height="16" fill="rgb(236,104,56)"/><text x="914.41" y="126"></text></g>
+<g class="f" data-n="vello_common 0.3.0" data-x="0.661106" data-w="0.003073"><title>vello_common 0.3.0
+7.00 s of compile time (0.3%)</title><rect x="921.68" y="97" width="3.73" height="16" fill="rgb(253,109,44)"/><text x="924.68" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.661106" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="921.68" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="924.68" y="126"></text></g>
+<g class="f" data-n="vello_cpu 0.3.0" data-x="0.664179" data-w="0.006146"><title>vello_cpu 0.3.0
+14.00 s of compile time (0.6%)</title><rect x="925.91" y="97" width="7.96" height="16" fill="rgb(237,178,69)"/><text x="928.91" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.664179" data-w="0.006146"><title>library (todo)
+14.00 s of compile time (0.6%)</title><rect x="925.91" y="114" width="7.96" height="16" fill="rgb(236,104,56)"/><text x="928.91" y="126"></text></g>
+<g class="f" data-n="zstd-sys 2.0.16+zstd.1.5.7" data-x="0.681738" data-w="0.009219"><title>zstd-sys 2.0.16+zstd.1.5.7
+21.00 s of compile time (0.9%)</title><rect x="950.07" y="97" width="12.18" height="16" fill="rgb(219,200,80)"/><text x="953.07" y="109"></text></g>
+<g class="f" data-n="build-script (run) (run-custom-build)" data-x="0.681738" data-w="0.009219"><title>build-script (run) (run-custom-build)
+21.00 s of compile time (0.9%)</title><rect x="950.07" y="114" width="12.18" height="16" fill="rgb(217,185,46)"/><text x="953.07" y="126"></text></g>
+<g class="f" data-n="this repo: vendored and local crates" data-x="0.691835" data-w="0.308165"><title>this repo: vendored and local crates
+702.00 s of compile time (30.8%)</title><rect x="963.96" y="80" width="423.54" height="16" fill="rgb(215,155,42)"/><text x="966.96" y="92">this repo: vendored and local crates</text></g>
+<g class="f" data-n="ai-elements 0.0.0" data-x="0.691835" data-w="0.016242"><title>ai-elements 0.0.0
+37.00 s of compile time (1.6%)</title><rect x="963.96" y="97" width="21.85" height="16" fill="rgb(248,201,65)"/><text x="966.96" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.691835" data-w="0.016242"><title>library (todo)
+37.00 s of compile time (1.6%)</title><rect x="963.96" y="114" width="21.85" height="16" fill="rgb(236,104,56)"/><text x="966.96" y="126"></text></g>
+<g class="f" data-n="ghostty-sys 0.0.0" data-x="0.708077" data-w="0.060579"><title>ghostty-sys 0.0.0
+138.00 s of compile time (6.1%)</title><rect x="986.31" y="97" width="82.86" height="16" fill="rgb(215,173,51)"/><text x="989.31" y="109">ghostty-s..</text></g>
+<g class="f" data-n="build-script (run) (run-custom-build)" data-x="0.708077" data-w="0.060140"><title>build-script (run) (run-custom-build)
+137.00 s of compile time (6.0%)</title><rect x="986.31" y="114" width="82.25" height="16" fill="rgb(217,185,46)"/><text x="989.31" y="126">build-scr..</text></g>
+<g class="f" data-n="gpui-base 0.7.1" data-x="0.768657" data-w="0.074188"><title>gpui-base 0.7.1
+169.00 s of compile time (7.4%)</title><rect x="1069.67" y="97" width="101.58" height="16" fill="rgb(241,146,56)"/><text x="1072.67" y="109">gpui-base 0...</text></g>
+<g class="f" data-n="library (todo)" data-x="0.768657" data-w="0.074188"><title>library (todo)
+169.00 s of compile time (7.4%)</title><rect x="1069.67" y="114" width="101.58" height="16" fill="rgb(236,104,56)"/><text x="1072.67" y="126">library (todo)</text></g>
+<g class="f" data-n="gpui-fps 0.7.1" data-x="0.842845" data-w="0.003073"><title>gpui-fps 0.7.1
+7.00 s of compile time (0.3%)</title><rect x="1171.75" y="97" width="3.73" height="16" fill="rgb(238,118,73)"/><text x="1174.75" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.842845" data-w="0.003073"><title>library (todo)
+7.00 s of compile time (0.3%)</title><rect x="1171.75" y="114" width="3.73" height="16" fill="rgb(236,104,56)"/><text x="1174.75" y="126"></text></g>
+<g class="f" data-n="gpui-pdf 0.7.0" data-x="0.845917" data-w="0.007463"><title>gpui-pdf 0.7.0
+17.00 s of compile time (0.7%)</title><rect x="1175.98" y="97" width="9.77" height="16" fill="rgb(219,122,68)"/><text x="1178.98" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.845917" data-w="0.007463"><title>library (todo)
+17.00 s of compile time (0.7%)</title><rect x="1175.98" y="114" width="9.77" height="16" fill="rgb(236,104,56)"/><text x="1178.98" y="126"></text></g>
+<g class="f" data-n="gpui-pre 0.3.8" data-x="0.853380" data-w="0.063213"><title>gpui-pre 0.3.8
+144.00 s of compile time (6.3%)</title><rect x="1186.25" y="97" width="86.48" height="16" fill="rgb(218,121,59)"/><text x="1189.25" y="109">gpui-pre 0..</text></g>
+<g class="f" data-n="library (todo)" data-x="0.853380" data-w="0.063213"><title>library (todo)
+144.00 s of compile time (6.3%)</title><rect x="1186.25" y="114" width="86.48" height="16" fill="rgb(236,104,56)"/><text x="1189.25" y="126">library (t..</text></g>
+<g class="f" data-n="gpui-pre-macos 0.3.8" data-x="0.918788" data-w="0.007902"><title>gpui-pre-macos 0.3.8
+18.00 s of compile time (0.8%)</title><rect x="1276.25" y="97" width="10.37" height="16" fill="rgb(248,189,89)"/><text x="1279.25" y="109"></text></g>
+<g class="f" data-n="library (todo)" data-x="0.918788" data-w="0.007902"><title>library (todo)
+18.00 s of compile time (0.8%)</title><rect x="1276.25" y="114" width="10.37" height="16" fill="rgb(236,104,56)"/><text x="1279.25" y="126"></text></g>
+<g class="f" data-n="gpui-shell 0.7.1" data-x="0.926690" data-w="0.036874"><title>gpui-shell 0.7.1
+84.00 s of compile time (3.7%)</title><rect x="1287.13" y="97" width="50.24" height="16" fill="rgb(238,168,62)"/><text x="1290.13" y="109">gpui..</text></g>
+<g class="f" data-n="library (todo)" data-x="0.926690" data-w="0.036874"><title>library (todo)
+84.00 s of compile time (3.7%)</title><rect x="1287.13" y="114" width="50.24" height="16" fill="rgb(236,104,56)"/><text x="1290.13" y="126">libr..</text></g>
+<g class="f" data-n="quickjs-jit-runtime 0.12.11" data-x="0.964442" data-w="0.034680"><title>quickjs-jit-runtime 0.12.11
+79.00 s of compile time (3.5%)</title><rect x="1339.07" y="97" width="47.22" height="16" fill="rgb(236,178,41)"/><text x="1342.07" y="109">quic..</text></g>
+<g class="f" data-n="library (todo)" data-x="0.964442" data-w="0.034680"><title>library (todo)
+79.00 s of compile time (3.5%)</title><rect x="1339.07" y="114" width="47.22" height="16" fill="rgb(236,104,56)"/><text x="1342.07" y="126">libr..</text></g>
+<script><![CDATA[
+var W=1376,svg=document.documentElement,all=[].slice.call(svg.querySelectorAll('g.f'));
+function place(x0,w0){all.forEach(function(g){var x=+g.dataset.x,w=+g.dataset.w,r=g.firstElementChild.nextElementSibling,t=r.nextElementSibling,l,v;
+ if(x+w<=x0+1e-9||x>=x0+w0-1e-9){g.style.display='none';return}g.style.display='';l=Math.max(0,(x-x0)/w0)*W+12;v=Math.min(1,(x+w-x0)/w0)*W+12-l;
+ r.setAttribute('x',l);r.setAttribute('width',Math.max(v-.5,.2));t.setAttribute('x',l+3);var n=g.dataset.n,c=Math.floor((v-6)/6.6);
+ t.textContent=c<3?'':n.length<=c?n:n.slice(0,c-2)+'..'})}
+all.forEach(function(g){g.addEventListener('click',function(){place(+g.dataset.x,+g.dataset.w)})});
+document.getElementById('reset').addEventListener('click',function(){place(0,1)});
+document.getElementById('find').addEventListener('click',function(){var q=prompt('Search for (regular expression):');if(!q)return;var re=new RegExp(q,'i'),sp=[];
+ all.forEach(function(g){var hit=re.test(g.dataset.n);g.classList.toggle('hit',hit);if(hit)sp.push([+g.dataset.x,+g.dataset.x+(+g.dataset.w)])});
+ sp.sort(function(a,b){return a[0]-b[0]});var t=0,end=0;sp.forEach(function(s){if(s[1]>end){t+=s[1]-Math.max(s[0],end);end=s[1]}});
+ document.getElementById('found').textContent=q+': '+(100*t).toFixed(1)+'% of the graph'});
+place(0,1);
+]]></script></svg>

@@ -1,0 +1,17 @@
+{
+ "scenario": "ten-shells-one-spinner",
+ "mode": "cpu",
+ "covered": 0.0,
+ "window": 12.1,
+ "terminal": 12.1,
+ "grid": 12.1,
+ "rows": 12.1,
+ "window_ms": 16.5,
+ "frame_ms": 47.2,
+ "scripts": 0.0,
+ "script_ms": 0.0,
+ "materialize": 24.1,
+ "materialize_ms": 1.8,
+ "render_to_paint_ms": 3.919,
+ "display": "4096x2304 at 2x"
+}

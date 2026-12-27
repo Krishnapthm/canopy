@@ -1,0 +1,17 @@
+{
+ "scenario": "all-idle",
+ "mode": "cpu",
+ "covered": 0.0,
+ "window": 2.0,
+ "terminal": 0.0,
+ "grid": 0.0,
+ "rows": 0.0,
+ "window_ms": 1.0,
+ "frame_ms": 4.9,
+ "scripts": 0.7,
+ "script_ms": 1.6,
+ "materialize": 4.8,
+ "materialize_ms": 0.2,
+ "render_to_paint_ms": 2.454,
+ "display": "4096x2304 at 2x"
+}

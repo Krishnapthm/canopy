@@ -1,0 +1,17 @@
+{
+ "scenario": "spinners+tui",
+ "mode": "cpu",
+ "covered": 0.0,
+ "window": 17.3,
+ "terminal": 9.7,
+ "grid": 9.7,
+ "rows": 24.2,
+ "window_ms": 24.7,
+ "frame_ms": 106.4,
+ "scripts": 0.3,
+ "script_ms": 0.1,
+ "materialize": 33.6,
+ "materialize_ms": 2.9,
+ "render_to_paint_ms": 6.141,
+ "display": "4096x2304 at 2x"
+}

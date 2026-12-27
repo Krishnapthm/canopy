@@ -1,0 +1,56 @@
+[
+ {
+  "scenario": "pan-zoom-ten-panes",
+  "window_start": {
+   "visibility": "unavailable",
+   "activity": "unavailable",
+   "display_hz": null,
+   "occlusion": "unavailable"
+  },
+  "window_end": {
+   "visibility": "unavailable",
+   "activity": "unavailable",
+   "display_hz": null,
+   "occlusion": "unavailable"
+  },
+  "app_cpu": 41.8,
+  "core_cpu": 0.1,
+  "holder_cpu": 0.1,
+  "minstr": 2346.7,
+  "mw": 490.9,
+  "wakeups": 132.7,
+  "app_minstr": 2344.1,
+  "load": [
+   5.8,
+   38.1,
+   37.4
+  ],
+  "locked": false,
+  "window_points": "1280x820",
+  "app_user_ms": 352.9,
+  "app_system_ms": 65.3,
+  "app_footprint_mb": 86,
+  "app_peak_mb": 124,
+  "app_dirty_mb": 96,
+  "core_footprint_mb": 11,
+  "helpers": 1,
+  "helpers_footprint_mb": 2,
+  "total_footprint_mb": 99,
+  "total_mean_mb": 95,
+  "total_max_mb": 100,
+  "window": 88.7,
+  "terminal": 0.0,
+  "grid": 0.0,
+  "rows": 0.0,
+  "window_ms": 30.3,
+  "frame_ms": 308.3,
+  "scripts": 0.0,
+  "script_ms": 0.0,
+  "materialize": 460.7,
+  "materialize_ms": 16.6,
+  "render_to_paint_ms": 3.475,
+  "minstr_per_frame": 26.43,
+  "app_mb": 151,
+  "camera_moved": true
+ }
+]

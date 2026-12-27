@@ -1,0 +1,115 @@
+[
+ {
+  "scenario": "ten-idle-shells",
+  "window_start": {
+   "visibility": "unavailable",
+   "activity": "unavailable",
+   "display_hz": null,
+   "occlusion": "unavailable"
+  },
+  "window_end": {
+   "visibility": "unavailable",
+   "activity": "unavailable",
+   "display_hz": null,
+   "occlusion": "unavailable"
+  },
+  "covered": 0.0,
+  "app_cpu": 0.1,
+  "core_cpu": 0.3,
+  "holder_cpu": 0.2,
+  "minstr": 6.6,
+  "mw": 0.4,
+  "wakeups": 28.5,
+  "app_minstr": 1.29,
+  "load": [
+   2.4,
+   2.2,
+   3.6
+  ],
+  "locked": false,
+  "window_points": "1280x820",
+  "app_user_ms": 0.4,
+  "app_system_ms": 0.8,
+  "app_footprint_mb": 52,
+  "app_peak_mb": 74,
+  "app_dirty_mb": 63,
+  "core_footprint_mb": 15,
+  "helper_mb": {
+   "herdr-core 44071": 2
+  },
+  "helpers": 1,
+  "helpers_footprint_mb": 2,
+  "total_footprint_mb": 69,
+  "total_mean_mb": 76,
+  "total_max_mb": 91,
+  "window": 0.0,
+  "terminal": 0.0,
+  "grid": 0.0,
+  "rows": 0.0,
+  "window_ms": 0.0,
+  "frame_ms": 0.0,
+  "scripts": 0.0,
+  "script_ms": 0.0,
+  "materialize": 0.0,
+  "materialize_ms": 0.0,
+  "render_to_paint_ms": null,
+  "app_mb": 142
+ },
+ {
+  "scenario": "ten-shells-one-spinner",
+  "window_start": {
+   "visibility": "unavailable",
+   "activity": "unavailable",
+   "display_hz": null,
+   "occlusion": "unavailable"
+  },
+  "window_end": {
+   "visibility": "unavailable",
+   "activity": "unavailable",
+   "display_hz": null,
+   "occlusion": "unavailable"
+  },
+  "covered": 0.0,
+  "app_cpu": 12.9,
+  "core_cpu": 0.4,
+  "holder_cpu": 0.3,
+  "minstr": 218.7,
+  "mw": 17.4,
+  "wakeups": 90.9,
+  "app_minstr": 211.42,
+  "load": [
+   2.3,
+   2.2,
+   3.6
+  ],
+  "locked": false,
+  "window_points": "1280x820",
+  "app_user_ms": 112.7,
+  "app_system_ms": 16.4,
+  "app_footprint_mb": 78,
+  "app_peak_mb": 99,
+  "app_dirty_mb": 89,
+  "core_footprint_mb": 16,
+  "helper_mb": {
+   "herdr-core 44071": 2
+  },
+  "helpers": 1,
+  "helpers_footprint_mb": 2,
+  "total_footprint_mb": 96,
+  "total_mean_mb": 95,
+  "total_max_mb": 95,
+  "window": 11.5,
+  "terminal": 11.5,
+  "grid": 11.5,
+  "rows": 11.5,
+  "window_ms": 21.6,
+  "frame_ms": 86.4,
+  "scripts": 0.0,
+  "script_ms": 0.0,
+  "materialize": 23.8,
+  "materialize_ms": 2.9,
+  "render_to_paint_ms": 7.541,
+  "minstr_per_frame": 18.38,
+  "app_mb": 144
+ }
+]

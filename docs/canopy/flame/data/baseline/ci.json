@@ -1,0 +1,176 @@
+[
+ {
+  "run": "52105640482",
+  "event": "pull_request",
+  "commit": "4eaf5773",
+  "job": "test (ubuntu-24.04)",
+  "seconds": 277.0,
+  "steps": {
+   "Set up job": 2.0,
+   "Run actions/checkout": 8.0,
+   "Start the toolchain and package installs": 1.0,
+   "Run mlugg/setup-zig": 5.0,
+   "Name the build cache": 1.0,
+   "Restore build cache": 50.0,
+   "Run scripts/ci-sources restore": 0.0,
+   "Wait for the installs": 9.0,
+   "Leave dependencies unoptimized": 0.0,
+   "Build tests": 84.0,
+   "Record the build": 0.0,
+   "Run actions/cache/save": 20.0,
+   "Tests": 47.0,
+   "Check CEF prototype": 45.0,
+   "Run oven-sh/setup-bun": 1.0,
+   "Mod and script tests": 0.0,
+   "Docs match the app": 0.0,
+   "Installer, package and bench tests": 1.0,
+   "Post Run oven-sh/setup-bun": 0.0,
+   "Post Run mlugg/setup-zig": 0.0,
+   "Post Run actions/checkout": 0.0,
+   "Complete job": 1.0
+  }
+ },
+ {
+  "run": "51788752684",
+  "event": "push",
+  "commit": "f42b3bac",
+  "job": "test (macos-26)",
+  "seconds": 668.0,
+  "steps": {
+   "Set up job": 6.0,
+   "Run actions/checkout": 9.0,
+   "Start the toolchain and package installs": 0.0,
+   "Run mlugg/setup-zig": 13.0,
+   "Name the build cache": 6.0,
+   "Restore build cache": 1.0,
+   "Run scripts/ci-sources restore": 0.0,
+   "Wait for the installs": 0.0,
+   "Leave dependencies unoptimized": 0.0,
+   "Build tests": 544.0,
+   "Record the build": 0.0,
+   "Run actions/cache/save": 32.0,
+   "Tests": 47.0,
+   "Post Run mlugg/setup-zig": 1.0,
+   "Post Run actions/checkout": 0.0,
+   "Complete job": 4.0
+  }
+ },
+ {
+  "run": "51788752684",
+  "event": "push",
+  "commit": "f42b3bac",
+  "job": "test (ubuntu-24.04)",
+  "seconds": 252.0,
+  "steps": {
+   "Set up job": 2.0,
+   "Run actions/checkout": 5.0,
+   "Start the toolchain and package installs": 0.0,
+   "Run mlugg/setup-zig": 7.0,
+   "Name the build cache": 3.0,
+   "Restore build cache": 19.0,
+   "Run scripts/ci-sources restore": 1.0,
+   "Wait for the installs": 14.0,
+   "Leave dependencies unoptimized": 0.0,
+   "Build tests": 71.0,
+   "Record the build": 0.0,
+   "Run actions/cache/save": 23.0,
+   "Tests": 43.0,
+   "Check CEF prototype": 58.0,
+   "Run oven-sh/setup-bun": 1.0,
+   "Mod and script tests": 0.0,
+   "Docs match the app": 0.0,
+   "Installer, package and bench tests": 2.0,
+   "Post Run oven-sh/setup-bun": 0.0,
+   "Post Run mlugg/setup-zig": 0.0,
+   "Post Run actions/checkout": 0.0,
+   "Complete job": 0.0
+  }
+ },
+ {
+  "run": "50000177326",
+  "event": "push",
+  "commit": "4f280e58",
+  "job": "ci-passed",
+  "seconds": 2.0,
+  "steps": {
+   "Set up job": 0.0,
+   "Wait for ci on this commit": 1.0,
+   "Complete job": 0.0
+  }
+ },
+ {
+  "run": "50000177326",
+  "event": "push",
+  "commit": "4f280e58",
+  "job": "build (linux-x86_64, ubuntu-22.04)",
+  "seconds": 953.0,
+  "steps": {
+   "Set up job": 2.0,
+   "Run actions/checkout": 5.0,
+   "Run dtolnay/rust-toolchain": 9.0,
+   "Run mlugg/setup-zig": 5.0,
+   "Linux packages": 24.0,
+   "Version matches the tag": 0.0,
+   "Build and pack": 898.0,
+   "Run actions/upload-artifact": 3.0,
+   "Post Run mlugg/setup-zig": 0.0,
+   "Post Run actions/checkout": 0.0,
+   "Complete job": 0.0
+  }
+ },
+ {
+  "run": "50000177326",
+  "event": "push",
+  "commit": "4f280e58",
+  "job": "build (macos-aarch64, macos-15)",
+  "seconds": 824.0,
+  "steps": {
+   "Set up job": 6.0,
+   "Run actions/checkout": 10.0,
+   "Run dtolnay/rust-toolchain": 9.0,
+   "Run mlugg/setup-zig": 9.0,
+   "Version matches the tag": 0.0,
+   "Build and pack": 777.0,
+   "Run actions/upload-artifact": 3.0,
+   "Post Run mlugg/setup-zig": 0.0,
+   "Post Run actions/checkout": 2.0,
+   "Complete job": 4.0
+  }
+ },
+ {
+  "run": "50000177326",
+  "event": "push",
+  "commit": "4f280e58",
+  "job": "build (linux-aarch64, ubuntu-22.04-arm)",
+  "seconds": 1119.0,
+  "steps": {
+   "Set up job": 2.0,
+   "Run actions/checkout": 5.0,
+   "Run dtolnay/rust-toolchain": 6.0,
+   "Run mlugg/setup-zig": 443.0,
+   "Linux packages": 23.0,
+   "Version matches the tag": 0.0,
+   "Build and pack": 632.0,
+   "Run actions/upload-artifact": 4.0,
+   "Post Run mlugg/setup-zig": 0.0,
+   "Post Run actions/checkout": 0.0,
+   "Complete job": 0.0
+  }
+ },
+ {
+  "run": "50000177326",
+  "event": "push",
+  "commit": "4f280e58",
+  "job": "publish",
+  "seconds": 13.0,
+  "steps": {
+   "Set up job": 1.0,
+   "Run actions/checkout": 2.0,
+   "Run actions/download-artifact": 1.0,
+   "Checksums and installers": 1.0,
+   "Publish": 5.0,
+   "Post Run actions/checkout": 0.0,
+   "Complete job": 0.0
+  }
+ }
+]

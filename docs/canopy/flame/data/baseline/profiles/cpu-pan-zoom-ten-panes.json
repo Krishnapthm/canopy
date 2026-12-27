@@ -1,0 +1,18 @@
+{
+ "scenario": "pan-zoom-ten-panes",
+ "mode": "cpu",
+ "covered": 0.0,
+ "window": 22.9,
+ "terminal": 0.0,
+ "grid": 0.0,
+ "rows": 0.0,
+ "window_ms": 12.3,
+ "frame_ms": 133.1,
+ "scripts": 0.4,
+ "script_ms": 0.2,
+ "materialize": 98.2,
+ "materialize_ms": 7.0,
+ "render_to_paint_ms": 5.817,
+ "camera_moved": true,
+ "display": "4096x2304 at 2x"
+}

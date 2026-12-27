@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="126" viewBox="0 0 1400 126" font-family="Menlo,monospace" font-size="11">
+<style>.f{cursor:pointer}.f:hover rect{stroke:#000}.hit rect{fill:#c04dd0!important}.b{cursor:pointer;fill:#0645ad}</style>
+<rect width="100%" height="100%" fill="#fffdf7"/><text x="12" y="20" font-size="14" font-weight="bold">baseline: ci-release-push-50000177326</text>
+<text x="12" y="38">total 2,892.0 s. Width is share of the total. Click a box to zoom. Hover for numbers.</text>
+<text id="reset" class="b" x="1180" y="20">reset zoom</text><text id="find" class="b" x="1290" y="20">search</text><text id="found" x="900" y="38"></text>
+<g class="f" data-n="all" data-x="0.000000" data-w="1.000000"><title>all
+2,892.00 s (100.0%)</title><rect x="12.00" y="46" width="1375.50" height="16" fill="rgb(221,195,51)"/><text x="15.00" y="58">all</text></g>
+<g class="f" data-n="release push run 50000177326" data-x="0.000000" data-w="1.000000"><title>release push run 50000177326
+2,892.00 s (100.0%)</title><rect x="12.00" y="63" width="1375.50" height="16" fill="rgb(224,142,88)"/><text x="15.00" y="75">release push run 50000177326</text></g>
+<g class="f" data-n="build (linux-aarch64, ubuntu-22.04-arm)" data-x="0.000000" data-w="0.385546"><title>build (linux-aarch64, ubuntu-22.04-arm)
+1,115.00 s (38.6%)</title><rect x="12.00" y="80" width="530.01" height="16" fill="rgb(228,208,50)"/><text x="15.00" y="92">build (linux-aarch64, ubuntu-22.04-arm)</text></g>
+<g class="f" data-n="Build and pack" data-x="0.000000" data-w="0.218534"><title>Build and pack
+632.00 s (21.9%)</title><rect x="12.00" y="97" width="300.20" height="16" fill="rgb(219,127,47)"/><text x="15.00" y="109">Build and pack</text></g>
+<g class="f" data-n="Linux packages" data-x="0.218534" data-w="0.007953"><title>Linux packages
+23.00 s (0.8%)</title><rect x="312.70" y="97" width="10.44" height="16" fill="rgb(220,101,68)"/><text x="315.70" y="109"></text></g>
+<g class="f" data-n="Run mlugg/setup-zig" data-x="0.231674" data-w="0.153181"><title>Run mlugg/setup-zig
+443.00 s (15.3%)</title><rect x="330.78" y="97" width="210.28" height="16" fill="rgb(225,116,63)"/><text x="333.78" y="109">Run mlugg/setup-zig</text></g>
+<g class="f" data-n="build (linux-x86_64, ubuntu-22.04)" data-x="0.385546" data-w="0.327109"><title>build (linux-x86_64, ubuntu-22.04)
+946.00 s (32.7%)</title><rect x="542.51" y="80" width="449.60" height="16" fill="rgb(217,124,75)"/><text x="545.51" y="92">build (linux-x86_64, ubuntu-22.04)</text></g>
+<g class="f" data-n="Build and pack" data-x="0.385546" data-w="0.310512"><title>Build and pack
+898.00 s (31.1%)</title><rect x="542.51" y="97" width="426.76" height="16" fill="rgb(219,127,47)"/><text x="545.51" y="109">Build and pack</text></g>
+<g class="f" data-n="Linux packages" data-x="0.696058" data-w="0.008299"><title>Linux packages
+24.00 s (0.8%)</title><rect x="969.78" y="97" width="10.92" height="16" fill="rgb(220,101,68)"/><text x="972.78" y="109"></text></g>
+<g class="f" data-n="Run dtolnay/rust-toolchain" data-x="0.707123" data-w="0.003112"><title>Run dtolnay/rust-toolchain
+9.00 s (0.3%)</title><rect x="985.00" y="97" width="3.78" height="16" fill="rgb(247,157,68)"/><text x="988.00" y="109"></text></g>
+<g class="f" data-n="build (macos-aarch64, macos-15)" data-x="0.712656" data-w="0.283541"><title>build (macos-aarch64, macos-15)
+820.00 s (28.4%)</title><rect x="992.61" y="80" width="389.65" height="16" fill="rgb(219,107,87)"/><text x="995.61" y="92">build (macos-aarch64, macos-15)</text></g>
+<g class="f" data-n="Build and pack" data-x="0.712656" data-w="0.268672"><title>Build and pack
+777.00 s (26.9%)</title><rect x="992.61" y="97" width="369.19" height="16" fill="rgb(219,127,47)"/><text x="995.61" y="109">Build and pack</text></g>
+<g class="f" data-n="Run actions/checkout" data-x="0.983402" data-w="0.003458"><title>Run actions/checkout
+10.00 s (0.3%)</title><rect x="1365.16" y="97" width="4.26" height="16" fill="rgb(220,200,75)"/><text x="1368.16" y="109"></text></g>
+<g class="f" data-n="Run dtolnay/rust-toolchain" data-x="0.987898" data-w="0.003112"><title>Run dtolnay/rust-toolchain
+9.00 s (0.3%)</title><rect x="1371.35" y="97" width="3.78" height="16" fill="rgb(247,157,68)"/><text x="1374.35" y="109"></text></g>
+<g class="f" data-n="Run mlugg/setup-zig" data-x="0.991010" data-w="0.003112"><title>Run mlugg/setup-zig
+9.00 s (0.3%)</title><rect x="1375.63" y="97" width="3.78" height="16" fill="rgb(225,116,63)"/><text x="1378.63" y="109"></text></g>
+<g class="f" data-n="publish" data-x="0.996542" data-w="0.003458"><title>publish
+10.00 s (0.3%)</title><rect x="1383.24" y="80" width="4.26" height="16" fill="rgb(250,179,45)"/><text x="1386.24" y="92"></text></g>
+<script><![CDATA[
+var W=1376,svg=document.documentElement,all=[].slice.call(svg.querySelectorAll('g.f'));
+function place(x0,w0){all.forEach(function(g){var x=+g.dataset.x,w=+g.dataset.w,r=g.firstElementChild.nextElementSibling,t=r.nextElementSibling,l,v;
+ if(x+w<=x0+1e-9||x>=x0+w0-1e-9){g.style.display='none';return}g.style.display='';l=Math.max(0,(x-x0)/w0)*W+12;v=Math.min(1,(x+w-x0)/w0)*W+12-l;
+ r.setAttribute('x',l);r.setAttribute('width',Math.max(v-.5,.2));t.setAttribute('x',l+3);var n=g.dataset.n,c=Math.floor((v-6)/6.6);
+ t.textContent=c<3?'':n.length<=c?n:n.slice(0,c-2)+'..'})}
+all.forEach(function(g){g.addEventListener('click',function(){place(+g.dataset.x,+g.dataset.w)})});
+document.getElementById('reset').addEventListener('click',function(){place(0,1)});
+document.getElementById('find').addEventListener('click',function(){var q=prompt('Search for (regular expression):');if(!q)return;var re=new RegExp(q,'i'),sp=[];
+ all.forEach(function(g){var hit=re.test(g.dataset.n);g.classList.toggle('hit',hit);if(hit)sp.push([+g.dataset.x,+g.dataset.x+(+g.dataset.w)])});
+ sp.sort(function(a,b){return a[0]-b[0]});var t=0,end=0;sp.forEach(function(s){if(s[1]>end){t+=s[1]-Math.max(s[0],end);end=s[1]}});
+ document.getElementById('found').textContent=q+': '+(100*t).toFixed(1)+'% of the graph'});
+place(0,1);
+]]></script></svg>

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="126" viewBox="0 0 1400 126" font-family="Menlo,monospace" font-size="11">
+<style>.f{cursor:pointer}.f:hover rect{stroke:#000}.hit rect{fill:#c04dd0!important}.b{cursor:pointer;fill:#0645ad}</style>
+<rect width="100%" height="100%" fill="#fffdf7"/><text x="12" y="20" font-size="14" font-weight="bold">baseline: ci-ci-push-51788752684</text>
+<text x="12" y="38">total 912.0 s. Width is share of the total. Click a box to zoom. Hover for numbers.</text>
+<text id="reset" class="b" x="1180" y="20">reset zoom</text><text id="find" class="b" x="1290" y="20">search</text><text id="found" x="900" y="38"></text>
+<g class="f" data-n="all" data-x="0.000000" data-w="1.000000"><title>all
+912.00 s (100.0%)</title><rect x="12.00" y="46" width="1375.50" height="16" fill="rgb(221,195,51)"/><text x="15.00" y="58">all</text></g>
+<g class="f" data-n="ci push run 51788752684" data-x="0.000000" data-w="1.000000"><title>ci push run 51788752684
+912.00 s (100.0%)</title><rect x="12.00" y="63" width="1375.50" height="16" fill="rgb(246,155,89)"/><text x="15.00" y="75">ci push run 51788752684</text></g>
+<g class="f" data-n="test (macos-26)" data-x="0.000000" data-w="0.726974"><title>test (macos-26)
+663.00 s (72.7%)</title><rect x="12.00" y="80" width="999.82" height="16" fill="rgb(218,159,66)"/><text x="15.00" y="92">test (macos-26)</text></g>
+<g class="f" data-n="Build tests" data-x="0.000000" data-w="0.596491"><title>Build tests
+544.00 s (59.6%)</title><rect x="12.00" y="97" width="820.27" height="16" fill="rgb(217,161,43)"/><text x="15.00" y="109">Build tests</text></g>
+<g class="f" data-n="Complete job" data-x="0.596491" data-w="0.004386"><title>Complete job
+4.00 s (0.4%)</title><rect x="832.77" y="97" width="5.54" height="16" fill="rgb(215,159,78)"/><text x="835.77" y="109"></text></g>
+<g class="f" data-n="Name the build cache" data-x="0.600877" data-w="0.006579"><title>Name the build cache
+6.00 s (0.7%)</title><rect x="838.81" y="97" width="8.55" height="16" fill="rgb(233,137,83)"/><text x="841.81" y="109"></text></g>
+<g class="f" data-n="Run actions/cache/save" data-x="0.609649" data-w="0.035088"><title>Run actions/cache/save
+32.00 s (3.5%)</title><rect x="850.88" y="97" width="47.78" height="16" fill="rgb(240,132,65)"/><text x="853.88" y="109">Run ..</text></g>
+<g class="f" data-n="Run actions/checkout" data-x="0.644737" data-w="0.009868"><title>Run actions/checkout
+9.00 s (1.0%)</title><rect x="899.16" y="97" width="13.08" height="16" fill="rgb(220,200,75)"/><text x="902.16" y="109"></text></g>
+<g class="f" data-n="Run mlugg/setup-zig" data-x="0.654605" data-w="0.014254"><title>Run mlugg/setup-zig
+13.00 s (1.4%)</title><rect x="912.74" y="97" width="19.11" height="16" fill="rgb(225,116,63)"/><text x="915.74" y="109"></text></g>
+<g class="f" data-n="Set up job" data-x="0.668860" data-w="0.006579"><title>Set up job
+6.00 s (0.7%)</title><rect x="932.35" y="97" width="8.55" height="16" fill="rgb(222,172,75)"/><text x="935.35" y="109"></text></g>
+<g class="f" data-n="Tests" data-x="0.675439" data-w="0.051535"><title>Tests
+47.00 s (5.2%)</title><rect x="941.40" y="97" width="70.41" height="16" fill="rgb(220,125,84)"/><text x="944.40" y="109">Tests</text></g>
+<g class="f" data-n="test (ubuntu-24.04)" data-x="0.726974" data-w="0.273026"><title>test (ubuntu-24.04)
+249.00 s (27.3%)</title><rect x="1012.32" y="80" width="375.18" height="16" fill="rgb(226,203,53)"/><text x="1015.32" y="92">test (ubuntu-24.04)</text></g>
+<g class="f" data-n="Build tests" data-x="0.726974" data-w="0.077851"><title>Build tests
+71.00 s (7.8%)</title><rect x="1012.32" y="97" width="106.62" height="16" fill="rgb(217,161,43)"/><text x="1015.32" y="109">Build tests</text></g>
+<g class="f" data-n="Check CEF prototype" data-x="0.804825" data-w="0.063596"><title>Check CEF prototype
+58.00 s (6.4%)</title><rect x="1119.44" y="97" width="87.01" height="16" fill="rgb(253,176,79)"/><text x="1122.44" y="109">Check CEF ..</text></g>
+<g class="f" data-n="Name the build cache" data-x="0.870614" data-w="0.003289"><title>Name the build cache
+3.00 s (0.3%)</title><rect x="1209.96" y="97" width="4.03" height="16" fill="rgb(233,137,83)"/><text x="1212.96" y="109"></text></g>
+<g class="f" data-n="Restore build cache" data-x="0.873904" data-w="0.020833"><title>Restore build cache
+19.00 s (2.1%)</title><rect x="1214.49" y="97" width="28.17" height="16" fill="rgb(221,115,66)"/><text x="1217.49" y="109">R..</text></g>
+<g class="f" data-n="Run actions/cache/save" data-x="0.894737" data-w="0.025219"><title>Run actions/cache/save
+23.00 s (2.5%)</title><rect x="1243.16" y="97" width="34.20" height="16" fill="rgb(240,132,65)"/><text x="1246.16" y="109">Ru..</text></g>
+<g class="f" data-n="Run actions/checkout" data-x="0.919956" data-w="0.005482"><title>Run actions/checkout
+5.00 s (0.5%)</title><rect x="1277.86" y="97" width="7.04" height="16" fill="rgb(220,200,75)"/><text x="1280.86" y="109"></text></g>
+<g class="f" data-n="Run mlugg/setup-zig" data-x="0.925439" data-w="0.007675"><title>Run mlugg/setup-zig
+7.00 s (0.8%)</title><rect x="1285.40" y="97" width="10.06" height="16" fill="rgb(225,116,63)"/><text x="1288.40" y="109"></text></g>
+<g class="f" data-n="Tests" data-x="0.937500" data-w="0.047149"><title>Tests
+43.00 s (4.7%)</title><rect x="1302.00" y="97" width="64.38" height="16" fill="rgb(220,125,84)"/><text x="1305.00" y="109">Tests</text></g>
+<g class="f" data-n="Wait for the installs" data-x="0.984649" data-w="0.015351"><title>Wait for the installs
+14.00 s (1.5%)</title><rect x="1366.88" y="97" width="20.62" height="16" fill="rgb(221,147,82)"/><text x="1369.88" y="109"></text></g>
+<script><![CDATA[
+var W=1376,svg=document.documentElement,all=[].slice.call(svg.querySelectorAll('g.f'));
+function place(x0,w0){all.forEach(function(g){var x=+g.dataset.x,w=+g.dataset.w,r=g.firstElementChild.nextElementSibling,t=r.nextElementSibling,l,v;
+ if(x+w<=x0+1e-9||x>=x0+w0-1e-9){g.style.display='none';return}g.style.display='';l=Math.max(0,(x-x0)/w0)*W+12;v=Math.min(1,(x+w-x0)/w0)*W+12-l;
+ r.setAttribute('x',l);r.setAttribute('width',Math.max(v-.5,.2));t.setAttribute('x',l+3);var n=g.dataset.n,c=Math.floor((v-6)/6.6);
+ t.textContent=c<3?'':n.length<=c?n:n.slice(0,c-2)+'..'})}
+all.forEach(function(g){g.addEventListener('click',function(){place(+g.dataset.x,+g.dataset.w)})});
+document.getElementById('reset').addEventListener('click',function(){place(0,1)});
+document.getElementById('find').addEventListener('click',function(){var q=prompt('Search for (regular expression):');if(!q)return;var re=new RegExp(q,'i'),sp=[];
+ all.forEach(function(g){var hit=re.test(g.dataset.n);g.classList.toggle('hit',hit);if(hit)sp.push([+g.dataset.x,+g.dataset.x+(+g.dataset.w)])});
+ sp.sort(function(a,b){return a[0]-b[0]});var t=0,end=0;sp.forEach(function(s){if(s[1]>end){t+=s[1]-Math.max(s[0],end);end=s[1]}});
+ document.getElementById('found').textContent=q+': '+(100*t).toFixed(1)+'% of the graph'});
+place(0,1);
+]]></script></svg>

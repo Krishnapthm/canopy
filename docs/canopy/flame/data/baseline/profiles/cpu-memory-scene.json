@@ -1,0 +1,17 @@
+{
+ "scenario": "memory-scene",
+ "mode": "cpu",
+ "covered": 1.0,
+ "window": 8.6,
+ "terminal": 6.7,
+ "grid": 6.7,
+ "rows": 201.9,
+ "window_ms": 8.2,
+ "frame_ms": 50.6,
+ "scripts": 0.1,
+ "script_ms": 0.0,
+ "materialize": 17.9,
+ "materialize_ms": 1.7,
+ "render_to_paint_ms": 5.877,
+ "display": "4096x2304 at 2x"
+}

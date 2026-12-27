@@ -1,0 +1,17 @@
+{
+ "scenario": "spinners+title",
+ "mode": "cpu",
+ "covered": 0.0,
+ "window": 22.7,
+ "terminal": 28.3,
+ "grid": 28.3,
+ "rows": 538.2,
+ "window_ms": 29.5,
+ "frame_ms": 159.1,
+ "scripts": 1.1,
+ "script_ms": 0.6,
+ "materialize": 46.6,
+ "materialize_ms": 3.7,
+ "render_to_paint_ms": 7.014,
+ "display": "4096x2304 at 2x"
+}

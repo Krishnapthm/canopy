@@ -1,0 +1,18 @@
+{
+ "commit": "f42b3bac",
+ "binary_sha256": "1299c2c6876b1417b2fbe9783bf2c2deafed68806e9a712c66face30a1273463",
+ "binary_uuid": null,
+ "binary_bytes": 87382480,
+ "date": "2026-12-25 22:11 to 22:41 IST",
+ "machine": "Apple M2",
+ "memory_gb": 16,
+ "macos": "27.2.1",
+ "window": "1280x820 pt",
+ "seconds": 10,
+ "rounds": "3 (pan 4)",
+ "core": "hc 0.1.23",
+ "xctrace": "xctrace version 27.3 (27C47)",
+ "python": "3.14.7",
+ "display": "4096x2304 at 2x",
+ "note": "taken with the harness as it was before the redesign; only scenes that are identical in the current harness are kept"
+}

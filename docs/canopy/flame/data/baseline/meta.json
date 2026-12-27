@@ -1,0 +1,17 @@
+{
+ "commit": "4eaf5773",
+ "binary_sha256": "a8472fd5d028d890fa9aed5d0ba114f5d37f2b51db3a7b0448024ee4c4a88799",
+ "binary_uuid": "916DDBB0-C0B3-3B9F-84BD-6E7384B2041D",
+ "binary_bytes": 98947912,
+ "date": "2026-12-27T18:32+05:30",
+ "machine": "Apple M2",
+ "memory_gb": 16,
+ "macos": "27.2.1",
+ "window": "1280x820 pt",
+ "seconds": 10,
+ "rounds": 3,
+ "core": "hc 0.1.23",
+ "xctrace": "xctrace version 27.3 (27C47)",
+ "python": "3.14.7",
+ "display": "4096x2304 at 2x"
+}
