@@ -4971,15 +4971,14 @@ impl AppWindow {
             }),
         ));
         let header = (layout.header > 0.).then(|| {
-            let number = self.header_number(&card.id, cx);
             let mut trailing: Vec<AnyElement> = Self::changes_summary(card).map(IntoElement::into_any_element).into_iter().collect();
-            let below = match extra {
-                Some(HeaderExtra::Below(row)) => Some(row),
-                Some(HeaderExtra::Trailing(more)) => { trailing.push(more); None }
-                None => None,
-            };
-            let row = PaneHeader {
-                    number,
+            match extra {
+                Some(HeaderExtra::Whole(row)) => return row,
+                Some(HeaderExtra::Trailing(more)) => trailing.push(more),
+                None => {}
+            }
+            PaneHeader {
+                    number: self.header_number(&card.id, cx),
                     icon: Some(div().flex_none().debug_selector(|| "pane-icon".into()).child(svg().path(icon).size(wpx(16.)).text_color(c("foreground"))).into_any_element()),
                     title: Some(div().min_w_0().truncate().child(title).into_any_element()),
                     detail: detail.into(),
@@ -4989,11 +4988,7 @@ impl AppWindow {
                     }).unwrap_or_default(),
                     fade: self.header_fade(&card.id),
                     ..Default::default()
-                }.build(fill, cx);
-            match below {
-                Some(below) => div().flex().flex_col().overflow_hidden().child(row.flex_1().min_h_0()).child(below),
-                None => row,
-            }
+                }.build(fill, cx).id("pane-header")
         });
         let card_element = card_element
                 .when_some(header, |d, head| d.child(head.debug_selector(|| "pane-header".into()).h(wpx(canvas::header_height(&card.kind))).flex_none()
@@ -5615,10 +5610,11 @@ impl AppWindow {
                 }
                 canvas::Kind::Browser { .. } => {
                     drawn_pages.extend(self.page_key(&card.id));
-                    let (title, address) = self.browser_title(card);
-                    let navigation = self.browser_navigation(&card.id, browser::Host::Pane, cx);
-                    let body = self.browser_body(card, canophy::layout(cam(card), card), cx);
-                    self.pane_card(card, "icons/globe.svg".into(), title, address, Some(HeaderExtra::Below(navigation)), body, cam(card), cx)
+                    let layout = canophy::layout(cam(card), card);
+                    let number = self.header_number(&card.id, cx);
+                    let row = self.browser_header(&card.id, browser::Host::Pane, layout.body_world[0], number, cx);
+                    let body = self.browser_body(card, layout, cx);
+                    self.pane_card(card, "icons/globe.svg".into(), String::new(), String::new(), Some(HeaderExtra::Whole(row)), body, cam(card), cx)
                 }
                 canvas::Kind::Mod { .. } => {
                     let name = card.mod_name().unwrap();
@@ -6253,8 +6249,8 @@ impl AppWindow {
 pub(super) enum HeaderExtra {
     /// Shown after the path.
     Trailing(AnyElement),
-    /// A second row of the header: a browser's navigation and address.
-    Below(AnyElement),
+    /// The whole header, in place of the number, title and buttons: a browser's row.
+    Whole(Stateful<Div>),
 }
 
 /// Whether the core has answered for this machine's layout (with a document, or that it has none).

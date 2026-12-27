@@ -91,6 +91,10 @@ enum Phase {
 #[derive(Debug, PartialEq, Eq)]
 enum SendState { Hidden, Disabled(&'static str), Ready(String) }
 
+/// How long the line under the annotation tools shows.
+#[cfg(target_os = "macos")]
+const HINT_TIME: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub(super) struct Annotate {
     pub host: Host,
     pub still: image::RgbaImage,
@@ -115,6 +119,8 @@ pub(super) struct Annotate {
     /// The element under the pointer while Select is active: its page box and short name.
     hover: Option<(Rect, String)>,
     probe: Probe,
+    /// The line under the tools shows: only at first.
+    hint: bool,
     #[cfg(target_os = "macos")]
     held: Option<Held>,
 }
@@ -1057,7 +1063,9 @@ impl AppWindow {
             if split.is_some() && i == 0 { items.push(crate::menu::Item::heading("Wired")); }
             if split == Some(i) { items.push(crate::menu::Item::heading("Other agents")); }
             let checked = chosen.as_deref() == Some(address.as_str());
-            items.push(crate::menu::Item::new(row["name"].as_str().unwrap_or_default(), "canvas.pane_comment_target", json!({"target": target, "to": address}))
+            let name = row["name"].as_str().unwrap_or_default();
+            let label = self.pane_number(&address).map_or_else(|| name.to_owned(), |number| format!("{number}  {name}"));
+            items.push(crate::menu::Item::new(label, "canvas.pane_comment_target", json!({"target": target, "to": address}))
                 .icon(row["icon"].as_str().unwrap_or("icons/agent.svg"), row["tint"].as_bool().unwrap_or(true))
                 .checked(checked));
         }
@@ -1101,7 +1109,7 @@ impl AppWindow {
         let (pane, home, _) = self.comment_context(target);
         let mut ui = self.canvas_state.comment_ui.get(target)?.clone();
         let agents = self.ranked_agents(pane.as_deref(), home.as_deref()).into_iter().map(|(address, _, row)| {
-            comments_ui::Agent { address, name: row["name"].as_str().unwrap_or_default().to_owned(),
+            comments_ui::Agent { number: self.pane_number(&address), address, name: row["name"].as_str().unwrap_or_default().to_owned(),
                 icon: row["icon"].as_str().unwrap_or("icons/agent.svg").to_owned(), tint: row["tint"].as_bool().unwrap_or(true) }
         }).collect::<Vec<_>>();
         if ui.target.as_ref().is_none_or(|address| !agents.iter().any(|agent| &agent.address == address))
@@ -1743,9 +1751,20 @@ impl AppWindow {
             host, image: render_image(still.clone()), still, page_size, scroll: [0.; 2], places: HashMap::new(),
             done: vec![], undone: vec![], tool, color: COLORS[0].1, width: STROKES[1].1,
             mode: Mode::Annotating, phase: Phase::Still, drag: None,
-            focus, session: Rc::new(()), was_live, hover: None, probe: Probe::Idle, held: None,
+            focus, session: Rc::new(()), was_live, hover: None, probe: Probe::Idle, hint: true, held: None,
         };
+        let session = a.session.clone();
         self.canvas_state.annotations.insert(pane.clone(), a);
+        let hinted = pane.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(HINT_TIME).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(a) = this.canvas_state.annotations.get_mut(&hinted).filter(|a| Rc::ptr_eq(&a.session, &session)) {
+                    a.hint = false;
+                    cx.notify();
+                }
+            });
+        }).detach();
         if page { self.annotation_measure(&pane, window, cx); }
         cx.notify();
     }
@@ -2415,9 +2434,9 @@ impl AppWindow {
     fn annotation_controls(&self, id: &str, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let a = &self.canvas_state.annotations[id];
         div().id(SharedString::from(format!("annotation-controls-{id}")))
-            .flex().flex_col().items_center().gap(px(2.)).pb(px(4.)).rounded(px(ui::RADIUS)).bg(c("popover")).occlude()
+            .flex().flex_col().items_center().rounded(px(ui::RADIUS)).bg(c("popover")).occlude()
             .child(self.annotation_bar(id, a, cx))
-            .child(Self::annotation_hint(a, width))
+            .when(a.hint, |d| d.child(Self::annotation_hint(a, width)))
             .when(a.shows_page() && matches!(a.host, Host::Browser { .. }), |d| {
                 let (bounds, cover) = (self.bounds.clone(), format!("cover:annotate:{id}"));
                 d.child(canvas(move |b, _, _| { bounds.borrow_mut().insert(cover, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
@@ -2747,6 +2766,15 @@ impl AppWindow {
         Some(button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
     }
 
+    /// Who gets the page's comments and Send all, while its comments show.
+    pub(super) fn page_comments_send(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let target = self.annotation_comment_target(id)?;
+        let any = self.canvas_state.comment_sets.get(&target).is_some_and(|set| !set.comments.is_empty());
+        // Comments with no place on the page have no button that hides them.
+        let shown = self.person.browser_show_comments || self.page_comments(id).is_empty();
+        if any && shown { self.kept_annotation_send(id, cx) } else { None }
+    }
+
     pub(super) fn kept_annotation_send(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         if self.canvas_state.annotations.get(id).is_some_and(|a| a.annotating()) { return None; }
         let target = self.annotation_comment_target(id)?;
@@ -2764,9 +2792,7 @@ impl AppWindow {
                 button = button.on_click(self.annotation_click(id, action, cx));
             } else {
                 let pane = id.to_owned();
-                button = button.relative()
-                    .child(svg().path("icons/chevron-down.svg").absolute().bottom(px(0.)).right(px(0.))
-                        .size(px(7.)).text_color(c("muted-foreground")))
+                button = button
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         if this.canvas_state.annotations.get(&pane).is_some_and(|a| a.tool == tool) {
                             this.open_annotation_options(&pane, tool, event.position(), window, cx);
@@ -2805,14 +2831,14 @@ impl AppWindow {
         }
     }
 
-    /// What the pointer, the wheel and Space do here, always under the tools.
+    /// What the pointer, the wheel and Space do here, under the tools for `HINT_TIME`.
     fn annotation_hint(a: &Annotate, width: f32) -> Div {
         let text = if a.host.takes_comments() {
             "Click or drag to comment \u{b7} Scroll to move \u{b7} Hold Space to use the page"
         } else {
             "Draw or label, then Send \u{b7} Hold Space to use the simulator"
         };
-        div().max_w(px((width - 16.).max(1.))).px(px(8.)).text_size(px(11.)).text_color(c("muted-foreground")).text_center().child(text)
+        div().max_w(px((width - 16.).max(1.))).px(px(8.)).pb(px(3.)).text_size(px(10.)).line_height(px(13.)).text_color(c("muted-foreground")).truncate().child(text)
     }
 
     pub(in crate::window) fn annotation_escape(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -2924,7 +2950,7 @@ mod tests {
             done: vec![], undone: vec![], tool: Tool::Select, color: COLORS[0].1, width: STROKES[1].1,
             mode: Mode::Annotating, phase: Phase::Still, drag: None,
             focus: cx.update(|cx| cx.focus_handle()), session: Rc::new(()), was_live: false,
-            hover: None, probe: Probe::Idle,
+            hover: None, probe: Probe::Idle, hint: true,
             #[cfg(target_os = "macos")]
             held: None,
         }

@@ -93,6 +93,10 @@ pub(super) fn rect(bounds: Bounds<Pixels>) -> R {
     ]
 }
 
+/// What a tooltip hides of the page under it.
+#[cfg(target_os = "macos")]
+pub(super) fn rounded_rect(bounds: Bounds<Pixels>, radius: Pixels) -> Vec<R> { rounded(rect(bounds), radius.into()) }
+
 #[cfg(target_os = "macos")]
 impl AppWindow {
     /// Rectangles over a page relative to the canvas origin, which prepaint measures: foreground
@@ -173,7 +177,7 @@ impl AppWindow {
                     overlays.extend(gpui_shell::menu_covers().into_iter()
                         .map(|c| rect(frames.iter().find(|f| f.intersects(&c)).map_or(c, |f| f.intersect(&c)))));
                     if let Some((tip, radius)) = gpui_base::take_tooltip_cover() {
-                        overlays.extend(rounded(rect(tip), radius.into()));
+                        overlays.extend(rounded_rect(tip, radius));
                     }
                     let frames: Vec<_> = frames.into_iter().map(rect).collect();
                     let controls = controls.borrow();

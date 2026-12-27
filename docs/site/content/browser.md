@@ -9,6 +9,8 @@ A browser pane keeps web pages right next to your agents. Put your dev server on
 
 Click **+** in the tab row, choose **Browser**, type `localhost:3000` and press `Enter`. The page opens as a tab. **Add to canvas** places it with your other panes, and **Open as tab** brings it back. The page keeps running either way.
 
+The header is the same in a tab, on the canvas and popped out. When it's narrow, the buttons that don't fit are in the **⋯** menu.
+
 Each pane is one page. A link that asks for a new window opens next to it.
 
 Double-click the page to use it. Click outside, or press `Cmd+Esc`, to rest it as a snapshot, which keeps the canvas fast. `Cmd`-click a link in a terminal to open it here.
@@ -18,12 +20,12 @@ Double-click the page to use it. Click outside, or press `Cmd+Esc`, to rest it a
 Click **Annotate**, then:
 
 1. Click an element, or drag over an area, and type your note.
-2. Click **Choose agent** if Canopy hasn't picked one.
+2. Check the number beside **Send all**. It's the pane number of the agent that gets your notes. Click it to pick another agent.
 3. Click **Send all**.
 
 Your agent gets the note, the address, the element and a marked-up picture. **Pen**, **Box** and **Text** let you draw on the page too. Scroll to move through the page, hold `Space` to click around in it, and press `Esc` to leave.
 
-Comments stay where you put them. They scroll with the page and are still there after you stop annotating or load it again. The **comments** button beside **Annotate** hides and shows them.
+Comments stay where you put them. They scroll with the page and are still there after you stop annotating or load it again. The **comments** button beside **Annotate** hides and shows them, along with the agent's number and **Send all**.
 
 ![A browser pane in annotate mode with a comment on a button](shots/annotate-web)
 

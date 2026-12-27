@@ -101,6 +101,27 @@ fn open_in_label() -> String {
 
 /// The rows of the ⋯ menu as `[label, command, args]`; a null command is a section label.
 /// The current viewport, cookie and link choices are checked.
+/// The pop-out window's header, in window px: the row a tab has.
+#[cfg(target_os = "macos")]
+const POP_HEADER: f32 = 44.;
+
+/// How much of a browser's header fits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum HeaderRoom {
+    /// The address, Annotate, the comments, More and the way out.
+    Tight,
+    /// Back, Forward and Reload too.
+    Narrow,
+    Wide,
+}
+
+impl HeaderRoom {
+    /// For a header `width` px wide at 100% zoom.
+    fn of(width: f32) -> Self {
+        if width >= 760. { Self::Wide } else if width >= 500. { Self::Narrow } else { Self::Tight }
+    }
+}
+
 fn menu_items(id: &str, viewport: Option<[f32; 2]>, keep: settings::KeepCookies, links: settings::OpenLinks, open_in: &str) -> Vec<Item> {
     let at = json!({"pane": id});
     let mut items = vec![
@@ -693,79 +714,78 @@ impl AppWindow {
             .on_click(cx.listener(move |this, _, window, cx| this.run_key(command, json!({"pane": id}), window, cx)))
     }
 
-    /// The browser's own buttons: its menu, Pop out and Expand. In the pop-out, Bring back.
-    fn browser_actions(&self, id: &str, host: Host, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let more = id.to_owned();
-        let pop_label = if self.browser_popped(id) { "Bring back" } else { "Pop out" };
-        let docked = self.canvas_state.doc.docked(id);
-        let mut actions = vec![panel_button("browser-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover")).aria_label("More").tooltip(strip_tooltip("More".into(), None))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, window, cx| this.browser_menu(&more, host, window, cx)))];
-        if !prototype_active() {
-            // In the pop-out this is the way back.
-            actions.push(self.browser_button(id, "browser-pop", "icons/picture-in-picture-2.svg", pop_label, "canvas.browser_pop", cx));
-            if host == Host::Pane && !docked {
-                actions.push(self.browser_button(id, "browser-expand", "icons/maximize-2.svg", "Expand", "canvas.browser_expand", cx));
-            }
-        }
-        actions
-    }
-
-    /// Navigation, the address field, Annotate and the browser's buttons, below the header.
-    pub(super) fn browser_navigation(&self, id: &str, host: Host, cx: &mut Context<Self>) -> AnyElement {
+    /// A browser's one header row, the same in its tab, on the canvas and popped out: `lead`, the
+    /// address, the page's buttons, its comments with who gets them, then what the place itself
+    /// adds. With less room the rarer buttons are only in the ⋯ menu.
+    pub(super) fn browser_header(&self, id: &str, host: Host, width: f32, lead: Option<AnyElement>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let room = HeaderRoom::of(width);
+        let docked = host == Host::Pane && self.canvas_state.doc.docked(id);
         let ui = self.canvas_state.browsers.panes.get(id);
         let field = ui.and_then(|ui| if host == Host::Pane { ui.url_input.as_ref() } else { ui.pop_input.as_ref() }).map(|(input, _)| input.clone());
         let reset = id.to_owned();
-        #[cfg(target_os = "macos")]
-        let send = self.kept_annotation_send(id, cx);
-        // Docked, this is the row under the tabs: it names the page with its address and ends in
-        // the screenshot, the color and Add to canvas.
-        let docked = host == Host::Pane && self.canvas_state.doc.docked(id);
-        let navigation = div().id("browser-navigation").flex().flex_none().items_center().h(wpx(if docked { Self::page_row_height() } else { 32. })).min_w_0().overflow_x_scroll()
-            .map(|d| if docked { d.pl(wpx(18.)).pr(wpx(10.)) } else { d.px(wpx(8.)) }).gap(wpx(if docked { 6. } else { 4. }))
-            .when(docked, |d| d.border_b_1().border_color(c("border"))
-                .child(svg().path("icons/globe.svg").flex_none().size(wpx(16.)).text_color(c("muted-foreground"))));
-        let address = div().flex().flex_1().min_w(wpx(80.)).h(wpx(24.)).px(wpx(8.)).items_center().overflow_hidden()
-            .rounded(wpx(ui::RADIUS_SM)).border_1()
-            .map(|d| if docked { d.border_color(gpui::transparent_black()).hover(|d| d.border_color(c("border"))) } else { d.bg(c("canvas")).border_color(c("border")) })
+        let address = div().flex().flex_basis(wpx(480.)).flex_shrink(1.).min_w(wpx(80.)).h(wpx(24.)).items_center().overflow_hidden()
+            .text_size(wpx(13.)).rounded(wpx(ui::RADIUS_SM)).border_1().border_color(gpui::transparent_black()).hover(|d| d.border_color(c("border")))
             // Typing in the field is not a pane drag.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" { this.reset_url(&reset, host, window, cx); cx.stop_propagation(); }
             }))
             .children(field.map(|input| gpui_base::Input::new(&input)));
-        let moves = [
-            self.browser_button(id, "browser-back", "icons/arrow-left.svg", "Back", "canvas.browser_back", cx),
-            self.browser_button(id, "browser-forward", "icons/arrow-right.svg", "Forward", "canvas.browser_forward", cx),
-            self.browser_button(id, "browser-reload", "icons/rotate-cw.svg", "Reload", "canvas.browser_reload", cx),
-        ];
-        let navigation = if docked { navigation.child(address).children(moves) } else { navigation.children(moves).child(address) };
-        let navigation = navigation
-            .when(docked && !prototype_active(), |d| d.child(self.browser_button(id, "browser-shot", "icons/camera.svg", "Screenshot", "canvas.browser_shot", cx)))
-            .when(!prototype_active(), |d| d.child(self.browser_button(id, "browser-annotate", "icons/pencil.svg", "Annotate", "canvas.browser_annotate", cx)));
+        let mut buttons: Vec<AnyElement> = vec![];
+        if room > HeaderRoom::Tight {
+            buttons.extend([
+                self.browser_button(id, "browser-back", "icons/arrow-left.svg", "Back", "canvas.browser_back", cx),
+                self.browser_button(id, "browser-forward", "icons/arrow-right.svg", "Forward", "canvas.browser_forward", cx),
+                self.browser_button(id, "browser-reload", "icons/rotate-cw.svg", "Reload", "canvas.browser_reload", cx),
+            ].map(IntoElement::into_any_element));
+        }
+        if !prototype_active() {
+            if room == HeaderRoom::Wide {
+                buttons.push(self.browser_button(id, "browser-shot", "icons/camera.svg", "Screenshot", "canvas.browser_shot", cx).into_any_element());
+            }
+            buttons.push(self.browser_button(id, "browser-annotate", "icons/pencil.svg", "Annotate", "canvas.browser_annotate", cx).into_any_element());
+        }
         #[cfg(target_os = "macos")]
-        let navigation = navigation.children(self.page_comments_button(id, cx)).children(send);
-        navigation
-            .when(docked, |d| d.child(self.pane_color_swatch(id, cx)))
-            .children(self.browser_actions(id, host, cx))
-            .when(docked, |d| d.child(self.add_to_canvas(id, cx)))
-            .into_any_element()
+        {
+            buttons.extend(self.page_comments_button(id, cx).map(IntoElement::into_any_element));
+            buttons.extend(self.page_comments_send(id, cx));
+        }
+        if room == HeaderRoom::Wide && (docked || host == Host::Window) { buttons.push(self.pane_color_swatch(id, cx).into_any_element()); }
+        let more = id.to_owned();
+        buttons.push(panel_button("browser-more", "icons/ellipsis.svg", c("muted-foreground"), c("hover")).aria_label("More").tooltip(strip_tooltip("More".into(), None))
+            .on_click(cx.listener(move |this, _, window, cx| this.browser_menu(&more, host, window, cx))).into_any_element());
+        // In the pop-out this is the way back.
+        if !prototype_active() && (room == HeaderRoom::Wide || host == Host::Window) {
+            buttons.push(self.browser_button(id, "browser-pop", "icons/picture-in-picture-2.svg", self.pop_label(id), "canvas.browser_pop", cx).into_any_element());
+        }
+        if docked {
+            buttons.push(self.add_to_canvas(id, room == HeaderRoom::Wide, cx).into_any_element());
+        } else if host == Host::Pane && self.person.pane_header_buttons != settings::HeaderButtons::Never {
+            // Always there, as the rest of the row is: buttons that came and went would move the address.
+            let list = self.person.pane_header_button_list.iter().copied()
+                .filter(|button| room == HeaderRoom::Wide || *button == settings::HeaderButton::Close).collect::<Vec<_>>();
+            buttons.extend(self.header_buttons_of(id, &list, cx).into_iter().map(IntoElement::into_any_element));
+        }
+        div().id("browser-header").flex().flex_none().items_center().min_w_0().overflow_hidden().gap(wpx(6.))
+            .pl(wpx(if docked { 18. } else { 8. })).pr(wpx(10.)).border_b_1().border_color(c("border")).text_color(c("foreground"))
+            .children(lead)
+            .child(svg().path("icons/globe.svg").flex_none().size(wpx(16.)).text_color(c("muted-foreground")))
+            .child(address)
+            // Room to take the pane, or the pop-out's window, by.
+            .child(div().flex_1().min_w(wpx(16.)))
+            .children(buttons)
     }
 
-    /// The pop-out window's header: the page's title over the navigation row. The empty top
-    /// row drags the window.
-    pub(super) fn browser_chrome(&self, id: &str, cx: &mut Context<Self>) -> AnyElement {
-        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return div().into_any_element() };
-        let row = div().flex().items_center().flex_1().min_h_0().pr(wpx(8.)).pl(wpx(super::bar_inset(true, false))).gap(wpx(8.))
+    fn pop_label(&self, id: &str) -> &'static str { if self.browser_popped(id) { "Bring back" } else { "Pop out" } }
+
+    /// The pop-out window's header, which drags the window.
+    pub(super) fn browser_chrome(&self, id: &str, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        let lights = div().flex_none().w(wpx(super::bar_inset(true, false) - 8.)).into_any_element();
+        self.browser_header(id, Host::Window, width, Some(lights), cx).w_full().h(wpx(POP_HEADER)).bg(c("surface"))
             .on_mouse_down(MouseButton::Left, |e: &MouseDownEvent, window, _| {
                 if e.click_count == 2 { window.titlebar_double_click(); } else { window.start_window_move(); }
             })
-            .child(svg().path("icons/globe.svg").flex_none().size(wpx(16.)))
-            .child(div().flex_1().min_w_0().truncate().text_size(wpx(13.)).child(self.browser_title(pane).0))
-            .child(self.pane_color_swatch(id, cx));
-        div().flex().flex_col().w_full().h(wpx(canvas::BROWSER_HEADER)).min_w_0().text_color(c("foreground"))
-            .bg(c("surface")).border_b_1().border_color(c("border"))
-            .child(row).child(self.browser_navigation(id, Host::Window, cx)).into_any_element()
+            .into_any_element()
     }
 
     pub(in crate::window) fn selected_browser(&self) -> Option<String> {
@@ -883,6 +903,14 @@ impl AppWindow {
                 let pinned = pane.pinned.is_some();
                 items.insert(2, Item::new(if pinned { "Unpin" } else { "Pin to screen" }, "canvas.pane_pin", json!({"pane": id, "pinned": !pinned})));
             }
+        }
+        // What a narrow header leaves out.
+        if !prototype_active() && host == Host::Pane {
+            if !self.canvas_state.doc.docked(id) { items.insert(1, Item::new("Expand", "canvas.browser_expand", json!({"pane": id}))); }
+            items.insert(1, Item::new(self.pop_label(id), "canvas.browser_pop", json!({"pane": id})));
+        }
+        for (label, command) in [("Reload", "canvas.browser_reload"), ("Forward", "canvas.browser_forward"), ("Back", "canvas.browser_back")] {
+            items.insert(0, Item::new(label, command, json!({"pane": id})));
         }
         // The pop-out shows the page at window size: viewport presets apply on the canvas only.
         if host == Host::Window { items.retain(|i| i.command.as_deref() != Some("canvas.browser_viewport") && i.label != "Viewport"); }
@@ -1868,9 +1896,9 @@ impl Render for BrowserWindow {
                 input.update(cx, |i, cx| i.focus(window, cx));
             }
             let title = app.canvas_state.doc.panes.iter().find(|p| p.id == self.pane).map(|p| app.browser_title(p).0);
-            (title, app.browser_chrome(&self.pane, cx), app.popped_body(&self.pane, view, cx), app.pop_menu(&self.pane, view, cx))
+            (title, app.browser_chrome(&self.pane, view.width.into(), cx), app.popped_body(&self.pane, view, cx), app.pop_menu(&self.pane, view, cx), app.popped_mask(&self.pane, view))
         }).ok();
-        let Some((title, chrome, body, menu)) = parts else { return div().into_any_element() };
+        let Some((title, chrome, body, menu, mask)) = parts else { return div().into_any_element() };
         if let Some(title) = title.filter(|t| *t != self.title) {
             window.set_window_title(&title);
             self.title = title;
@@ -1880,6 +1908,7 @@ impl Render for BrowserWindow {
             .child(ScaledPane::new(1., chrome))
             .child(div().flex_1().min_h_0().child(body))
             .children(menu)
+            .children(mask)
             .into_any_element()
     }
 }
@@ -2136,7 +2165,7 @@ impl AppWindow {
         let (closed, shown, id) = (id.to_owned(), id.to_owned(), id.to_owned());
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(pane.rect.w.max(640.)), px(pane.rect.h.max(480.))), cx))),
-            titlebar: Some(TitlebarOptions { title: Some(title.clone().into()), appears_transparent: true, traffic_light_position: Some(point(px(12.), px(11.))) }),
+            titlebar: Some(TitlebarOptions { title: Some(title.clone().into()), appears_transparent: true, traffic_light_position: Some(point(px(12.), px(15.))) }),
             // The header draws the title bar and moves the window itself (`start_window_move`).
             app_owns_titlebar_drag: true,
             ..Default::default()
@@ -2203,28 +2232,15 @@ impl AppWindow {
     /// an empty page.
     fn popped_body(&self, id: &str, view: Size<Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let annotating = self.canvas_state.annotations.get(id).is_some_and(|a| a.shows_still());
-        // The ⋯ menu is cut out of the page, which stays visible around it.
-        let menu = self.canvas_state.browsers.panes.get(id).and_then(|ui| ui.pop_menu.as_ref())
-            .map(|(at, items)| pop_menu_rect(*at, items, view));
-        let frame = [0., canvas::BROWSER_HEADER, f32::from(view.width), (f32::from(view.height) - canvas::BROWSER_HEADER).max(1.)];
         let active = self.page_key(id);
         if let Some(native) = active.as_ref().and_then(|key| self.canvas_state.browsers.pages.get(key)).and_then(|p| p.native.as_ref()) {
             native.view.update(cx, |v, _| { if !annotating && !v.visible() { v.show(); } else if annotating && v.visible() { v.hide(); } });
-            if !annotating {
-                match menu {
-                    Some(hole) => {
-                        let open = super::browser_mask::visible(frame, &[hole]);
-                        if !super::browser_mask::set_mask(native.raw.raw(), frame, &open, &open) { native.view.update(cx, |v, _| v.hide()); }
-                    }
-                    None => super::browser_mask::clear_mask(native.raw.raw()),
-                }
-            }
         }
         match active.and_then(|key| self.canvas_state.browsers.pages.get(&key)).and_then(|p| p.native.as_ref()) {
             Some(native) => {
                 let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return div().into_any_element() };
                 let body = div().size_full().bg(gpui::white()).child(native.view.clone()).into_any_element();
-                let size = [f32::from(view.width), (f32::from(view.height) - canvas::BROWSER_HEADER).max(1.)];
+                let size = [f32::from(view.width), (f32::from(view.height) - POP_HEADER).max(1.)];
                 self.annotate_body(pane, body, size, cx)
             }
             None => div().size_full().flex().flex_col().items_center().justify_center().gap(px(8.)).bg(c("canvas"))
@@ -2233,6 +2249,24 @@ impl AppWindow {
                 .child(div().text_size(px(13.)).text_color(c("muted-foreground")).child("Type a URL to open a site."))
                 .into_any_element(),
         }
+    }
+
+    /// Cuts the ⋯ menu and the tooltip out of the pop-out's page, which stays visible around them. It
+    /// runs as the window paints, once the tooltip has been laid out.
+    fn popped_mask(&self, id: &str, view: Size<Pixels>) -> Option<AnyElement> {
+        use super::browser_mask::{clear_mask, rounded_rect, set_mask, visible};
+        let menu = self.canvas_state.browsers.panes.get(id).and_then(|ui| ui.pop_menu.as_ref())
+            .map(|(at, items)| pop_menu_rect(*at, items, view));
+        let native = self.active_page(id)?.native.as_ref()?;
+        let (raw, native) = (native.raw.clone(), native.view.clone());
+        let frame = [0., POP_HEADER, f32::from(view.width), (f32::from(view.height) - POP_HEADER).max(1.)];
+        Some(canvas(|_, _, _| { gpui_base::take_tooltip_cover(); }, move |_, _, _, cx| {
+            let mut holes: Vec<_> = menu.into_iter().collect();
+            if let Some((tip, radius)) = gpui_base::take_tooltip_cover() { holes.extend(rounded_rect(tip, radius)); }
+            if holes.is_empty() { return clear_mask(raw.raw()); }
+            let open = visible(frame, &holes);
+            if !set_mask(raw.raw(), frame, &open, &open) { native.update(cx, |v, _| v.hide()); }
+        }).absolute().size_0().into_any_element())
     }
 
     /// Clears data in open views (a pop-out's pages are among them) and asks WebKit to remove the named store.
@@ -2789,6 +2823,13 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_header_keeps_the_address_and_the_way_out() {
+        use super::HeaderRoom;
+        assert_eq!([240., 499., 500., 759., 760.].map(HeaderRoom::of),
+            [HeaderRoom::Tight, HeaderRoom::Tight, HeaderRoom::Narrow, HeaderRoom::Narrow, HeaderRoom::Wide]);
+    }
+
+    #[test]
     fn menu_marks_the_current_choices() {
         use crate::menu::Item;
         let checked = |viewport, keep, links| menu_items("p1", viewport, keep, links, "Open in Safari").into_iter()
@@ -2873,7 +2914,7 @@ mod tests {
         };
         for zoom in [0.25, 0.5, 1., 2.] {
             let layout = crate::canophy::layout(crate::canophy::Camera::new(0., 0., zoom), &pane);
-            assert_eq!(browser_viewport(&pane, &layout), [638., 770.]);
+            assert_eq!(browser_viewport(&pane, &layout), [638., 796.]);
         }
         let Kind::Browser { viewport, .. } = &mut pane.kind else { unreachable!() };
         *viewport = Some([1280., 800.]);

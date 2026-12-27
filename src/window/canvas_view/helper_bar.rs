@@ -244,6 +244,10 @@ impl AppWindow {
     /// The header's buttons, `pane.header.button_list` in order, for boxed panes and terminals. A button shows only where it applies to the pane;
     /// every other action is in the pane's right-click menu.
     pub(super) fn header_buttons(&self, id: &str, cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
+        self.header_buttons_of(id, &self.person.pane_header_button_list, cx)
+    }
+
+    pub(super) fn header_buttons_of(&self, id: &str, list: &[HeaderButton], cx: &mut Context<Self>) -> Vec<gpui::Stateful<Div>> {
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return vec![] };
         let actions = self.helper_actions(pane, cx);
         let terminal = pane.terminal().is_some();
@@ -252,7 +256,7 @@ impl AppWindow {
         let found = |wanted: &dyn Fn(&BarAction) -> bool| actions.iter().find(|a| wanted(a))
             .map(|a| (a.icon.clone(), a.label.clone(), a.command.clone(), a.args.clone()));
         let own = |icon: &'static str, label: &'static str, command: &str, args: Value| Some((icon.into(), label.into(), command.to_owned(), args));
-        self.tile_grip(id, cx).into_iter().chain(self.person.pane_header_button_list.iter().enumerate().filter_map(|(index, button)| {
+        self.tile_grip(id, cx).into_iter().chain(list.iter().enumerate().filter_map(|(index, button)| {
             let action: Option<(SharedString, SharedString, String, Value)> = match button {
                 HeaderButton::Color => return Some(self.pane_color_swatch(id, cx)),
                 HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || (a.command == "canvas.pane_dock" && a.args["docked"] == true)),
