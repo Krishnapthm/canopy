@@ -250,13 +250,18 @@ impl AppWindow {
             let cancel = self.act(cx, move |this, (): (), window, cx| this.cancel_comment_edit(&cancel_target, &cancel_id, &stored, window, cx));
             let (add_target, add_id) = (target.clone(), id.clone());
             let add = self.act(cx, move |this, (): (), window, cx| this.save_comment_edit(&add_target, &add_id, window, cx));
-            let field = div().h(u(44.)).when(on, |d| d.capture_action(move |_: &gpui_base::input::Escape, _, cx| {
+            let (scrolled, fade) = (input.clone(), t.surfaces.raised.background);
+            let field = div().relative().debug_selector(|| "comment-field".into()).when(on, |d| d.capture_action(move |_: &gpui_base::input::Escape, _, cx| {
                 // Escape while recording stops and keeps the text; otherwise it stays the box's.
                 if let Some(voice) = &voice {
                     voice.update(cx, |d, cx| d.stop(false, cx));
                     cx.stop_propagation();
                 }
-            })).child(gpui_base::Textarea::new(input));
+            })).child(gpui_base::Textarea::new(input))
+                .child(ai_elements::edge_fades(fade, move |cx| {
+                    let input = scrolled.read(cx);
+                    (-input.scroll_offset().y, input.max_scroll())
+                }));
             let mut card = CommentCard::new(element_id, field).note(note);
             if let Some(mic) = mic { card = card.action(mic); }
             card.action(button("cancel", "Cancel".into(), Variant::Ghost).on_click(move |_, window, cx| cancel((), window, cx)))
@@ -646,6 +651,32 @@ mod window_tests {
             let input = this.canvas_state.comment_inputs[&id].clone();
             input.update(cx, |input, cx| { input.focus(window, cx); input.set_value("half a tho", window, cx); });
             assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        });
+        view.update(cx, |this, _| this.canvas_state.comment_jump = Some((target.clone(), 150)));
+        until_rows(&view, cx, &path, |rows| rows.contains(&149));
+        // The field grows with what is typed, then scrolls to keep the caret in view.
+        let mut write = |text: &str| {
+            view.update_in(cx, |this, window, cx| {
+                let id = this.canvas_state.comment_drafts[&target].0.clone();
+                this.canvas_state.comment_inputs[&id].clone().update(cx, |input, cx| {
+                    input.set_value("", window, cx);
+                    input.insert(text, window, cx);
+                });
+            });
+            frames(&view, cx);
+            let scrolled = view.read_with(cx, |this, cx| {
+                let input = this.canvas_state.comment_inputs[&this.canvas_state.comment_drafts[&target].0].read(cx);
+                (-input.scroll_offset().y, input.max_scroll())
+            });
+            (cx.debug_bounds("comment-field").unwrap().size.height, scrolled)
+        };
+        let (short, _) = write("one");
+        let (four, (_, hidden)) = write("1\n2\n3\n4");
+        assert!(four > short && hidden == px(0.), "{short:?} {four:?} {hidden:?}");
+        let (full, (at, end)) = write("1\n2\n3\n4\n5\n6\n7\n8\n9");
+        assert!(full > four && full < four * 2. && end > px(0.) && at == end, "{full:?} {at:?} {end:?}");
+        write("half a tho");
+        view.update_in(cx, |this, window, cx| {
             // What the close key runs.
             let reply = this.run_as("panel.close_tab", json!({"path":path}), true, window, cx);
             assert!(reply["error"].is_null(), "{reply}");

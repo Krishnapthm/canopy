@@ -522,7 +522,7 @@ impl AppWindow {
         let height = bounds.map_or(140., |bounds| f32::from(bounds.size.height));
         let card_width = (width - 16.).clamp(0., 360.);
         let left = at[0].clamp(8., (width - card_width - 8.).max(8.));
-        let top = (at[1] + 8.).clamp(8., (height - 136.).max(8.));
+        let top = (at[1] + 8.).clamp(8., (height - 200.).max(8.));
         // A diff line's card is drawn by the Changes tab, never here as well: one input, one place.
         let active = self.canvas_state.text_comment_editor.as_ref().filter(|(open, id)| open == target && !self.diff_comments().iter().any(|c| &c.3 == id)).cloned();
         Some(div().absolute().top_0().left_0().size_full()

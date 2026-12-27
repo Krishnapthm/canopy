@@ -24,13 +24,14 @@ impl State {
     }
 }
 
+/// A comment's field: as tall as its text from two lines to six, then it scrolls.
 pub(super) fn input(
     window: &mut Window,
     cx: &mut Context<AppWindow>,
 ) -> Entity<gpui_base::input::TextareaState> {
     cx.new(|cx| {
         gpui_base::input::TextareaState::new(window, cx)
-            .auto_grow(1, 4)
+            .auto_grow(2, 6)
             .submit_on_enter(true)
             .placeholder("Tell the agent what to change")
     })

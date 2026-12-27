@@ -2376,9 +2376,11 @@ impl AppWindow {
                     if matches!(comment.anchor, crate::comments::Anchor::Region { .. }) {
                         root = root.child(box_at(rect).border_1().border_color(swatch(PIN)).bg(gpui::rgba(0x2563eb1f)));
                     }
+                    // In the lower half a card stands on its pin, so it grows into the pane.
+                    let below = y < h / 2.;
                     root = root.child(pin(x, y, (20. * scale).max(16.), index + 1))
-                        .child(div().absolute().left(px((x + 12.).clamp(0., (w - 260.).max(0.))))
-                            .top(px((y + 12.).clamp(0., (h - 60.).max(0.)))).max_w(px(248.)).child(card));
+                        .child(div().absolute().left(px((x + 12.).clamp(0., (w - 260.).max(0.)))).max_w(px(248.))
+                            .map(|d| if below { d.top(px((y + 12.).max(0.))) } else { d.bottom(px((h - y + 12.).max(0.))) }).child(card));
                 }
             }
             if let Phase::Composing(draft) = &a.phase {
