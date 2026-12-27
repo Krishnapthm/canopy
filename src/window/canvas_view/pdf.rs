@@ -266,8 +266,8 @@ impl AppWindow {
             let id = pane.id.clone();
             view.update(cx, |view, cx| {
                 view.set_show_header(false, cx);
-                // Panes rest fit to width: the helper bar's reset zoom and Cmd+0 come back to it.
-                view.set_home_fit(FitMode::Width, cx);
+                // Panes rest with the whole page in view: the helper bar's reset zoom and Cmd+0 come back to it.
+                view.set_home_fit(FitMode::Page, cx);
                 view.set_highlights(initial_marks, cx);
                 let owner = weak.clone();
                 let target = target.clone();
