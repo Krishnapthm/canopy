@@ -2,12 +2,11 @@
 // through the phone. Each scene is a function of its agent's clock, so the two can never drift apart.
 import { SESSIONS, COMPOSE, NEXT, TESTS } from './content.js';
 import { calm, tui } from './tui.js';
-import { comment, logLine } from './parts.js';
+import { comment, logLine, pointer } from './parts.js';
 
 export const clamp = (n, a = 0, b = 1) => Math.min(b, Math.max(a, n));
 export const step = (t, a, b) => { const p = clamp((t - a) / (b - a)); return p * p * (3 - 2 * p); };
 const mix = (a, b, p) => a + (b - a) * p;
-const POINTER = '<svg class="ptr" viewBox="0 0 22 22" aria-hidden="true"><path d="M4 2.500v14.200l3.700-3.300 2.500 5.700 2.800-1.200-2.500-5.600h5z"/></svg>';
 
 // Where `el` sits inside `root`, in root's own pixels, whatever the zoom.
 const spot = (el, root) => {
@@ -19,7 +18,7 @@ const spot = (el, root) => {
    it was doing. The agent has it at 6 s after `lead`, which is counted back from the prompt that carries it. */
 function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, sent }) {
   const body = canvas.panes[from].el.querySelector('.body');
-  body.insertAdjacentHTML('beforeend', comment(text, agent) + POINTER);
+  body.insertAdjacentHTML('beforeend', comment(text, agent) + pointer);
   const card = body.querySelector('.cm'), words = card.querySelector('p'), send = card.querySelector('[data-send]'), ptr = body.querySelector('.ptr');
   words.innerHTML = '<span></span><i class="caret"></i>';
   const lead = self.when(sent) - 6.6;

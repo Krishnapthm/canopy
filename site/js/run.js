@@ -79,7 +79,7 @@ export function run(lenis) {
   const run = document.querySelector('#canvas'), pin = run.querySelector('.pin'), win = run.querySelector('.app'), head = run.querySelector('.mess-title');
   win.innerHTML = `<div class="canvas live"><div class="world">${ids.map((id, i) => P.pane({ id, n: i + 1, w: PANES[id][2], h: PANES[id][3], body: P.agentBody(id), ...BODY[id] })).join('')}</div></div>
     ${P.lights}${P.tabs([['canvas', 'i-canvas', 'Canvas']], 'canvas')}${P.side}
-    ${P.chat(`<p class="me">What is left before 2.4 goes out?</p><p>Two things. Refunds over the order total still go through, and the confirm button in the driver app is easy to hit by accident.</p><p class="me">Start on the button. Use Claude and wire it to the simulator.</p>${P.did('Started Claude Code')}${P.did('Wired it to iPhone 17 Pro')}<p>${P.mention(5, 'claude', 'confirm button')} is on it, next to the phone. ${P.mention(1, 'claude', 'release 2.4')} has the refunds, and ${P.mention(2, 'codex', 'slow search')} is about to review them.</p>`, 17)}
+    ${P.chat(`<p class="me">What is left before 2.4 goes out?</p><p>Two things. Refunds over the order total still go through, and the confirm button in the driver app is easy to hit by accident.</p><p class="me">Start on the button. Use Claude and wire it to the simulator.</p>${P.did('Started Claude Code')}${P.did('Wired it to iPhone 17 Pro')}<p>Claude is on the button now, next to the phone. The release session already has the refunds, and Codex reviews them next.</p>`, 17)}
     ${P.toolbar}${P.chips(Array(8).fill(''), ids.map((id) => P.nameOf(BODY[id])), 1)}<div class="editor" hidden></div>`;
   const root = win.querySelector('.canvas'), at = {};
   for (const id of ids) { const [x, y, w, h] = PANES[id]; at[id] = { x, y, w, h }; }

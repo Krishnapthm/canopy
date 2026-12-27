@@ -65,9 +65,8 @@ svg { display: block; }
 .macro { background: var(--stage); }
 .plate > .desk { position: absolute; right: 0; bottom: 0; width: 1280px; height: 760px; transform-origin: 100% 100%; transform: scale(var(--s, 1)); }
 .desk .tabs { right: 296px; } .desk .tools { left: calc(50% - 143px); } .desk > .canvas { transition: background-color 1.1s; }
-/* The orchestrator, introduced. What it does stays faint until its prompt has been typed. */
+/* The orchestrator, introduced. */
 .intro { margin-top: 1.5rem; } .intro p { margin: 1.5rem 0 0; }
-.does { color: var(--quieter); transition: color .4s; } .does.on { color: var(--ink); }
 @media (min-width: 901px) {
   #orchestrator { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: clamp(1.5rem, 3vw, 3rem); }
   #orchestrator > .plate { grid-area: 1 / 1; }
@@ -91,16 +90,14 @@ svg { display: block; }
   #plan > .plate { height: min(84svh, 60vw, 820px); }
   #plan > h2 { margin-top: 0; text-box: trim-start cap alphabetic; }
 }
-/* Words on the left, the diff on the right. */
+/* The diff on the left, its words on the right. */
 @media (min-width: 721px) {
-  #changes { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
-  #changes > * { grid-row: 1; }
-  #changes > h2 { grid-column: 1; max-width: 13em; margin-top: 0; text-box: trim-start cap alphabetic; }
-  #changes > div.plate { grid-column: 2; justify-self: end; width: min(100%, 84svh); height: auto; aspect-ratio: 1 / 1.08; }
+  #changes { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
+  #changes > h2 { max-width: 13em; margin-top: 0; text-box: trim-start cap alphabetic; }
+  #changes > div.plate { width: min(100%, 84svh); height: auto; aspect-ratio: 1 / .92; }
 }
 /* The close-ups: app pixels under one scale (--macro). The window is cut on all four sides. */
 .crop { position: absolute !important; left: calc(-196px * var(--macro, 1)); bottom: 0; width: 820px; height: 600px; transform-origin: 0 100%; scale: var(--macro, 1); }
-.crop .talk { justify-content: flex-end; }
 .tip { position: absolute; z-index: 9; bottom: 62px; width: max-content; max-width: 270px; padding: 8px 12px; border-radius: 10px; background: var(--solid); color: color-mix(in srgb, var(--on) 72%, transparent); box-shadow: 0 10px 24px -8px rgb(0 0 0 / .45); opacity: 0; transform-origin: var(--at) 100%; }
 .tip b { display: block; font-weight: 400; color: var(--on); } .tip i { position: absolute; left: var(--at); bottom: -5px; width: 12px; height: 12px; margin-left: -6px; border-radius: 2px; background: var(--solid); rotate: 45deg; }
 .diff-big { position: absolute; left: 3%; top: 2.5%; width: 900px; transform-origin: 0 0; scale: var(--macro, 1); }
@@ -110,7 +107,7 @@ svg { display: block; }
 .pin-no { position: absolute; left: 7px; top: 2px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50% 50% 50% 4px; background: var(--wire); color: #fff; font: 400 11px Geist, sans-serif; }
 .sendbar { position: absolute; z-index: 3; right: 4%; bottom: 5%; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 18px; border-radius: 16px; border: 1px solid rgb(var(--f) / .1); background: var(--raised); box-shadow: var(--sh); font-size: 16px; opacity: 0; white-space: nowrap; } .sendbar:has(.btn) { padding-right: 8px; } .sendbar .btn { height: 38px; padding: 0 14px !important; border-radius: 10px; }
 .md table { width: 100%; border-collapse: collapse; font-size: 13.5px; } .md td { padding: 5px 0; border-top: 1px solid var(--line); } .md td:first-child { font: 400 12.5px "JetBrains Mono", monospace; } .md td + td { color: var(--t2); text-align: right; } .md .late { background: color-mix(in oklab, var(--add) 16%, transparent); border-radius: 4px; }
-#plan [data-mark] { background: linear-gradient(#ffd54a66, #ffd54a66) 0 0 / var(--m, 0) 100% no-repeat; }
+#plan mark { background: color-mix(in srgb, var(--wire) 32%, transparent); color: inherit; }
 
 .keycaps { position: absolute; z-index: 12; left: 50%; bottom: 7%; display: flex; gap: 8px; translate: -50%; }
 .keycaps kbd, .caps kbd { display: grid; place-items: center; min-width: 58px; height: 58px; padding: 0 12px; border-radius: 13px; background: rgb(24 24 23 / .92); color: #f4f2ec; font: 400 22px var(--font); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14), 0 10px 30px -8px rgb(0 0 0 / .5); transition: scale .12s, background .12s; }

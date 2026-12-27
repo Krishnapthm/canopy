@@ -40,6 +40,8 @@ export const webActs = ['i-left', 'i-right', 'i-reload'].map((i) => ib(i, '')).j
 /* The floating helper bar under a pane, and the one that shows while you annotate. */
 export const helper = (ids, on) => `<div class="tb helper">${ids.map((i) => (i === '|' ? '<hr>' : ib(i, '', i === on ? 'on' : ''))).join('')}</div>`;
 export const annotate = (agent) => `<div class="tb helper note-bar">${ib('i-pen', 'Pen')}${ib('i-box', 'Box', 'on')}<span class="ib t">T</span><hr><span class="lbl">${icon(AGENT[agent][0], 'mark')}${AGENT[agent][1]}</span><span class="btn solid" data-send>Send</span></div>`;
+// A mouse pointer. Over text it is the I-beam (class `beam` on it).
+export const pointer = '<svg class="ptr" viewBox="0 0 24 24" aria-hidden="true"><path class="arrow" d="M5 3v16l4.200-4 2.600 6 2.700-1.200-2.600-5.800H18z"/><path class="ibeam" d="M8 3.500c2.200 0 4 .7 4 2.400v12.200c0 1.700-1.800 2.400-4 2.400M16 3.500c-2.200 0-4 .7-4 2.400v12.200c0 1.700 1.800 2.400 4 2.400"/><path class="ibeam in" d="M8 3.500c2.200 0 4 .7 4 2.400v12.200c0 1.700-1.800 2.400-4 2.400M16 3.500c-2.200 0-4 .7-4 2.400v12.200c0 1.700 1.800 2.400 4 2.400"/></svg>';
 export const comment = (text, to, extra = '') => `<div class="card cm" ${extra}><p>${esc(text)}<i class="caret"></i></p><div class="cf"><span class="grow"></span><span class="btn solid" data-send>${icon(AGENT[to][0], 'mark')}Send</span></div></div>`;
 
 /* ---------- the window ---------- */
@@ -95,7 +97,7 @@ export const dispatch = `<div class="web-app"><nav><b class="logo">${icon('i-bol
   <table>${STOPS.map(([id, a, d, t, s, pick]) => `<tr><td class="num">${id}</td><td>${a}</td><td>${d}</td><td class="num">${t}</td><td><span class="badge ${s === 'delivered' ? 'ok' : ''}" ${pick ? 'data-pick' : ''}>${s}</span></td></tr>`).join('')}</table></main></div>`;
 
 /* ---------- a PDF: a resume, of somebody who does not exist. Wren joins it when the agent has compiled it ---------- */
-export const resume = `<div class="pdf"><article class="paper"><h3>Noor Halvorsen</h3><p class="contact"><u>hello@example.com</u> - Lisbon, open to remote - <u>noor.example</u> - <u>GitHub</u> - <u>LinkedIn</u></p>
+export const resume = `<div class="pdf"><article class="paper"><h3>Dexter Murugan</h3><p class="contact"><u>hello@example.com</u> - Lisbon, open to remote - <u>dexter.example</u> - <u>GitHub</u> - <u>LinkedIn</u></p>
   <h5>Summary</h5><p>Product engineer who takes things from the first sketch to the driver at the door. At home in the app, the API and the servers under them, and happiest working next to the people who use it.</p>
   <h5>Experience</h5>
   <div class="job"><span><b>Founding Engineer, Fernway</b> - <u>fernway.example</u></span><b>Mar 2025 - Present</b></div><p class="stack">TypeScript, React Native, FastAPI, PostgreSQL, Redis, AWS, GitHub Actions</p>

@@ -294,29 +294,29 @@ $ pnpm mail preview receipt --client gmail,apple [6s]
 $ pnpm mail send receipt --to me [2s]
 * Sent. It holds together in Outlook, Gmail and Apple Mail.` },
 
-  types: { kind: 'codex', age: 581, tokens: 176000, script: `> Turn on strict mode in the driver app.
-$ pnpm tsc --strict --noEmit
-* 41 errors in 9 files. Most are missing null checks in the map.
-edit apps/driver/map/region.ts
-  - const here = drivers.find((d) => d.id === id);
-  - return here.position;
-  + const here = drivers.find((d) => d.id === id);
-  + return here?.position ?? depot;
-$ pnpm tsc --strict --noEmit
-* 12 left, all in the pins.
+  dark: { kind: 'codex', age: 581, tokens: 176000, script: `> Add dark mode to the driver app.
+$ rg -c "#[0-9a-f]{6}" apps/driver
+* 41 colours are written straight into 9 files. They have to come from the theme first.
+edit apps/driver/theme.ts
+  + export const dark = {
+  +   paper: "#131312",
+  +   ink: "#eeece6",
+  + };
+$ rg -c "#[0-9a-f]{6}" apps/driver
+* 12 left, all in the map.
 here
 edit apps/driver/map/pins.ts
-  - pins[stop.id].move(stop.at);
-  + pins[stop.id]?.move(stop.at);
-$ pnpm tsc --strict --noEmit [6s]
+  - fill: "#1b1a17",
+  + fill: theme.ink,
+$ pnpm test map [6s]
 * 4 left.
 edit apps/driver/map/route.ts
-  - const next = stops[i + 1];
-  + const next = stops.at(i + 1);
-  + if (!next) return done();
-$ pnpm tsc --strict --noEmit [6s]
+  - stroke: "#315bc5",
+  + stroke: theme.route,
+  + casing: theme.paper,
+$ pnpm test map [6s]
 $ pnpm test driver [5s]
-* Strict mode is on, with no errors and no casts.` },
+* Dark mode is on. It follows the phone, and the map has its own dark style.` },
 
   images: { kind: 'claude', age: 149, tokens: 39000, script: `> Product photos make the orders page slow. Fix that.
 $ du -sh apps/web/public/photos
@@ -348,20 +348,6 @@ edit apps/driver/button.tsx
   + flexShrink: 1,
 $ pnpm test i18n [3s]
 * 84 strings translated. I left three questions for you as comments, they depend on tone.` },
-
-  // The one that waits for you, seen from up close.
-  migrate: { kind: 'codex', age: 452, tokens: 133000, script: `> Let support search refunds by driver.
-$ rg -n "searchRefunds" services/api
-edit services/api/refunds/search.ts
-  + where driver = \${input.driver}
-* It needs an index, or every search reads the whole table.
-write services/api/migrations/015_refund_driver.sql +3
-here
-$ pnpm test refunds [3.4s]
-* All green here. Staging needs the migration first.
-ask pnpm migrate --env staging [6.5s]
-$ pnpm bench refunds [2.4s]
-* 28 ms on staging.` },
 };
 
 /* ---------- the file tree. A folder that opens, and every file with text here, can be used ---------- */
@@ -596,7 +582,7 @@ export const REMARKS = [
 export const PLAN = `<h1>Partial refunds</h1>
 <p>Support can only refund a whole order today. Let them refund part of it, more than once, and never more than was paid. March's try was backed out because two refunds could race, so the order is locked first.</p>
 <h2>Steps</h2>
-<ol><li>Store an amount with every refund, and fill in the old ones.</li><li>Lock the order while a refund runs.</li><li data-mark>Refuse a refund larger than what is left.</li><li>Add an amount field to the refund dialog.</li><li>Show past refunds on the order page.</li></ol>
+<ol><li>Store an amount with every refund, and fill in the old ones.</li><li>Lock the order while a refund runs.</li><li><span data-mark>Refuse a refund larger than what is left.</span></li><li>Add an amount field to the refund dialog.</li><li>Show past refunds on the order page.</li></ol>
 <h2>What changes</h2>
 <table><tr><td>services/api/refund.ts</td><td>amount, lock, limit</td></tr><tr><td>services/api/schema.ts</td><td>one column, one migration</td></tr><tr><td>apps/web/orders/refund.tsx</td><td>the amount field</td></tr></table>
 <h2>Not now</h2>
