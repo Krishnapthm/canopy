@@ -103,6 +103,10 @@ impl AppWindow {
         let panes = doc.panes.iter()
             .filter(|p| doc.shown(p) && canvas_paint_order(state, p) > canvas_paint_order(state, page))
             .filter_map(|p| self.pane_screen_bounds(p).map(rect))
+            // A tiled page's ring stands over its edges.
+            .chain(self.tile_ring_width(id).into_iter().flat_map(|ring| {
+                [[x, y, w, ring], [x, y + h - ring, w, ring], [x, y, ring, h], [x + w - ring, y, ring, h]]
+            }))
             .collect();
         (panes, grips)
     }

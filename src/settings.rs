@@ -493,7 +493,9 @@ person_settings! {
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
-    tile_focus_border_color: Option<String> = None, "tile" => "Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none.";
+    tile_focus_border_color: String = "#3b82f6".into(), "tile" => "Ring around the selected tiled pane, as a theme token or #rrggbb[aa].";
+    tile_focus_border_width: f32 = 2., "tile" => "Width of that ring in px (0..8); 0 draws none.";
+    tile_text_zoom: f32 = 0.85, "tile" => "Text zoom of the tiles when tile view opens (0.5..4, 1 is full size). Cmd+= and Cmd+- change it until you leave, Cmd+0 comes back to it.";
     tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
     tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
     tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
@@ -1417,7 +1419,9 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0.05..=0.95).contains(&person.tile_split_ratio), "tile.split_ratio must be in 0.05..0.95"),
         ((1.0..=1024.0).contains(&person.tile_resize_step), "tile.resize_step must be in 1..1024"),
         (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
-        (person.tile_focus_border_color.as_deref().is_none_or(valid_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
+        ((0.0..=8.0).contains(&person.tile_focus_border_width), "tile.focus_border_width must be in 0..8"),
+        ((0.5..=4.0).contains(&person.tile_text_zoom), "tile.text_zoom must be in 0.5..4"),
+        (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_drop_color), "tile.drop_color must be a theme token or #rrggbb[aa]"),
         (person.canvas_focus_border_color.as_deref().is_none_or(valid_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),

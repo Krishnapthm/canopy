@@ -390,7 +390,7 @@ impl AppWindow {
                 .into_any_element();
         }
         let (x, y): (gpui::DefiniteLength, gpui::DefiniteLength) = if panel {
-            (px(24.).into(), px(20.).into())
+            (px(24.).into(), ai_elements::u(8.).into())
         } else {
             (wpx(canophy::traits::FILE_PAD_X).into(), wpx(12.).into())
         };
@@ -428,7 +428,7 @@ impl AppWindow {
                 .when(panel, |view| {
                     let width = self.bounds.borrow().get(&format!("file-comments:{target:?}")).map_or(0., |b| f32::from(b.size.width));
                     let rem = settings::ui_font_size() / ai_elements::REM;
-                    view.px(px(((width - 760. * rem) / 2.).max(0.) + 32. * rem)).pt(ai_elements::u(18.)).pb(ai_elements::u(70.))
+                    view.px(px(((width - 760. * rem) / 2.).max(0.) + 32. * rem))
                 })
                 .image_source(move |url| match image_ref(url, &folder) {
                     // shortcut: one stat per drawn image per frame, cache by path if long image galleries scroll slowly.

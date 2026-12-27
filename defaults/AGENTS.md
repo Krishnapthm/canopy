@@ -811,12 +811,14 @@ successful reload.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
 - `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
-- `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). `tile.focus_border_color` is the tile view's: unset by default, so the active cell is only raised.
+- `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). Tile view has its own, `tile.focus_border_color`.
 - `canvas.animate_layout`: glide panes to their new places instead of jumping (default true).
 - `tile.animate_drop`: slide the drag preview between targets (default true).
 - `canvas.corner_radius`: pane corners in px (default unset, which follows the layout; range 0..32). Cells in tile view are square.
 - `tile.divider_width`: divider line in px at zero gap (default 1, range 0..32).
-- `tile.divider_color` and `tile.focus_border_color`: theme tokens or hex colors (defaults `"border"` and unset).
+- `tile.divider_color`: a theme token or hex color (default `"border"`).
+- `tile.focus_border_color` and `tile.focus_border_width`: the ring around the active cell, a theme token or hex color (default `"#3b82f6"`) and px (default 2, 0 draws none). It follows the grid's rounded corners.
+- `tile.text_zoom`: text size in the grid when it opens (default 0.85). Cmd+= and Cmd+- change it there, Cmd+0 returns to it.
 - `tile.drop_color`: preview color while dragging a pane over another, a theme token or hex color (default `"#3b82f6"`).
 - `tile.dim_inactive`: opacity of unselected tiled panes (default 1.0, range 0.3..1).
 - `tile.min_pane`: minimum split size when resizing in px (default 80, range 1..1024).

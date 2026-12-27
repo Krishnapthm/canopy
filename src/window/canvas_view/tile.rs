@@ -58,12 +58,6 @@ pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::View
 }
 
 impl Tile {
-    /// The tiles' first text zoom: the size the canvas showed at entry, so text keeps its size
-    /// instead of jumping to 100%, kept between half and full size to stay readable.
-    pub(super) fn text_start(camera: canophy::Camera) -> f32 {
-        camera.zoom().clamp(0.5, 1.)
-    }
-
     pub(super) fn contains(&self, id: &str) -> bool {
         self.tree.as_ref().is_some_and(|tree| tree.contains(id))
     }
@@ -226,6 +220,24 @@ impl AppWindow {
         let pane = ai_elements::Tokens::of(cx).surfaces.pane.background;
         let radius = px(surface.radius * shell::scale());
         Some(el.surface(&surface, px(settings::ui_font_size())).rounded(radius).bg(pane))
+    }
+
+    /// Over the cells and the sheet's line: the ring of the selected cell at `screen`. It is drawn
+    /// here and not in the cell, which clips its children to square corners.
+    pub(super) fn tile_ring(&self, id: &str, [x, y, w, h]: [f32; 4], cx: &App) -> Option<Div> {
+        let width = self.tile_ring_width(id)?;
+        let [tl, tr, br, bl] = self.pane_radii(id, cx).map(|radius| px(radius * shell::scale()));
+        Some(div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
+            .rounded_tl(tl).rounded_tr(tr).rounded_br(br).rounded_bl(bl)
+            .border(px(width)).border_color(settings::color_or_literal(&self.person.tile_focus_border_color)))
+    }
+
+    /// How wide the ring of cell `id` is, if it has one: a synced cell has its own line.
+    pub(super) fn tile_ring_width(&self, id: &str) -> Option<f32> {
+        let state = &self.canvas_state;
+        let width = self.person.tile_focus_border_width * shell::scale();
+        let used = state.entered() == Some(id) || state.selected.iter().any(|key| key == id);
+        (width > 0. && used && state.tile.as_ref().is_some_and(|tile| tile.contains(id)) && !state.synced.borrow().iter().any(|key| key == id)).then_some(width)
     }
 
     /// Over the cells: the sheet's own line.

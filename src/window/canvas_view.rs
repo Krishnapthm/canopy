@@ -282,7 +282,7 @@ pub(super) struct State {
 pub(super) struct Tile {
     camera: canophy::Camera,
     /// The text zoom every tiled terminal shares (1 = the app's font size): it starts at the
-    /// size the canvas showed (`Tile::text_start`) and the zoom keys change it.
+    /// `tile.text_zoom` and the zoom keys change it.
     pub(super) text: f32,
     /// The canvas size the tiles fill, and the window size it was last measured at. Either one
     /// changing re-tiles: the window resizing, or a panel beside the canvas opening or closing.
@@ -1459,7 +1459,7 @@ impl AppWindow {
             if state.selected.is_empty() && let Some(tree) = &tree {
                 state.selected.push(tree.first_leaf().to_owned());
             }
-            state.tile = Some(Tile { camera, text: Tile::text_start(camera), size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, scale, dock, restore_dock: self.person.tile_restore_dock, gap: self.person.tile_gap, divider_drag: None, swap_drag: None, drop: None });
+            state.tile = Some(Tile { camera, text: self.person.tile_text_zoom, size: visible, window: win, before, order, all, tree, zoomed: None, area, screen, scale, dock, restore_dock: self.person.tile_restore_dock, gap: self.person.tile_gap, divider_drag: None, swap_drag: None, drop: None });
         } else if let Some(t) = &mut state.tile {
             t.order = order;
             if t.area != area { t.divider_drag = None; }
@@ -2883,7 +2883,6 @@ impl AppWindow {
         let rested = motion.settled(now);
         let camera = state.doc.camera;
         let locked = state.locked();
-        let raised = Tokens::of(cx).surfaces.raised.background;
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
         for card in doc.panes.iter().filter(|p| doc.shown(p)) {
             let layout = canophy::layout(canophy::pane_camera(motion, camera, card), card);
@@ -2903,12 +2902,11 @@ impl AppWindow {
                     let [w, h] = layout.body_world;
                     let [_, _, br, bl] = self.pane_radii(&card.id, cx);
                     let corner = [bl, br].map(|r| layout.inner_radius(r));
-                    let fill = (tiled && (state.selected.contains(&card.id) || state.entered() == Some(card.id.as_str()))).then_some(raised);
                     t.view.update(cx, |v, cx| {
                         // Unentered cells let the wheel through, so the canvas pans over them, except
                         // in tile view (law 12), where the canvas never pans and a tile scrolls itself.
                         v.wheel_needs_focus = !locked;
-                        v.set_scale(layout.scale, size(px(w), px(h)), reflow, corner, fill, cx);
+                        v.set_scale(layout.scale, size(px(w), px(h)), reflow, corner, cx);
                     });
                 }
                 canvas::Kind::Pdf { .. } => {
@@ -4675,7 +4673,7 @@ impl AppWindow {
             tile.text = match name {
                 "canvas.zoom_in" => tile.text * 1.1,
                 "canvas.zoom_out" => tile.text / 1.1,
-                _ => Tile::text_start(tile.camera),
+                _ => self.person.tile_text_zoom,
             }.clamp(0.5, 4.);
             return self.sync_tile_text(cx);
         }
@@ -4781,13 +4779,12 @@ impl AppWindow {
         };
         let mut color = if synced { Some(c("accent")) } else { state.doc.effective_color(id).map(|hue| c(&hue.tint_token())) };
         let tiled = state.tile.as_ref().is_some_and(|t| t.contains(id));
-        // A cell has no line of its own: a synced one and `tile.focus_border_color` ask for one.
-        let mut line = color.filter(|_| synced);
-        if focus != PaneState::Rest && !synced {
-            let chosen = if tiled { &self.person.tile_focus_border_color } else { &self.person.canvas_focus_border_color };
-            if let Some(chosen) = chosen.as_deref().map(settings::color_or_literal) {
-                if tiled { line = Some(chosen); } else { color = Some(chosen); }
-            }
+        // A cell has no line of its own: a synced one asks for one, a selected one gets `tile_ring`.
+        let line = color.filter(|_| synced);
+        if focus != PaneState::Rest && !synced && !tiled
+            && let Some(chosen) = self.person.canvas_focus_border_color.as_deref()
+        {
+            color = Some(settings::color_or_literal(chosen));
         }
         let tint = if tiled { self.person.tile_pane_color.tint() } else { self.person.canvas_pane_color.tint() };
         PaneFrame { state: focus, color, target: self.wire_target().as_deref() == Some(id), cell: tiled.then_some(Cell { line }), tint }
@@ -4907,7 +4904,7 @@ impl AppWindow {
         let surface = Tokens::of(cx).surfaces.pane;
         let frame = self.pane_look(&card.id, false);
         let radii = self.pane_radii(&card.id, cx);
-        let fill = frame.background(&surface, &Tokens::of(cx));
+        let fill = surface.background;
         // Drawn last, over the body, so it rounds its own corners.
         let mark = frame.cell_tint(px(settings::ui_font_size() * layout.scale));
         #[cfg(target_os = "macos")]
@@ -5681,9 +5678,9 @@ impl AppWindow {
             let frame = self.pane_look(&addr, is_synced);
             let surface = Tokens::of(cx).surfaces.pane;
             let radii = self.pane_radii(&addr, cx);
-            let fill = frame.background(&surface, &Tokens::of(cx));
+            let fill = surface.background;
             // Drawn last, over the body, so it rounds its own corners.
-        let mark = frame.cell_tint(px(settings::ui_font_size() * layout.scale));
+            let mark = frame.cell_tint(px(settings::ui_font_size() * layout.scale));
             let (_, bottom) = canophy::layout::terminal_header();
             let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
             let (name, detail, status) = if layout.header > 0. {
@@ -5917,6 +5914,8 @@ impl AppWindow {
         for (_, pane) in drawn { area = area.child(pane); }
         area = area.children(self.tile_dividers(cx));
         area = area.children(self.tile_sheet_edge(cx));
+        area = area.children(shown_doc.panes.iter().filter(|pane| shown_doc.shown(pane))
+            .filter_map(|pane| self.tile_ring(&pane.id, canophy::layout(cam(pane), pane).screen, cx)));
         area = area.children(self.tile_drop_preview(cx));
         if !shown_doc.panes.iter().any(|p| shown_doc.shown(p))
             && (state.doc.room.is_some() || self.model.spaces.iter().all(|s| root_space(s)))
@@ -8766,8 +8765,8 @@ mod tile_tests {
     #[test]
     fn tiled_terminals_share_text_zoom() { in_own_process(TEXT); }
 
-    /// Panes zoomed apart on the canvas read at one size while tiled, starting at the canvas's
-    /// zoom, the zoom keys size them together, and leaving tile view gives each its own back.
+    /// Panes zoomed apart on the canvas read at one size while tiled, starting at
+    /// `tile.text_zoom`, the zoom keys size them together, and leaving tile view gives each its own back.
     #[gpui::test]
     fn tiles_share_one_text_zoom(cx: &mut TestAppContext) {
         if !running_alone(TEXT) { return; }
@@ -8790,12 +8789,12 @@ mod tile_tests {
             this.canvas_state.selected = vec!["t1".into(), "t2".into()];
             this.tile_canvas(true, window, cx);
         });
-        assert_eq!(zooms(cx), [0.8, 0.8], "tiles start at the size the canvas showed");
+        assert_eq!(zooms(cx), [0.85, 0.85], "tiles start at `tile.text_zoom`, whatever the canvas showed");
         view.update_in(cx, |this, window, cx| this.canvas_command("canvas.zoom_in", window, cx));
         let [a, b] = zooms(cx);
-        assert!(a == b && (a - 0.88).abs() < 1e-5, "zoom sizes every tile together: {a} {b}");
+        assert!(a == b && (a - 0.935).abs() < 1e-5, "zoom sizes every tile together: {a} {b}");
         view.update_in(cx, |this, window, cx| this.canvas_command("canvas.zoom_reset", window, cx));
-        assert_eq!(zooms(cx), [0.8, 0.8], "reset goes back to the starting size");
+        assert_eq!(zooms(cx), [0.85, 0.85], "reset goes back to the starting size");
         view.update_in(cx, |this, window, cx| this.tile_canvas(true, window, cx));
         assert_eq!(zooms(cx), [2., 1.]);
     }
