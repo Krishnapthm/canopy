@@ -839,8 +839,9 @@ successful reload.
 - `visuals.gitignore`: true (default) writes `.canopy/visuals/.gitignore` when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.
 - `visuals.open_live`: where an HTML visual goes live when entered: "pane" (default) inside its pane, where the platform embeds a web view (macOS; Linux uses the system browser), or "external" for the system browser.
 - `visuals.new_version_toast`: toast a visual's new version: "away" (default) only when its pane is off screen, "always" or "off".
-- `agents.open_plans`: true opens supported plan reviews in a tab. Set false to use the agent's terminal chooser.
+- `agents.open_plans`: true opens supported plan reviews in Canopy. Set false to use the agent's terminal chooser.
 - `agents.plan_approve`: the mode Claude continues in after Approve or Approve with comments in a Canopy plan review: `auto` (default), `accept_edits` or `manual`. Codex keeps its own chooser.
+- `agents.plan_view`: where a session's plan opens. `"grid"` (default) puts it on the canvas beside its session, both filling the space between the sides, and approving goes back to the earlier view; while the user works in something else a toast opens the grid. `"tab"` opens it as a tab. A plan whose session has no pane on the canvas always gets a tab.
 - `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
@@ -1571,7 +1572,7 @@ Right-click empty canvas and choose **New Sticky Note**, or press Option+Cmd+N (
 
 Canvas zoom preserves the pane's layout at 100%, while resizing changes the space available to its content.
 
-Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" (shows the orchestrator; no pane) | "mod:<name>", path?, url?, udid?, wire?, point?, place?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
+Commands: `canvas.pane_new {kind: "file" | "browser" | "sim" | "chat" (shows the orchestrator; no pane) | "mod:<name>", path?, url?, udid?, wire?, point?, place?, space?, pinned?}` (files need path, browsers open New tab if url is omitted; `place` is "panel", "canvas" or "pinned": browsers, sims and dockable mod panes default to "panel", a tab in the Files panel, while `canopy pane new` puts them on the canvas unless `--place` says otherwise; "pinned" (or `pinned: true`) is the screen's top right, where it stays while the canvas moves), `canvas.pane_pin {pane, pinned?}` (pin to the screen or unpin), `canvas.pane_dock {pane, docked?}` (dock a browser, sim or dockable mod pane in the Files panel, or move it back onto the canvas; a docked pane has no place on the canvas, and no edge is drawn for its wire), `canvas.pane_read {pane}`, A pane the person opens eases their camera to 100%; panes you open with these commands never move the camera, so the person keeps their view.
 `canvas.pane_shot {pane, path?}`, `canvas.pane_open {pane, target, tab?}` (browser panes load the URL, or open it in a new pane next to them with `tab: "new"`; sim panes take a udid,
 `booted` or a URL to open on the device; a script's reply waits for the page to load or the
 device to be ready and names the new pane when one was asked for. A newer simulator open or device selection cancels the previous pending open), `canvas.close {pane}`. Mods read `canvasPanes()` and `paneKinds()`; `panes()` is
@@ -1647,6 +1648,7 @@ adds a note or opens the shared editor with empty text.
 `canvas.pane_comment_send {target, to?, id?}` sends one comment by ID or the
 full target set.
 
+`plan.show {plan, session}` opens a session's pane and its plan's pane as one grid, as the Plan ready toast does. Only the user can run it.
 A plan under review is decided with `plan.decide {path, review, action}`: `accept`,
 `accept_with_comments` or `{"request_changes": null}`. `review` is the number of the
 review shown, so an old button cannot decide a newer plan. Only the user can run it: an

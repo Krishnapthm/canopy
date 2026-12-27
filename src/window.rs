@@ -3707,6 +3707,7 @@ impl AppWindow {
                 self.pane_command("canvas.pane_new", &args, person, window, cx);
             }
             "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self.pane_command(name, a, person, window, cx),
+            "plan.show" => self.plan_show(a, person, window, cx),
             "plan.decide" => self.plan_decide(a, person, window, cx),
             "quote.send" => self.quote_send(a, person, window, cx),
             "canvas.browser_annotate" | "canvas.sim_annotate" | "canvas.annotate_send" | "canvas.annotate_action" => self.annotation_command(name, a, window, cx),
@@ -4900,7 +4901,9 @@ impl AppWindow {
                 cx.notify();
             }
             Request::PlanAnswered(session) => {
+                let path = self.plan_reviews.iter().find(|(_, review)| review.request.session_id == session).map(|(path, _)| path.clone());
                 self.end_session_review(&session);
+                if let Some(path) = path { self.close_plan_grid(&path, window, cx); }
                 self.sync(window, cx);
                 cx.notify();
             }

@@ -522,6 +522,7 @@ person_settings! {
     visuals_new_version_toast: VersionToast = VersionToast::Away, "visuals" => "Toast a visual's new version: away (only when its pane is not on screen), always or off.";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
     plan_approve: PlanApprove = PlanApprove::Auto, "agents" => "Mode Claude continues in after Approve or Approve with comments in a Canopy plan review: auto, accept_edits or manual. Codex keeps its own chooser.";
+    agents_plan_view: PlanView = PlanView::Grid, "agents" => "Where a session's plan opens: grid (on the canvas, beside its session, both filling the space between the sides) or tab. While you work in something else a toast opens the grid.";
     agents_plan_revision: PlanRevision = PlanRevision::Show, "agents" => "When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text).";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
@@ -834,6 +835,15 @@ pub enum PlanApprove {
     Manual,
     AcceptEdits,
     Auto,
+}
+
+/// Where a session's plan opens (`[agents] plan_view`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanView {
+    #[default]
+    Grid,
+    Tab,
 }
 
 /// What happens when an agent rewrites an open plan (`[agents] plan_revision`).

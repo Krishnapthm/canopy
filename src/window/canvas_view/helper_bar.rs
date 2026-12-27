@@ -210,6 +210,12 @@ impl AppWindow {
             let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
             actions.insert(at, BarAction { icon: "icons/crown.svg".into(), label: label.into(), command: command.into(), args });
         }
+        // A plan is edited in a tab, which holds the editor and its Done.
+        if let canvas::Kind::File { path, role: canvas::FileRole::Plan } = &pane.kind {
+            for action in actions.iter_mut().filter(|action| action.command == "file.mode") {
+                *action = BarAction { icon: "mods/workspace-chrome/square-pen.svg".into(), label: "Edit plan".into(), command: "file.mode".into(), args: json!({"path":path,"mode":"source"}) };
+            }
+        }
         // Who holds a simulator or browser, and the way to take it back.
         if let Some(holder) = self.leases.holder(&pane.id) {
             actions.insert(0, BarAction { icon: "icons/lock.svg".into(), label: format!("Held by {}: Release", self.terminal_name(holder)).into(),

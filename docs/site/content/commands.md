@@ -204,7 +204,7 @@ Open a sticky note on the canvas. The optional point is in world coordinates.
 
 ## `canvas.pane_new`
 
-Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window: it opens as its own surface at the window's edge, not as a pane, so place and wire do not apply and the reply names no pane), or mod:&lt;name> pane. Files and plans require path. A plan opens as a rendered tab. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device (a helper's name) marks a pane opened for `canopy spawn --device`: it is held for that helper until its terminal shows up (or the lease times out), with reuse it takes only a wired pane nobody holds, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
+Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window: it opens as its own surface at the window's edge, not as a pane, so place and wire do not apply and the reply names no pane), or mod:&lt;name> pane. Files and plans require path. A plan opens rendered beside its session in one grid, or as a tab when agents.plan_view is tab or its session is not on the canvas. space names the space it opens in, by default the one on screen. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device (a helper's name) marks a pane opened for `canopy spawn --device`: it is held for that helper until its terminal shows up (or the lease times out), with reuse it takes only a wired pane nobody holds, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
 
 | Argument | Required |
 |---|---|
@@ -215,6 +215,7 @@ Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchest
 | `wire` | no |
 | `point` | no |
 | `place` | no |
+| `space` | no |
 | `pinned` | no |
 | `opener` | no |
 | `reuse` | no |
@@ -337,6 +338,15 @@ List every pane on the canvas: id, number (as on its header), kind, name, projec
 |---|---|
 | `group` | no |
 | `lines` | no |
+
+## `plan.show`
+
+Open a session's pane and its plan's pane as one grid, as the Plan ready toast does. Both are pane IDs. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `plan` | yes |
+| `session` | yes |
 
 ## `plan.decide`
 

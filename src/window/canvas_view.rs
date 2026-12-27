@@ -295,7 +295,8 @@ pub(super) struct Tile {
     before: Vec<canvas::Stood>,
     /// The space cards it lined up, and where they were.
     cards: Vec<(String, canophy::Rect)>,
-    /// The panes that were there and are no part of it. One the user opens later joins.
+    /// The panes that are no part of it: there when a grid of some panes began, or taken out since.
+    /// One the user opens later joins.
     others: HashSet<String>,
     /// Keys of the members in layout order, fixed when tile view starts. A selection of two or
     /// more tiles only those (the others stay put, under them); otherwise `all` is set and cells
@@ -1447,7 +1448,10 @@ impl AppWindow {
         };
         order.retain(|k| tiles.iter().chain(&lined_up).any(|x| &x.0 == k));
         // Opened cells join a tile view that started with everything.
-        if all { for x in tiles.iter().chain(&lined_up) { if !order.contains(&x.0) { order.push(x.0.clone()); } } }
+        if all { for x in tiles.iter().chain(&lined_up) {
+            let left = self.canvas_state.tile.as_ref().is_some_and(|t| t.others.contains(&x.0));
+            if !left && !order.contains(&x.0) { order.push(x.0.clone()); }
+        } }
         let rank = |k: &String| order.iter().position(|o| o == k);
         tiles.retain(|x| rank(&x.0).is_some());
         tiles.sort_by_key(|x| rank(&x.0));
@@ -1470,7 +1474,7 @@ impl AppWindow {
                 .map(|c| canvas::Stood { id: c.id.clone(), rect: c.rect.array(), size: c.size(), z: c.z })
                 .chain(taken.iter().flat_map(|g| g.before.iter().cloned())).collect();
             let cards = doc.spaces.iter().filter(|s| order.contains(&s.space)).map(|s| (s.space.clone(), s.rect)).collect();
-            let others = doc.panes.iter().filter(|c| !order.contains(&c.id)).map(|c| c.id.clone()).collect();
+            let others = doc.panes.iter().filter(|c| !all && !order.contains(&c.id)).map(|c| c.id.clone()).collect();
             // Members draw above the panes that stay put.
             let top = doc.panes.iter().map(|c| c.z).max().unwrap_or(0).saturating_add(1);
             for c in &mut doc.panes { if let Some(r) = rank(&c.id) { c.z = top + r as u64; } }
@@ -1570,6 +1574,9 @@ impl AppWindow {
                 self.plan_reviews.remove(path);
                 self.plan_editors.remove(path);
             }
+        }
+        for pane in self.canvas_state.doc.panes.iter().filter(|pane| ids.contains(&pane.id)) {
+            if let canvas::Kind::File { path, role: canvas::FileRole::Plan } = &pane.kind { self.plan_reviews.remove(path); }
         }
         self.forget_annotations(ids, cx);
         let state = &mut self.canvas_state;
@@ -2400,7 +2407,9 @@ impl AppWindow {
             Some(terminal) => cell_space(&self.model, &self.live, &terminal.0),
             None => request.folder.as_deref().and_then(|folder| folder_space(&self.model, folder, self.canvas_state.active_dock_space())),
         }.map(|space| space.id.clone());
-        if origin.as_deref().or_else(|| self.canvas_state.active_dock_space()) == self.canvas_state.active_dock_space() {
+        let beside = self.plan_session(&path, terminal.as_ref());
+        // Only a plan that opens as a tab takes the place of what is open now.
+        if beside.is_none() && origin.as_deref().or_else(|| self.canvas_state.active_dock_space()) == self.canvas_state.active_dock_space() {
             if self.canvas_state.file_path().is_some_and(|file| self.canvas_state.dirty.contains_key(file)) {
                 return Err("Finish the open editor draft before reviewing a plan".into());
             }
@@ -2408,15 +2417,16 @@ impl AppWindow {
                 return Err("Finish the open comment before reviewing a plan".into());
             }
         }
-        self.place_plan(&path, terminal.clone(), terminal, origin.clone(), PlanIntent::Review, window, cx)?;
-        self.set_file_mode(&path, FileMode::Preview, None, window, cx)?;
+        let placed = self.place_plan(&path, terminal.clone(), terminal, origin.clone(), PlanIntent::Review, window, cx)?;
+        let pane = beside.as_ref().and_then(|_| placed["pane"].as_str());
+        self.set_file_mode(&path, FileMode::Preview, pane, window, cx)?;
         for view in self.canvas_state.previews.get(&path).into_iter().flat_map(|p| p.views.values()) {
             view.update(cx, |view, cx| view.set_text(&content, cx));
         }
         self.plan_revision_shown(&path, &content, window, cx);
         let revision = request.sha256.clone();
         self.plan_reviews.insert(path, super::PlanReviewWait { id, request, revision, reply });
-        if let Some(space) = origin.filter(|space| self.canvas_state.active_dock_space() != Some(space.as_str())) {
+        if beside.is_none() && let Some(space) = origin.filter(|space| self.canvas_state.active_dock_space() != Some(space.as_str())) {
             self.toast(Toast {
                 title: "Plan ready for review".into(), body: None, level: Level::Info,
                 action: Some(("space.select".into(), json!({"id":space}))),
@@ -2543,9 +2553,117 @@ impl AppWindow {
             }, window, cx);
             Decision::Cancel
         };
+        let approved = matches!(decision, Decision::Approve { .. });
         let review = self.plan_reviews.remove(path).unwrap();
         let _ = review.reply.send(json!(decision));
+        if approved { self.close_plan_grid(path, window, cx); }
         cx.notify();
+    }
+
+    /// The button that answers the plan under review at `path`, with the other answers in its menu.
+    /// A plan's tab and its pane both draw it.
+    fn plan_decision(&self, path: &str, cx: &mut Context<Self>) -> Option<Div> {
+        let review = self.plan_reviews.get(path)?;
+        let codex = review.request.harness == crate::plan_review::Harness::Codex;
+        let commented = self.canvas_state.has_comments(&crate::comments::Target::Plan(review.request.path.clone()));
+        let mut actions = plan_actions(codex, commented, review.revision != review.request.sha256).into_iter();
+        let (label, action) = actions.next()?;
+        let rest: Vec<_> = actions.collect();
+        let review = review.id.0;
+        let args = json!({"path":path,"review":review,"action":action});
+        let path = path.to_owned();
+        Some(div().flex().flex_none().items_center().h(wpx(24.)).rounded(wpx(ui::RADIUS_SM)).overflow_hidden().bg(c("hover"))
+            // A press here is not the start of a pane drag.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().id("plan-decide").debug_selector(|| "plan-decide".into()).flex().items_center().px(wpx(8.)).h_full().cursor_pointer()
+                .role(gpui::Role::Button).aria_label(label).text_size(wpx(12.)).text_color(c("foreground"))
+                .hover(|s| s.bg(c("border")))
+                .on_click(cx.listener(move |this, _, window, cx| this.run("plan.decide", args.clone(), window, cx)))
+                .child(label))
+            .when(!rest.is_empty(), |d| d.child(div().id("plan-decide-menu").flex().items_center().justify_center().w(wpx(22.)).h_full()
+                .role(gpui::Role::Button).aria_label("More plan actions").tooltip(strip_tooltip("More plan actions".into(), None))
+                .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("border")))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let items = rest.iter().map(|(label, action)| Item::new(*label, "plan.decide", json!({"path":path,"review":review,"action":action}))).collect();
+                    this.open_list_menu(items, None, window, cx);
+                }))
+                .child(svg().path("mods/files/chevron-down.svg").size(wpx(12.)).text_color(c("muted-foreground"))))))
+    }
+
+    /// The session's pane that a plan opens beside in one grid (`agents.plan_view`). None: the plan
+    /// opens as a tab, because the setting says so, the user keeps this plan in one, or the session
+    /// has no pane standing on the canvas.
+    fn plan_session(&self, path: &str, opener: Option<&crate::comments::AgentAddr>) -> Option<String> {
+        if self.person.agents_plan_view != settings::PlanView::Grid { return None; }
+        let state = &self.canvas_state;
+        if matches!(open_plan(&state.doc, path), Some(OpenPlan::Tab { .. })) { return None; }
+        let id = &opener?.0;
+        let pane = state.doc.panes.iter().find(|p| p.id == *id && p.terminal().is_some())?;
+        (pane.pinned.is_none() && !state.doc.docked(id) && !state.popped.contains_key(id)).then(|| id.clone())
+    }
+
+    /// Whether opening the grid of `session` now would take the user from something else: another
+    /// space, a tab, another pane or grid, the chat or a comment being written.
+    fn busy_away_from(&self, session: &str, window: &Window, cx: &App) -> bool {
+        let state = &self.canvas_state;
+        let typing = window.focused(cx).is_some() && !self.focus.is_focused(window)
+            && !self.terms.get(&cell_slot(session)).is_some_and(|term| term.view.read(cx).owns_keyboard_focus(window, cx));
+        typing || self.canvas_behind() || state.text_comment_editor.is_some()
+            || !state.doc.panes.iter().any(|p| p.id == session && state.doc.shown(p))
+            || state.entered().is_some_and(|id| id != session)
+            || state.tile.as_ref().is_some_and(|tile| !tile.contains(session))
+    }
+
+    /// Opens the grid of a session with its plan beside it. A session already in a grid takes the
+    /// plan into that one.
+    fn open_plan_grid(&mut self, plan: &str, session: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(space) = self.canvas_state.doc.panes.iter().find(|p| p.id == session).map(|p| p.space.clone()) else { return };
+        if self.canvas_state.doc.room != space { self.go_room(space, window, cx); }
+        self.show_canvas(window, cx);
+        if self.canvas_behind() { return; }
+        if self.canvas_state.tile.as_ref().is_some_and(|tile| !tile.contains(session)) {
+            self.leave_tile(self.person.tile_zoom_out, window, cx);
+        }
+        let state = &mut self.canvas_state;
+        // The session comes last: a pane that joins goes beside the selected one.
+        state.selected = vec![plan.to_owned(), session.to_owned()];
+        if let Some(tile) = &mut state.tile {
+            tile.zoomed = None;
+            tile.others.remove(plan);
+            if !tile.order.iter().any(|id| id == plan) { tile.order.push(plan.to_owned()); }
+            self.tile_canvas(false, window, cx);
+        } else {
+            self.tile_canvas(true, window, cx);
+        }
+        self.canvas_state.selected = vec![session.to_owned()];
+        cx.notify();
+    }
+
+    /// `plan.show`: what the "Plan ready" toast runs.
+    pub(super) fn plan_show(&mut self, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !person { return self.fail("only the user can open a plan's grid"); }
+        let id = |key: &str| args[key].as_str().filter(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == **id)).map(str::to_owned);
+        let (Some(plan), Some(session)) = (id("plan"), id("session")) else { return self.fail("The plan or its session is closed") };
+        self.open_plan_grid(&plan, &session, window, cx);
+    }
+
+    /// Ends the open grid a plan is in, once it is approved or moves to a tab: back to the view from
+    /// before. A grid that holds other panes too stays, and only the plan leaves it.
+    pub(super) fn close_plan_grid(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let Some(plan) = state.doc.panes.iter().find(|p| is_plan(p, path)).map(|p| p.id.clone()) else { return };
+        let Some(tile) = state.tile.as_mut().filter(|tile| tile.contains(&plan)) else { return };
+        if tile.tree.as_ref().is_some_and(|tree| tree.leaves().len() <= 2) {
+            let how = if tile.kept { settings::TileZoomOut::Keep } else { settings::TileZoomOut::Ungroup };
+            return self.leave_tile(how, window, cx);
+        }
+        let cell = tile.rects(tile.gap).into_iter().filter(|(id, _)| *id == plan).collect::<Vec<_>>();
+        let stood = tile.before.extract_if(.., |stood| stood.id == plan).collect::<Vec<_>>();
+        tile.order.retain(|id| *id != plan);
+        tile.others.insert(plan);
+        if let Some(stood) = stood.first() { state.doc.scatter(&[], std::slice::from_ref(stood), false); }
+        else { state.doc.scatter(&cell, &[], true); }
+        self.tile_canvas(false, window, cx);
     }
 
     /// `plan.decide`: the plan header's button and its menu. The user's alone, or an agent could
@@ -2623,9 +2741,12 @@ impl AppWindow {
             }, window, cx);
         }
         let existing = open_plan(&self.canvas_state.doc, &path);
+        let beside = if intent == PlanIntent::Edit { None } else { self.plan_session(&path, opener.as_ref().or(wire.as_ref())) };
         if let Some(open) = existing {
-            return self.show_open_plan(open, path, opener, wire, intent, window, cx);
+            return self.show_open_plan(open, path, opener, wire, intent, beside, window, cx);
         }
+        // A plain preview of this file has no plan comments.
+        if beside.is_some() { self.canvas_state.previews.remove(&path); }
         let (point, space) = wire.as_ref().and_then(|address| {
             let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == address.0 && pane.terminal().is_some())?;
             let rect = self.wire_cell(&self.canvas_state.doc, &address.0).unwrap_or(pane.rect.array());
@@ -2636,6 +2757,7 @@ impl AppWindow {
             (self.view_center(window), space)
         });
         let (pane, path, _) = self.add_file_pane(Path::new(&path), point, space, canvas::FileRole::Plan, false, window, cx)?;
+        if beside.is_some() { return self.show_open_plan(OpenPlan::Card(pane), path, opener, wire, intent, beside, window, cx); }
         self.open_preview(json!({"path":path,"role":"plan","opener":opener,"pane_id":pane}), false, window, cx);
         let wired = wire.as_ref().is_some_and(|address| {
             !self.is_quick_command(&address.0)
@@ -2645,8 +2767,10 @@ impl AppWindow {
         Ok(json!({"kind":"plan","pane":pane,"path":path,"wired":wired}))
     }
 
-    /// A plan that is already open is shown where it is. Only a plan under review or edit moves
-    /// from its canvas pane into a tab, which holds the approval and editor controls.
+    /// A plan that is already open is shown where it is: on the canvas, `beside` its session in one
+    /// grid, or in its tab. Only an edit, or a review without a session on the canvas, moves it from
+    /// its pane into a tab.
+    #[allow(clippy::too_many_arguments)]
     fn show_open_plan(
         &mut self,
         open: OpenPlan,
@@ -2654,11 +2778,13 @@ impl AppWindow {
         opener: Option<crate::comments::AgentAddr>,
         wire: Option<crate::comments::AgentAddr>,
         intent: PlanIntent,
+        beside: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value, String> {
         let origin = opener.as_ref().map(|address| address.0.clone());
         let pane = match open {
+            OpenPlan::Card(pane) if beside.is_some() => pane,
             OpenPlan::Card(pane) if intent == PlanIntent::Show && !self.plan_reviews.contains_key(&path) => {
                 if self.canvas_state.doc.panes.iter().any(|p| p.id == pane && self.canvas_state.doc.shown(p)) {
                     self.toast_out_of_view(&pane, window, cx);
@@ -2717,6 +2843,19 @@ impl AppWindow {
             !self.is_quick_command(&address.0) && self.canvas_state.doc.connect(&pane, &address.0)
         });
         self.canvas_changed(cx);
+        if let Some(session) = beside
+            && self.canvas_state.tile.as_ref().is_none_or(|tile| !tile.contains(&pane) || !tile.contains(&session))
+        {
+            if self.busy_away_from(&session, window, cx) {
+                let name = Path::new(&path).file_name().map(|name| name.to_string_lossy().into_owned());
+                self.toast(Toast {
+                    title: "Plan ready".into(), body: name, level: Level::Info,
+                    action: Some(("plan.show".into(), json!({"plan":pane,"session":session}))),
+                }, window, cx);
+            } else {
+                self.open_plan_grid(&pane, &session, window, cx);
+            }
+        }
         cx.notify();
         Ok(json!({"kind":"plan","pane":pane,"path":path,"wired":wired}))
     }
@@ -2802,7 +2941,7 @@ impl AppWindow {
                         }
                         state.show_dock_tab(canvas::PanelTab::Pane(id), space.map(SpaceId));
                         self.canvas_changed(cx);
-                        self.focus.focus(window, cx);
+                        if person { self.focus.focus(window, cx); }
                         self.sync(window, cx);
                         cx.notify();
                     }
@@ -2821,9 +2960,10 @@ impl AppWindow {
                 return self.fail("plan pane_id must name the plan's file pane");
             }
             if let Some(tab) = self.html_panel_tab(&path) {
-                self.select_panel_tab(tab, window, cx);
+                if person { self.select_panel_tab(tab, window, cx) } else { self.bring_tab_forward(tab, window, cx) }
                 return;
             }
+            if role == canvas::FileRole::Plan { self.close_plan_grid(&path, window, cx); }
             let was_plan = self.canvas_state.doc.panel.tabs.iter().any(|tab| matches!(tab,
                 canvas::PanelTab::File { path: current, role: canvas::FileRole::Plan, .. } if current == &path));
             let tab = match role {
@@ -2871,7 +3011,8 @@ impl AppWindow {
                 }
             }
             self.load_previews(None, window, cx);
-            self.focus.focus(window, cx);
+            // Nothing an agent opens takes the keyboard from what the user is writing.
+            if person { self.focus.focus(window, cx); }
             self.sync(window, cx);
             cx.notify();
             return;
@@ -4994,6 +5135,9 @@ impl AppWindow {
                 Some(HeaderExtra::Trailing(more)) => { trailing.push(more); None }
                 None => None,
             };
+            if let canvas::Kind::File { path, role: canvas::FileRole::Plan } = &card.kind {
+                trailing.extend(self.plan_decision(path, cx).map(IntoElement::into_any_element));
+            }
             let row = PaneHeader {
                     number,
                     icon: Some(div().flex_none().debug_selector(|| "pane-icon".into()).child(svg().path(icon).size(wpx(16.)).text_color(c("foreground"))).into_any_element()),
@@ -6083,31 +6227,7 @@ impl AppWindow {
                 .child(crumbs)
                 .children(name_field)
                 .child(div().flex_1())
-                .when_some(plan_preview
-                    .and_then(|path| self.plan_reviews.get(path).map(|review| (path, review))), |d, (path, review)| {
-                    let codex = review.request.harness == crate::plan_review::Harness::Codex;
-                    let commented = state.has_comments(&crate::comments::Target::Plan(review.request.path.clone()));
-                    let mut actions = plan_actions(codex, commented, review.revision != review.request.sha256).into_iter();
-                    let Some((label, action)) = actions.next() else { return d };
-                    let rest: Vec<_> = actions.collect();
-                    let review = review.id.0;
-                    let args = json!({"path":path,"review":review,"action":action});
-                    let path = path.clone();
-                    d.child(div().flex().flex_none().items_center().h(px(24.)).rounded(px(ui::RADIUS_SM)).overflow_hidden().bg(c("hover"))
-                        .child(div().id("plan-decide").flex().items_center().px(px(8.)).h_full().cursor_pointer()
-                            .role(gpui::Role::Button).aria_label(label).text_size(px(12.)).text_color(c("foreground"))
-                            .hover(|s| s.bg(c("border")))
-                            .on_click(cx.listener(move |this, _, window, cx| this.run("plan.decide", args.clone(), window, cx)))
-                            .child(label))
-                        .when(!rest.is_empty(), |d| d.child(div().id("plan-decide-menu").flex().items_center().justify_center().w(px(22.)).h_full()
-                            .role(gpui::Role::Button).aria_label("More plan actions").tooltip(strip_tooltip("More plan actions".into(), None))
-                            .border_l_1().border_color(c("border")).cursor_pointer().hover(|s| s.bg(c("border")))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let items = rest.iter().map(|(label, action)| Item::new(*label, "plan.decide", json!({"path":path,"review":review,"action":action}))).collect();
-                                this.open_list_menu(items, None, window, cx);
-                            }))
-                            .child(svg().path("mods/files/chevron-down.svg").size(px(12.)).text_color(c("muted-foreground"))))))
-                })
+                .children(plan_preview.and_then(|path| self.plan_decision(path, cx)))
                 .children(modes)
                 .when_some(ask, |d, path| {
                     let ask = self.act(cx, move |this, (): (), window, cx| this.ask_orchestrator(&format!("@{path} "), window, cx));
@@ -6571,8 +6691,13 @@ fn open_plan(doc: &canvas::Document, path: &str) -> Option<OpenPlan> {
         canvas::PanelTab::File { .. } | canvas::PanelTab::Pane(_) => None,
     });
     tab.or_else(|| doc.panes.iter()
-        .find(|pane| matches!(&pane.kind, canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == path))
+        .find(|pane| is_plan(pane, path))
         .map(|pane| OpenPlan::Card(pane.id.clone())))
+}
+
+/// Whether `pane` shows the plan at canonical `path`.
+fn is_plan(pane: &canvas::Pane, path: &str) -> bool {
+    matches!(&pane.kind, canvas::Kind::File { path: open, role: canvas::FileRole::Plan } if open == path)
 }
 
 fn preview_source(path: &str) -> std::io::Result<String> {
@@ -8247,7 +8372,8 @@ mod input_tests {
             this.file_mode_command(&json!({"path":file,"mode":"preview"}), window, cx);
         });
         assert_eq!(answer.try_recv().unwrap()["edit"], "cancel", "Preview without Done cancels the waiting editor");
-        // A plan that sits on the canvas as a card moves into a tab when a review or edit starts.
+        // With plans in tabs, one that sits on the canvas as a card moves into a tab when a review or edit starts.
+        view.update(cx, |this, _| this.person.agents_plan_view = crate::settings::PlanView::Tab);
         let card = path.with_file_name(format!("canopy-plan-card-{}.md", std::process::id()));
         let content = "# Card plan\n";
         std::fs::write(&card, content).unwrap();
@@ -8531,6 +8657,92 @@ mod input_tests {
         std::fs::remove_file(codex_path).unwrap();
     }
 
+    const PLAN_GRID: &str = "window::canvas_view::input_tests::plan_grid_flow";
+
+    #[test]
+    fn a_plan_opens_beside_its_session() { in_own_process(PLAN_GRID); }
+
+    /// `agents.plan_view = "grid"`: the plan and its session fill the canvas until it is approved.
+    #[gpui::test]
+    fn plan_grid_flow(cx: &mut TestAppContext) {
+        use crate::plan_review::ReviewId;
+        if !running_alone(PLAN_GRID) { return; }
+        let (view, cx) = panes(cx);
+        let path = std::env::temp_dir().join(format!("canopy-plan-grid-{}.md", std::process::id()));
+        let (reply, answer) = std::sync::mpsc::channel();
+        let ask = |this: &mut AppWindow, id: u64, text: &str, window: &mut Window, cx: &mut Context<AppWindow>| {
+            std::fs::write(&path, text).unwrap();
+            let request = crate::plan_review::claude_request(&json!({
+                "hook_event_name":"PermissionRequest", "tool_name":"ExitPlanMode", "session_id":"s", "cwd":"/",
+                "tool_input":{"planFilePath":path,"plan":text},
+            }), Some("t1")).unwrap().unwrap();
+            this.begin_plan_review(ReviewId(id), request, reply.clone(), window, cx).unwrap();
+            this.canvas_state.settle_for_test();
+        };
+        let grid = |this: &AppWindow| this.canvas_state.tile.as_ref().map(|tile| tile.tree.as_ref().unwrap().leaves().into_iter().map(str::to_owned).collect::<Vec<_>>());
+        let toasts = |this: &AppWindow| this.overlays.iter().filter(|o| this.copies[&o.slot].inst.props.to_string().contains("Plan ready")).count();
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = false;
+            this.canvas_state.doc.panes.retain(|p| p.id == "t1");
+            let (home, camera) = (this.canvas_state.doc.panes[0].rect, this.canvas_state.doc.camera);
+            // Working in the session itself is not being elsewhere.
+            this.canvas_state.selected = vec!["t1".into()];
+            ask(this, 1, "# One\n", window, cx);
+            let file = path.canonicalize().unwrap().to_str().unwrap().to_owned();
+            let plan = this.canvas_state.doc.panes[1].id.clone();
+            assert_eq!(grid(this), Some(vec!["t1".into(), plan.clone()]), "the session, then its plan");
+            assert!(this.canvas_state.file.is_none() && !this.canvas_state.doc.docked(&plan), "no tab");
+            assert_eq!(toasts(this), 0);
+            // Request changes keeps the grid, and the next version lands in it.
+            this.decide_plan_review(&file, ReviewId(1), PlanReviewAction::RequestChanges(None), window, cx);
+            assert_eq!(answer.try_recv().unwrap()["decision"], "changes");
+            ask(this, 2, "# Two\n", window, cx);
+            assert_eq!(grid(this).map(|g| g.len()), Some(2));
+            let decide = |action: &str| json!({"path":file,"review":2,"action":action});
+            assert!(this.run_as("plan.decide", decide("accept"), false, window, cx)["error"].is_string(), "never an agent");
+            this.run_as("plan.decide", decide("accept"), true, window, cx);
+            this.canvas_state.settle_for_test();
+            assert_eq!(answer.try_recv().unwrap()["decision"], "approve");
+            assert_eq!((grid(this), this.canvas_state.doc.panes[0].rect), (None, home), "back to the view from before");
+            assert_eq!(this.canvas_state.motion_target_for_test(), camera);
+            assert!(this.canvas_state.doc.panes.iter().any(|p| p.id == plan), "the plan stays as a pane");
+
+            // Writing somewhere else: nothing moves, a toast opens it.
+            let writing = cx.focus_handle();
+            writing.focus(window, cx);
+            ask(this, 3, "# Three\n", window, cx);
+            assert_eq!((grid(this), toasts(this)), (None, 1));
+            assert!(writing.is_focused(window), "the keyboard stays where the user writes");
+            assert!(this.run_as("plan.show", json!({"plan":plan,"session":"t1"}), false, window, cx)["error"].is_string());
+            this.run_as("plan.show", json!({"plan":plan,"session":"t1"}), true, window, cx);
+            this.canvas_state.settle_for_test();
+            assert_eq!(grid(this).map(|g| g.len()), Some(2));
+            // Edit plan moves it into a tab, and the grid ends.
+            this.file_mode_command(&json!({"path":file,"mode":"source"}), window, cx);
+            assert_eq!(this.canvas_state.shown_mode(&super::FileHost::Panel, &file), super::FileMode::Source);
+            assert!(grid(this).is_none() && this.plan_reviews.contains_key(&file));
+            this.file_mode_command(&json!({"path":file,"mode":"preview"}), window, cx);
+            // Closing the plan hands the decision back to the terminal.
+            this.close_boxed_panes(std::slice::from_ref(&plan), cx);
+            assert!(this.plan_reviews.is_empty());
+
+            // A grid the user made keeps its other panes when the plan is done.
+            this.canvas_state.file = None;
+            this.focus.focus(window, cx);
+            this.live.insert("t9".into(), json!({"state":"live"}));
+            this.canvas_state.doc.panes.push(serde_json::from_value(json!({"id":"t9","kind":"terminal","props":{"size":[400,250]},"rect":[900,120,400,250],"z":5})).unwrap());
+            this.canvas_state.selected = vec!["t9".into(), "t1".into()];
+            this.tile_canvas(true, window, cx);
+            ask(this, 4, "# Four\n", window, cx);
+            assert_eq!(grid(this).map(|g| g.len()), Some(3));
+            this.decide_plan_review(&file, ReviewId(4), PlanReviewAction::Accept, window, cx);
+            assert_eq!(grid(this), Some(vec!["t1".into(), "t9".into()]));
+            this.tile_canvas(false, window, cx);
+            assert_eq!(grid(this).map(|g| g.len()), Some(2), "and the plan does not come back into it");
+        });
+        std::fs::remove_file(&path).unwrap();
+    }
+
     #[test]
     fn background_session_plans_open_beside_the_others() { in_own_process(PLAN_HOSTED); }
 
@@ -8558,6 +8770,7 @@ mod input_tests {
                 this.canvas_state.doc.cameras.insert(space.into(), Default::default());
                 this.live.insert(terminal.into(), json!({"state":"live","pid":2}));
             }
+            this.person.agents_plan_view = crate::settings::PlanView::Tab;
             this.go_room(Some("one".into()), window, cx);
             let requests = [
                 review("terminal", Some("t2"), &folder("one")),

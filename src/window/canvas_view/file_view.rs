@@ -189,6 +189,13 @@ impl AppWindow {
         let Ok(ModeArgs { path, mode, pane }) = serde_json::from_value(args.clone()) else {
             return self.fail("file.mode requires a path and a mode of source or preview");
         };
+        // Edit plan on a plan that stands on the canvas: it moves into a tab first.
+        if pane.is_none() && mode == FileMode::Source && matches!(open_plan(&self.canvas_state.doc, &path), Some(OpenPlan::Card(_))) {
+            if let Err(error) = self.place_plan(&path, None, None, None, PlanIntent::Edit, window, cx) {
+                self.command_error("Edit plan", &error, window, cx);
+                return self.fail(error);
+            }
+        }
         // A toast, not just an answer: the person clicked a button and must see why nothing changed.
         if let Err(error) = self.set_file_mode(&path, mode, pane.as_deref(), window, cx) {
             self.command_error("file.mode", &error, window, cx);
