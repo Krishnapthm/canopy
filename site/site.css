@@ -86,13 +86,20 @@ svg { display: block; }
   #status > h2 { grid-column: 1; max-width: 13em; margin-top: 0; text-box: trim-start cap alphabetic; }
   #status > div.plate { grid-column: 2; height: min(50svh, 30vw, 400px); }
 }
+/* Words on the left, the diff in a square on the right. */
+@media (min-width: 721px) {
+  #changes { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: clamp(2rem, 4vw, 4rem); align-items: start; }
+  #changes > * { grid-row: 1; }
+  #changes > h2 { grid-column: 1; max-width: 13em; margin-top: 0; text-box: trim-start cap alphabetic; }
+  #changes > div.plate { grid-column: 2; justify-self: end; width: min(100%, 84svh); height: auto; aspect-ratio: 1; }
+}
 /* One scale (--macro) for the pane list and its tooltip, so both read as the same window seen very close. */
 .chips-big { position: absolute; left: 11%; top: 70%; height: 42px; margin-top: -21px; transform-origin: 0 50%; scale: var(--macro, 1); }
 .chips-big .isle { position: static; width: max-content; gap: 4px; }
 .tipbox { position: absolute; z-index: 3; left: calc(11% + 50px * var(--macro, 1)); top: calc(70% - 21px * var(--macro, 1)); width: max-content; translate: -50% -100%; transform-origin: 50% 100%; scale: max(.85, var(--macro, 1) * .5); }
 .tip { margin-bottom: 9px; padding: 8px 12px; border-radius: 10px; background: var(--solid); color: color-mix(in srgb, var(--on) 72%, transparent); opacity: 0; }
 .tip b { display: block; font-weight: 400; color: var(--on); } .tip::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 2px; background: var(--solid); rotate: 45deg; }
-.diff-big { position: absolute; left: 9%; top: 11%; width: 860px; transform-origin: 0 0; scale: var(--macro, 1); }
+.diff-big { position: absolute; left: 5%; top: 11%; width: 860px; transform-origin: 0 0; scale: var(--macro, 1); }
 .diff-big .hold { overflow: hidden; height: 0; } .diff-big .card { margin: 8px 24px 10px 94px; font: 400 14px/1.5 Geist, sans-serif; white-space: normal; box-shadow: none; }
 .diff-big [data-at] { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--wire) calc(var(--hit, 0) * 100%), transparent); }
 .sendbar { position: absolute; left: 50%; bottom: 7%; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 18px; translate: -50%; border-radius: 16px; border: 1px solid rgb(var(--f) / .1); background: var(--raised); box-shadow: var(--sh); font-size: 16px; opacity: 0; white-space: nowrap; } .sendbar .btn { height: 38px; padding: 0 14px !important; border-radius: 10px; }
@@ -167,8 +174,8 @@ svg { display: block; }
 
 @media (max-width: 900px) {
   .hero { flex-direction: column; align-items: flex-start; }
-  .plate { height: min(84svh, 178vw); border-radius: 16px; } .desk-plate { height: auto; } #status .plate { height: 74vw; } #changes .plate { height: 112vw; } #grid .plate { height: 62vw; }
-  .diff-big { left: 5%; } .keycaps { scale: .7; }
+  .plate { height: min(84svh, 178vw); border-radius: 16px; } .desk-plate { height: auto; } #status .plate { height: 74vw; } #changes .plate { height: auto; aspect-ratio: 1; } #grid .plate { height: 62vw; }
+  .keycaps { scale: .7; }
   .numbers, .faq, .install { grid-template-columns: minmax(0, 1fr); } .install { align-content: center; }
   .command code { white-space: normal; overflow-wrap: anywhere; }
   .header nav { gap: 1.1rem; } .header nav a[href="docs/changelog/"] { display: none; }

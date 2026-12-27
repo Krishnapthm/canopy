@@ -151,7 +151,7 @@ function status() {
 function changes() {
   const box = $('#changes .plate'), at = $('[data-diff]', box);
   at.innerHTML = P.diff;
-  macro(at, narrow() ? 620 : 900);
+  macro(at, narrow() ? 620 : 960);
   const line = $('[data-at]', at), said = 'What if the card was already refunded? Check that first.';
   line.insertAdjacentHTML('afterend', `<div class="hold"><div class="card"><p><span></span><i class="caret"></i></p><div class="cf"><span class="grow"></span><span class="btn">Cancel</span><span class="btn solid" data-save>Add comment</span></div></div></div>`);
   const hold = $('.hold', at), words = $('span', hold), bar = $('.sendbar', box);
