@@ -69,9 +69,11 @@ impl AppWindow {
                 let id = a["pane"].as_str().map(str::to_owned).or_else(|| self.canvas_state.selected.last().cloned());
                 match (id, &a["docked"]) {
                     (None, _) => Err("canvas.pane_dock needs pane".into()),
-                    (Some(id), value @ (Value::Null | Value::Bool(_))) => self
-                        .pane_dock(&id, value.as_bool(), window, cx)
-                        .map(|docked| json!({"pane":id,"docked":docked})),
+                    (Some(id), value @ (Value::Null | Value::Bool(_))) => self.pane_dock(&id, value.as_bool(), window, cx).map(|docked| {
+                        // What the user put on the canvas is shown to them.
+                        if person && !docked { self.show_full_size(&id, window, cx); }
+                        json!({"pane":id,"docked":docked})
+                    }),
                     (Some(_), _) => Err("canvas.pane_dock: docked must be a boolean".into()),
                 }
             }
@@ -304,7 +306,7 @@ impl AppWindow {
     pub(super) fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
         if !canophy::traits(&pane.kind).dockable {
-            return Err(format!("pane {id} is a {}: only browser, sim and dockable mod panes dock", pane.kind_name()));
+            return Err(format!("pane {id} is a {}: only browser, sim, PDF, image, visual and dockable mod panes dock", pane.kind_name()));
         }
         let was_docked = self.canvas_state.doc.docked(id);
         let dock = dock.unwrap_or(!was_docked);

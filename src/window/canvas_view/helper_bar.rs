@@ -35,12 +35,9 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
     // Browsers, sims and dockable mod panes move between the canvas and a tab from their header.
     if matches!(pane.kind, canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Mod { .. }) && canophy::traits(&pane.kind).dockable {
         let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
-        let dock = |icon: &str, label: &str, docked: bool| BarAction { icon: icon.to_owned().into(), label: label.to_owned().into(), command: "canvas.pane_dock".into(), args: json!({"docked":docked}) };
-        let extra = if docked {
-            vec![dock("icons/layout-grid.svg", "Move to canvas", false)]
-        } else {
+        let extra = if docked { vec![dock_action(false)] } else {
             let (icon, label, pinned) = if pane.pinned.is_some() { ("icons/pin-off.svg", "Unpin", false) } else { ("icons/pin.svg", "Pin to screen", true) };
-            vec![BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_pin".into(), args: json!({"pinned":pinned}) }, dock("icons/open-tab.svg", "Open as tab", true)]
+            vec![BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_pin".into(), args: json!({"pinned":pinned}) }, dock_action(true)]
         };
         actions.splice(at..at, extra);
         if docked {
@@ -49,13 +46,16 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
     }
     if matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }) {
         actions.retain(|action| !docked || action.command != "canvas.close");
-        if !docked && let Some(path) = pane.path() {
-            let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
-            actions.insert(at, BarAction { icon: "icons/open-tab.svg".into(), label: "Open as tab".into(),
-                command: "preview.open".into(), args: json!({"path":path}) });
-        }
+        let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
+        actions.insert(at, dock_action(!docked));
     }
     actions
+}
+
+/// Moves the pane into a tab (`docked`), or back onto the canvas.
+fn dock_action(docked: bool) -> BarAction {
+    let (icon, label) = if docked { ("icons/open-tab.svg", "Open as tab") } else { ("icons/layout-grid.svg", "Move to canvas") };
+    BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_dock".into(), args: json!({"docked":docked}) }
 }
 
 fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAction> {
@@ -445,6 +445,8 @@ mod helper_bar_tests {
         assert_eq!(&pdf[..3], ["canvas.pdf_zoom_out", "canvas.pdf_zoom_reset", "canvas.pdf_zoom_in"]);
         assert_eq!(pdf.iter().any(|c| c == "preview.external"), cfg!(target_os = "macos"));
         assert!(!pdf.iter().any(|c| c == "canvas.pdf_clear"));
+        let moves = |docked| pane_actions(&pane, None, docked, None).into_iter().find(|a| a.command == "canvas.pane_dock").map(|a| (a.label, a.args["docked"] == true));
+        assert_eq!([moves(true), moves(false)], [Some(("Move to canvas".into(), false)), Some(("Open as tab".into(), true))]);
         if let canvas::Kind::Pdf { highlights, .. } = &mut pane.kind {
             highlights.push(canvas::PdfMark { page: 1, quote: "a".into(), occurrence: 0 });
         }

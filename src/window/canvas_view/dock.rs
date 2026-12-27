@@ -250,10 +250,8 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         let was_active = state.active_panel_pane() == Some(id);
         state.step(canophy::Intent::Undock { id: id.to_owned(), center });
-        if was_active {
-            let next = state.panel_tabs().next_back().cloned();
-            state.file = next;
-        }
+        // The canvas comes forward with it, not another tab.
+        if was_active { state.file = None; }
         self.raise_pane(id, window, cx);
         self.solve_layout(Some(id), None, cx);
         self.canvas_changed(cx);
