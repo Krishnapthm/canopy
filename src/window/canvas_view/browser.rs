@@ -1159,8 +1159,10 @@ impl AppWindow {
         self.note_browser_url(key, cx);
         let Some((id, _)) = key.split_once('/') else { return };
         let Some(target) = self.comment_targets_for_panes(&[id.to_owned()]).pop() else { return };
-        if crate::comments::Store::app_home().has(&target)
-            && let Err(error) = self.load_comment_set(target, window, cx) { self.command_error("Comments", &error, window, cx); }
+        if !crate::comments::Store::app_home().has(&target) { return; }
+        if let Err(error) = self.load_comment_set(target, window, cx) { self.command_error("Comments", &error, window, cx); }
+        // The header shows the comments button once they are here.
+        cx.notify();
     }
 
     /// Saves the URL the tab navigated to, including navigation while resting.
