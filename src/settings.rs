@@ -507,7 +507,7 @@ person_settings! {
     tile_gap: f32 = 0., "tile" => "Gap between cells in tile view in world pixels (0..1024).";
     tile_focus_grows: bool = false, "tile" => "Give the selected pane more room when entering tile view with the grid arrangement.";
     #[serde(skip_serializing_if = "is_true")]
-    zoom_on_enter: bool = true, "canvas" => "Zoom the canvas to a pane when you enter it, then restore the previous view when you leave.";
+    zoom_on_enter: bool = true, "canvas" => "Fit a pane between the sides when you enter it, then restore the previous view when you leave.";
     canvas_push: CanvasPush = CanvasPush::Live, "canvas" => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
     #[serde(skip_serializing_if = "KeepCookies::is_until_quit")]
     browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";

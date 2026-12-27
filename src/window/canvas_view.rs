@@ -108,8 +108,6 @@ pub(super) struct State {
     connecting: Option<String>,
     /// The camera before a focus fit and the camera that fit produced.
     previous_camera: Option<(canophy::Camera, canophy::Camera)>,
-    /// The camera before entering each place and the 100% view the entry produced.
-    entry_camera: HashMap<Option<String>, (canophy::Camera, canophy::Camera)>,
     rest: Option<canvas::Rest>,
     pending_layout: Option<(Option<String>, Option<String>)>,
     undo: Option<canvas::Rest>,
@@ -410,7 +408,6 @@ impl State {
             mode: true,
             connecting: None,
             previous_camera: None,
-            entry_camera: HashMap::new(),
             rest: None,
             pending_layout: None,
             undo: None,
@@ -574,12 +571,13 @@ impl State {
                 // The fitted pane is where the rule puts it.
                 canophy::Intent::Move { ids, .. } if ids.contains(&fitted) => return canophy::Effects::default(),
                 canophy::Intent::Resize { id, .. } if *id == fitted => return canophy::Effects::default(),
-                intent if intent.ends_fit(|id| self.in_row(id)) => { self.unfit(); }
+                intent if intent.ends_fit(|id| self.in_row(id)) => {
+                    let back = self.unfit();
+                    // A place is left, and found again, as it was before the fit.
+                    if let (canophy::Intent::Go(_), Some(back)) = (intent, back) { self.doc.camera = back; }
+                }
                 _ => {}
             }
-        }
-        if matches!(&intent, canophy::Intent::Pan(_) | canophy::Intent::ZoomAt { .. }) {
-            self.entry_camera.remove(&self.doc.room);
         }
         let effects = canophy::step(&mut self.doc, intent, &self.viewport);
         self.motion.camera.hold(self.doc.camera);
@@ -1754,6 +1752,23 @@ impl AppWindow {
             _ => self.targets(window),
         };
         if self.canvas_state.doc.stack(&targets, front) { self.canvas_changed(cx); cx.notify(); }
+    }
+
+    /// A press on pane `id` leaves the one the user is in. In a fitted row it steps instead
+    /// (`raise_pane`), so the row does not fall apart under the pointer.
+    fn leave_for(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.canvas_state.mode && !self.canvas_state.in_row(id) { self.leave_entered(window, cx); }
+    }
+
+    /// The second press of a double-click on a neighbor in the fitted row. The first one stepped
+    /// to it and slid the row, so another pane may be under the pointer now: this still enters
+    /// the one that was pressed.
+    fn enter_stepped(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if e.click_count != 2 { return false; }
+        let Some(id) = self.fitted().map(str::to_owned) else { return false };
+        if !self.canvas_pane_at(e.position).is_some_and(|pane| pane.id != id && self.canvas_state.in_row(&pane.id)) { return false; }
+        self.enter_pane(&id, true, window, cx);
+        true
     }
 
     /// A click on a pane raises it; saves only when the order changed.
@@ -3600,6 +3615,8 @@ impl AppWindow {
         // Ends an ease or momentum; a gesture already moving keeps its raster.
         self.camera_gesture(window, cx);
         self.canvas_state.motion.velocity = [0.; 2];
+        // First: the zoom's limits come from the panes' own sizes, not a fitted one's.
+        self.canvas_state.unfit();
         let zoom = self.canvas_state.doc.camera.zoom() * canvas::zoom_factor(delta);
         let range = self.gesture_range(window, cx);
         self.canvas_state.step(canophy::Intent::ZoomAt { zoom, anchor, range });
@@ -3751,35 +3768,6 @@ impl AppWindow {
         self.uncover_orchestrator(window, cx);
         if !self.canvas_state.doc.docked(id) { self.show_canvas(window, cx); }
         self.glide_to(id, 1., window, cx);
-    }
-
-    /// Outside tile view, enter at 100% and remember the prior camera until leaving.
-    pub(super) fn enter_zoom(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.canvas_state.popped.contains_key(id) || self.fitted() == Some(id) { return; }
-        self.canvas_state.unfit();
-        let from = self.canvas_state.doc.camera;
-        let enabled = person && self.person.zoom_on_enter && self.canvas_state.tile.is_none();
-        let effects = self.canvas_state.step(canophy::Intent::EnterZoom { id: id.to_owned(), enabled });
-        if !effects.camera { return; }
-        let to = self.canvas_state.doc.camera;
-        self.canvas_state.entry_camera.entry(self.canvas_state.doc.room.clone())
-            .and_modify(|(_, fitted)| *fitted = to)
-            .or_insert((from, to));
-        self.canvas_state.motion.camera = canophy::Motion::ease(from, to, self.canvas_state.viewport.center(), std::time::Instant::now());
-        self.animate_camera(window, cx);
-    }
-
-    /// Restore the saved view only while the camera still matches the entry zoom.
-    pub(super) fn leave_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((before, fitted)) = self.canvas_state.entry_camera.remove(&self.canvas_state.doc.room) else { return };
-        let from = self.canvas_state.doc.camera;
-        let entering = self.canvas_state.motion.camera.target() == Some(fitted);
-        if from != fitted && !entering { return; }
-        if entering && from != fitted { self.canvas_state.step(canophy::Intent::Camera(fitted)); }
-        let effects = self.canvas_state.step(canophy::Intent::LeaveZoom { before, fitted });
-        if !effects.camera { return; }
-        self.canvas_state.motion.camera = canophy::Motion::ease(from, before, self.canvas_state.viewport.center(), std::time::Instant::now());
-        self.animate_camera(window, cx);
     }
 
     /// A pane an agent opened leaves the camera where it is (the `Open` law), so when the pane
@@ -4745,9 +4733,6 @@ impl AppWindow {
             "canvas.fit" | "canvas.fit_all" => canophy::focus_fit(&mut to, &mut state.previous_camera, &fit_rects, open),
             _ => to.step(if name == "canvas.zoom_in" { 1 } else { -1 }, anchor, canophy::widen(range, from.zoom())),
         }
-        if to != from && state.entered().is_some() && (name.starts_with("canvas.zoom") || name.starts_with("canvas.fit")) {
-            state.entry_camera.remove(&state.doc.room);
-        }
         if name.starts_with("canvas.") {
             state.motion.camera = canophy::Motion::ease(from, to, anchor, std::time::Instant::now());
             self.animate_camera(window, cx);
@@ -4923,7 +4908,7 @@ impl AppWindow {
                     this.canvas_state.close_panel_focus = false;
                     // A click elsewhere leaves the entered pane.
                     if this.canvas_state.entered() != Some(raise.as_str()) {
-                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
+                        this.leave_for(&raise, window, cx);
                         this.canvas_state.mode = true;
                     }
                     this.raise_pane(&raise, window, cx);
@@ -5225,7 +5210,7 @@ impl AppWindow {
                                 || !b.contains(&e.position) || down.read(cx).canvas_input_covered(e.position)
                             { return; }
                             down.update(cx, |this, cx| {
-                                if this.wire_pick(e.position, window, cx) {
+                                if this.wire_pick(e.position, window, cx) || this.enter_stepped(e, window, cx) {
                                     cx.stop_propagation();
                                 }
                             });
@@ -5404,7 +5389,7 @@ impl AppWindow {
                 // A double-click fits every pane, and another one goes back (`canvas.fit_all`).
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     if this.wire_click(e.position, window, cx) { return; }
-                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
+                    if !this.canvas_state.mode { this.leave_entered(window, cx); }
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     if e.click_count == 2 {
@@ -5780,7 +5765,7 @@ impl AppWindow {
                         this.canvas_state.drag = Some((Some(drag_addr.clone()), e.position));
                     }
                     cx.stop_propagation();
-                    if !this.canvas_state.mode { this.leave_zoom(window, cx); }
+                    this.leave_for(&drag_addr, window, cx);
                     this.canvas_state.mode = true;
                     this.focus.focus(window, cx);
                     if e.click_count == 2 {
@@ -5827,7 +5812,7 @@ impl AppWindow {
                     let owner = canophy::press_owner(placement);
                     if e.button == MouseButton::Left && owner == canophy::Owner::Canvas {
                         this.raise_pane(&mode_addr, window, cx);
-                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
+                        this.leave_for(&mode_addr, window, cx);
                         this.canvas_state.mode = true;
                         this.focus.focus(window, cx);
                         if e.click_count == 2 {
@@ -7134,6 +7119,99 @@ mod input_tests {
         view.update(cx, |this, _| assert_eq!(this.fitted(), Some("new"), "{next:?} in {canvas:?}"));
     }
 
+    const ENTERING: &str = "window::canvas_view::input_tests::entering_fits";
+
+    #[test]
+    fn a_double_click_fits_every_kind_and_leaving_puts_all_back() { in_own_process(ENTERING); }
+
+    #[gpui::test]
+    fn entering_fits(cx: &mut TestAppContext) {
+        if !running_alone(ENTERING) { return; }
+        let (view, cx) = panes(cx);
+        cx.simulate_resize(gpui::size(px(1500.), px(900.)));
+        view.update(cx, |this, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[400,250]},"rect":[100,120,400,250],"z":1},
+                {"id":"p1","kind":"image","props":{"path":"/missing.png"},"rect":[560,350,300,180],"z":0},
+                {"id":"p2","kind":"file","props":{"path":"/missing.md"},"rect":[900,120,300,200],"z":0}
+            ])).unwrap();
+            this.canvas_state.doc.numbers.clear();
+            this.canvas_state.step(canophy::Intent::Camera(canophy::Camera::new(0., 0., 0.8)));
+            cx.notify();
+        });
+        let frame = |cx: &mut gpui::VisualTestContext| for _ in 0..3 {
+            cx.run_until_parked();
+            view.update(cx, |this, cx| { this.canvas_state.settle_for_test(); this.canvas_state.finish_camera_for_test(); cx.notify(); });
+            cx.run_until_parked();
+        };
+        frame(cx);
+        let own = |view: &Entity<AppWindow>, cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _|
+            (this.canvas_state.doc.panes.iter().map(|p| (p.rect, p.size())).collect::<Vec<_>>(), this.canvas_state.doc.camera));
+        let at = |id: &str, cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| {
+            let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap();
+            let [x, y, w, h] = canophy::layout(this.canvas_state.doc.camera, pane).screen;
+            this.canvas_bounds().unwrap().origin + point(px(x + w / 2.), px(y + h / 2.))
+        });
+        let press = |position: gpui::Point<gpui::Pixels>, click_count: usize, cx: &mut gpui::VisualTestContext| {
+            cx.simulate_event(MouseDownEvent { position, modifiers: Modifiers::default(), button: MouseButton::Left, click_count, first_mouse: false });
+            cx.simulate_mouse_up(position, MouseButton::Left, Modifiers::default());
+            cx.run_until_parked();
+        };
+        let entered = |id: &str, cx: &mut gpui::VisualTestContext| view.read_with(cx, |this, _| {
+            assert_eq!((this.canvas_state.entered(), this.fitted()), (Some(id), Some(id)));
+            let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap();
+            let [x, _, w, _] = canophy::layout::screen(this.canvas_state.doc.camera, pane, pane.rect.array());
+            let ([left, _, right, _], canvas) = (this.shell.sides(), f32::from(this.canvas_bounds().unwrap().size.width));
+            assert!(((x - left) - (canvas - right - x - w)).abs() < 1., "{id} is between the sides: {x} {w} of {canvas}");
+        });
+        let before = own(&view, cx);
+        for id in ["t1", "p1", "p2"] {
+            let middle = at(id, cx);
+            press(middle, 1, cx);
+            press(middle, 2, cx);
+            frame(cx);
+            entered(id, cx);
+            view.update_in(cx, |this, window, cx| this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx));
+            frame(cx);
+            assert!(view.read_with(cx, |this, _| this.fitted().is_none()));
+            let after = own(&view, cx);
+            // Raising a pane is all that a visit leaves behind.
+            assert_eq!(after, before, "{id}: every place, size and the view are back");
+        }
+        // A fit that was there before entering stays when the pane is left.
+        view.update_in(cx, |this, window, cx| { this.fit_pane("p1", window, cx); this.enter_pane("p1", true, window, cx); });
+        view.update_in(cx, |this, window, cx| { this.canvas_keyboard("canvas.leave", &json!({}), true, window, cx); assert_eq!(this.fitted(), Some("p1")); });
+        view.update_in(cx, |this, window, cx| { this.canvas_keyboard("canvas.leave", &json!({}), true, window, cx); assert_eq!(this.fitted(), None); });
+        frame(cx);
+        assert_eq!(own(&view, cx), before);
+        // From inside one pane, a double-click on its neighbor enters that one, although the first
+        // press slid the row. Leaving then still goes back to the view from before the first.
+        view.update_in(cx, |this, window, cx| this.enter_pane("t1", true, window, cx));
+        frame(cx);
+        let edge = view.read_with(cx, |this, _| {
+            let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == "p1").unwrap();
+            let [x, y, ..] = canophy::layout(this.canvas_state.doc.camera, pane).screen;
+            this.canvas_bounds().unwrap().origin + point(px(x + 20.), px(y + 200.))
+        });
+        press(edge, 1, cx);
+        frame(cx);
+        press(edge, 2, cx);
+        frame(cx);
+        entered("p1", cx);
+        view.update_in(cx, |this, window, cx| this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx));
+        frame(cx);
+        assert_eq!(own(&view, cx), before);
+        // An agent's enter moves nothing, and neither does the user's with the setting off.
+        view.update_in(cx, |this, window, cx| {
+            this.enter_pane("p1", false, window, cx);
+            assert_eq!(this.fitted(), None);
+            this.person.zoom_on_enter = false;
+            this.enter_pane("p2", true, window, cx);
+            assert_eq!(this.fitted(), None);
+        });
+        assert_eq!(own(&view, cx), before);
+    }
+
     const FITTING: &str = "window::canvas_view::input_tests::fitting_and_switching";
 
     #[test]
@@ -7771,6 +7849,8 @@ mod input_tests {
             })).unwrap();
             // The note alone: a live terminal would be laid out again on top of it.
             this.live.clear();
+            this.canvas_state.settle_for_test();
+            this.canvas_state.finish_camera_for_test();
             this.canvas_state.doc.panes = vec![note];
             this.canvas_state.step(canophy::Intent::Camera(canophy::Camera::default()));
             this.canvas_state.wheel_pan_at = None;
@@ -7824,6 +7904,8 @@ mod input_tests {
         for (kind, props) in [("image", json!({"path":image})), ("pdf", json!({"path":pdf})), ("mod:note", json!({"text":"A note."})), ("mod:second", json!({}))] {
             view.update_in(cx, |this, window, cx| {
                 let pane: canvas::Pane = serde_json::from_value(json!({"id":"p1","kind":kind,"props":props,"rect":[100,120,300,200],"z":1})).unwrap();
+                this.canvas_state.settle_for_test();
+                this.canvas_state.finish_camera_for_test();
                 this.canvas_state.doc.panes = vec![pane];
                 this.canvas_state.selected.clear();
                 this.canvas_state.mode = true;

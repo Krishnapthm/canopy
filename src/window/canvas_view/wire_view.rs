@@ -271,7 +271,7 @@ impl AppWindow {
         };
         self.canvas_state.selected.clear();
         // The canvas takes the keyboard so Escape can cancel.
-        if !self.canvas_state.mode { self.leave_zoom(window, cx); }
+        if !self.canvas_state.mode { self.leave_entered(window, cx); }
         self.canvas_state.mode = true;
         self.focus.focus(window, cx);
         self.canvas_state.wire.drag = Some((key.to_owned(), anchor, position));
@@ -347,7 +347,7 @@ impl AppWindow {
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         this.canvas_state.selected.clear();
                         // Focus the canvas so Escape can cancel a wire that ends up following the pointer.
-                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
+                        if !this.canvas_state.mode { this.leave_entered(window, cx); }
                         this.canvas_state.mode = true;
                         this.focus.focus(window, cx);
                         this.canvas_state.wire.drag = Some((key.clone(), start, e.position));

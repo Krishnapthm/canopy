@@ -20,7 +20,9 @@ The tab row starts with **Canvas**. The arrow at its end lists every tab and hol
 
 ## enter and leave
 
-Double-click a pane, or select it and press `Enter`, to work inside it. A file opens as a tab with `Enter`.
+Double-click a pane, or select it and press `Enter`, to work inside it. It takes the room between the sides, and keeps to it as you open or resize them. Leaving puts the pane and your view back as they were. A file opens as a tab with `Enter`.
+
+Set `canvas.zoom_on_enter` to `false` to enter a pane where it stands.
 
 While you are inside, clicks, keys and scrolling belong to the pane. The canvas does not move, even when you reach the end of the pane's content. Press `Cmd+Esc` or `Cmd+J`, or click outside, to leave.
 
@@ -30,7 +32,7 @@ A pane you have not entered moves when you drag it, and scrolling over it pans t
 
 ## switch
 
-The list along the bottom names every pane by its number, with a spinner or an amber dot for the agents. Press one to bring it up, or hold `Ctrl` and press `Tab` to step through them.
+The list along the bottom names every agent by its number, with a spinner or an amber dot for the agents. Press one to bring it up, or hold `Ctrl` and press `Tab` to step through them.
 
 ![The pane switcher over the canvas, with each pane's number](shots/switcher)
 
