@@ -708,7 +708,8 @@ impl AppWindow {
         let row = row.child(self.window_controls(true, cx));
         let row = row.when(files_hidden, |d| d.child(div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(IconButton::icon("files-show", "mods/files/folder.svg", "Show files").tooltip("Show files").on_click(move |_, window, cx| show((), window, cx)))))
-            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).on_move(fixed, move |from, to, window, cx| reorder((from, to), window, cx)).flex_1().min_w(u(100.))
+            .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).on_move(fixed, move |from, to, window, cx| reorder((from, to), window, cx))
+                .mark(settings::color_or_literal(&self.person.tile_drop_color), self.person.tile_animate_drop).flex_1().min_w(u(100.))
                 .trailing(self.tab_menu_button("tab-new", "plus", "New tab", Self::new_tab_items, false, cx)))
             .child(self.all_tabs_button(cx));
         // Floating panels have the corner icon for this.

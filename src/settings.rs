@@ -499,7 +499,7 @@ person_settings! {
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
     tile_focus_border_color: Option<String> = None, "tile" => "Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none.";
     tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
-    tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
+    tile_drop_color: String = "#3b82f6".into(), "tile" => "Color of the preview while dragging a pane over another, or a tab along its row, as a theme token or #rrggbb[aa].";
     tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
     tile_min_pane: f32 = 80., "tile" => "Minimum split size when resizing in px (1..1024).";
     tile_split_ratio: f32 = 0.5, "tile" => "Share given to a new split pane (0.05..0.95).";
