@@ -134,8 +134,8 @@ const HOOKS = {
       mark: (b, p, at, t) => m.style.setProperty('--m', `${p * 100}%`),
       on: () => { page.dataset.v = self.now > more ? 2 : self.now > first ? 1 : 0; } });
     // Zoomed in on the line, so what changes in it can be read.
-    const zoom = self.when(/page 1/) - 7.5;
-    return (t) => { self.now = t; page.style.scale = 1 + .4 * (calm ? 1 : step(t, zoom, zoom + 1)); run(t); };
+    const zoom = self.when(/page 1/) - 7.1;
+    return (t) => { self.now = t; page.style.scale = 1 + .4 * (calm ? 1 : step(t, zoom, zoom + .7)); run(t); };
   },
   worker: (self, canvas) => { const a = self.when(/pane read/); return (t) => canvas.send('compose-worker', t > a && t < a + 1.3 ? step(t, a, a + 1.3) : null); },
 

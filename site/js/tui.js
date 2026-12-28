@@ -19,17 +19,17 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, p) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - p) + parseInt(b.slice(i, i + 2), 16) * p).toString(16).padStart(2, '0')).join('');
 
 /* ---------- script -> timeline ---------- */
-// `pace` shortens the agent's own work; typing and waiting keep their length.
-function compile(src, pace = 1) {
+// `pace` shortens the agent's own work; typing and waiting keep their length. `beat` shortens the pauses between steps.
+function compile(src, pace = 1, beat = 1) {
   const items = [], turns = [];
   let t = 0.4, turn = null, last = null, here;
   const take = (s, d, k = pace) => { const m = s.match(/\s*\[(\d+(?:\.\d+)?)s\]\s*$/); return m ? [s.slice(0, m.index), m[1] * k] : [s, d * k]; };
   const open = () => { if (!turn) { turn = { t0: t, t1: Infinity }; turns.push(turn); } };
-  const close = () => { if (turn) { t += 0.7; turn.t1 = t; items.push({ k: 'end', t0: t, t1: t, turn }); turn = null; } };
+  const close = () => { if (turn) { t += 0.7 * beat; turn.t1 = t; items.push({ k: 'end', t0: t, t1: t, turn }); turn = null; } };
   const push = (k, d, o) => { const it = { k, t0: t, t1: t + d, ...o }; items.push(it); t += d; return it; };
   for (const raw of String(src || '').replace(/\r/g, '').split('\n')) {
     if (/^\s{2,}\S/.test(raw) && last && (last.k === 'say' || last.k === 'edit')) {
-      if (last.k === 'say') { last.lines.push(raw.trim()); const d = clamp(last.lines.join('').length / 170, 0.3, 4) * pace; t = last.t0 + d + 0.5; last.t1 = last.t0 + d; }
+      if (last.k === 'say') { last.lines.push(raw.trim()); const d = clamp(last.lines.join('').length / 170, 0.3, 4) * pace; t = last.t0 + d + 0.5 * beat; last.t1 = last.t0 + d; }
       else { const b = raw.slice(2); last.diff.push({ s: /^[+-]/.test(b) ? b[0] : ' ', x: /^[+-]/.test(b) ? b.slice(1).replace(/^ /, '') : b.replace(/^ {1,2}/, '') }); }
       continue;
     }
@@ -40,14 +40,14 @@ function compile(src, pace = 1) {
     else if ((m = line.match(/^(>>|>|\^)\s*(.*)$/))) {
       if (m[1] !== '>>') close();
       const [x, d] = take(m[2].replaceAll('\\n', '\n'), clamp(m[2].length / 38, 0.7, 2.8), 1);
-      t += 0.35;
+      t += 0.35 * beat;
       push('type', (m[1] === '^' ? 1.2 : d + 0.5), { x, dur: d, recall: m[1] === '^' });
-      items.push({ k: 'sent', t0: t, t1: t, x, first: !turn }); const fresh = !turn; open(); t += fresh ? 1.2 : 0.8;
-    } else if ((m = line.match(/^\$\s*(.*)$/))) { open(); const [x, d] = take(m[1], 1.3); push('tool', d, { v: 'shell', x }); t += 0.15; }
+      items.push({ k: 'sent', t0: t, t1: t, x, first: !turn }); const fresh = !turn; open(); t += (fresh ? 1.2 : 0.8) * beat;
+    } else if ((m = line.match(/^\$\s*(.*)$/))) { open(); const [x, d] = take(m[1], 1.3); push('tool', d, { v: 'shell', x }); t += 0.15 * beat; }
     else if ((m = line.match(/^(read|search|write)\s+(.*)$/i))) {
       open(); const [x, d] = take(m[2], 0.9); const n = x.match(/\s\+(\d+)$/);
       push('tool', d, { v: m[1].toLowerCase(), x: n ? x.slice(0, n.index) : x, add: n ? +n[1] : 0 }); t += 0.1;
-    } else if ((m = line.match(/^edit\s+(.*)$/i))) { open(); const [x, d] = take(m[1], 1.1); last = push('edit', d, { x, diff: [] }); t += 0.35; }
+    } else if ((m = line.match(/^edit\s+(.*)$/i))) { open(); const [x, d] = take(m[1], 1.1); last = push('edit', d, { x, diff: [] }); t += 0.35 * beat; }
     else if ((m = line.match(/^agent\s+([^:]+):\s*(.*)$/i))) {
       open(); const [x, d] = take(m[2], 5); const p = items[items.length - 1];
       const g = p && p.k === 'agent' ? p.g : { t0: t, t1: 0, n: 0 };
@@ -60,7 +60,7 @@ function compile(src, pace = 1) {
     else if ((m = line.match(/^tip\s+(.*)$/i))) { items.push({ k: 'tip', t0: t, t1: t, x: m[1] }); }
     else if ((m = line.match(/^(wait|think)\s+(\d+(?:\.\d+)?)s?$/i))) { if (m[1].toLowerCase() === 'think') { open(); push('think', m[2] * pace, {}); } else t += +m[2]; }
     else if (/^done$/i.test(line)) close();
-    else { open(); const x = line.replace(/^\*\s+/, ''); const d = clamp(x.length / 170, 0.3, 4) * pace; last = push('say', d, { lines: [x] }); t += 0.5; }
+    else { open(); const x = line.replace(/^\*\s+/, ''); const d = clamp(x.length / 170, 0.3, 4) * pace; last = push('say', d, { lines: [x] }); t += 0.5 * beat; }
   }
   close();
   return { items, turns, end: t, here };
@@ -321,9 +321,9 @@ function tick(now) {
 
 // Plays `script` in `el`. Only sessions on screen run. `onFrame(t, len)` follows its clock, so a scene
 // (a quote flying in) stays in step with what the agent types. `onState` hears 'work', 'need', 'done' and '' (nothing asked yet).
-export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, pace = 1, age = 0, tokens = 0, preview = [], driven = false, onFrame, onState }) {
+export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, pace = 1, beat = 1, age = 0, tokens = 0, preview = [], driven = false, onFrame, onState }) {
   const o = { ...DEFAULTS[kind], mode, effort: 'medium', cols, rows, cwd, banner, focused, age, tokens, preview };
-  const tl = compile(script, pace), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
+  const tl = compile(script, pace, beat), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
   const from = tl.here ?? 0; // a session that opens mid-task stays mid-task
   let t = calm && !driven ? tl.end + 1 : from, clock = t, html = '', state;
   // The logo stays put: an icon redrawn with every frame would never finish loading.
@@ -334,7 +334,9 @@ export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '
     // When the first line matching `re` starts, or ends, once the page is open: a scene hangs its own steps on it.
     when: (re, end) => { const i = tl.items.find((q) => q.t0 >= from && q.k !== 'type' && re.test(q.x || q.lines?.join(' ') || '')); return end ? i.t1 : i.t0; },
     draw() {
-      const v = paint(view(tl, t, { ...o, clock }), o);
+      // The cursor is solid while something is being entered: just before, during, and as it is sent, by the user or a peer.
+      const at = { ...o, clock, focused: focused || tl.items.some((i) => (i.k === 'type' || i.k === 'sent') && t >= i.t0 - 1.2 && t < i.t1 + 1.5) };
+      const v = paint(view(tl, t, at), at);
       logo.style.visibility = kind === 'claude' && banner && v.cutTop < 1 ? '' : 'hidden';
       const next = v.rects.map((q) => `<i style="left:${q.x};top:${q.y};width:${q.w};height:${q.h};background:${q.bg}${q.bd === 'none' ? '' : `;border:${q.bd}`}${q.r === '0px' ? '' : `;border-radius:${q.r}`}${q.cp === 'none' ? '' : `;clip-path:${q.cp}`}"></i>`).join('')
         + v.text.map((s) => `<span style="left:${s.x};top:${s.y};color:${s.k}${s.d === 'none' ? '' : `;text-decoration:${s.d}`}">${esc(s.t)}</span>`).join('');
