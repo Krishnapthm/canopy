@@ -42,6 +42,16 @@ export const helper = (ids, on) => `<div class="tb helper">${ids.map((i) => (i =
 export const annotate = (agent) => `<div class="tb helper note-bar">${ib('i-pen', 'Pen')}${ib('i-box', 'Box', 'on')}<span class="ib t">T</span><hr><span class="lbl">${icon(AGENT[agent][0], 'mark')}${AGENT[agent][1]}</span><span class="btn solid" data-send>Send</span></div>`;
 // A mouse pointer. Over text it is the I-beam (class `beam` on it).
 export const pointer = '<svg class="ptr" viewBox="0 0 24 24" aria-hidden="true"><path class="arrow" d="M5 3v16l4.200-4 2.600 6 2.700-1.200-2.600-5.800H18z"/><path class="ibeam" d="M8 3.500c2.200 0 4 .7 4 2.400v12.200c0 1.700-1.800 2.400-4 2.400M16 3.500c-2.200 0-4 .7-4 2.400v12.200c0 1.700 1.800 2.400 4 2.400"/><path class="ibeam in" d="M8 3.500c2.200 0 4 .7 4 2.400v12.200c0 1.700-1.800 2.400-4 2.400M16 3.500c-2.200 0-4 .7-4 2.400v12.200c0 1.700 1.800 2.400 4 2.400"/></svg>';
+// The hand that drags a pane, open and then closed (class `shut`).
+const HANDS = { open: ['M6 14V6a2 2 0 0 1 4 0V4a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v2a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.800 0-4.500-.86-5.990-2.340l-3.600-3.600a2 2 0 0 1 2.830-2.820z', 'M10 6v5M14 6v4.500M18 8v3'], fist: ['M6 14V9a2 2 0 0 1 4 0V8a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v2a2 2 0 1 1 4 0v3a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8a2 2 0 1 1 4 0z', 'M10 9v1.500M14 9v1.500M18 11v1'] };
+export const hand = `<svg class="grabber" viewBox="0 0 24 24" aria-hidden="true">${Object.entries(HANDS).map(([k, [out, inner]]) => `<g class="${k}"><path d="${out}"/><path class="in" d="${inner}"/></g>`).join('')}</svg>`;
+// Keeps the last four words of an element on one line, so no paragraph ends on a stray word.
+export const glue = (el) => {
+  const texts = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) texts.push(walk.currentNode);
+  let left = 3;
+  for (const t of texts.reverse()) for (; left && t.data.includes(' '); left--) { const i = t.data.lastIndexOf(' '); t.data = `${t.data.slice(0, i)}\u00a0${t.data.slice(i + 1)}`; }
+};
 export const comment = (text, to, extra = '') => `<div class="card cm" ${extra}><p>${esc(text)}<i class="caret"></i></p><div class="cf"><span class="grow"></span><span class="btn solid" data-send>${icon(AGENT[to][0], 'mark')}Send</span></div></div>`;
 
 /* ---------- the window ---------- */
@@ -52,18 +62,18 @@ export const toolbar = `<div class="isle tb tools">${ib('i-cursor', 'Select', 'o
 
 const SPACES = [['We', 'wren', 1], ['Ca', 'canopy'], ['Re', 'resume'], ['Bl', 'blog'], ['Ho', 'homelab'], ['No', 'notes']];
 export const strip = `<nav class="strip" aria-hidden="true">${SPACES.map(([m, name, on]) => `<span class="space ${on ? 'on' : ''}"><b>${m}</b>${name}</span>`).join('')}<span class="space"><b class="ghost">${icon('i-plus')}</b>New</span></nav>`;
-export const tree = (shut = new Set()) => {
+export const tree = (shut = new Set(), at) => {
   let hide = 99;
   return TREE.map(([d, name, k, open], i) => {
     if (d > hide) return '';
     const on = open && !shut.has(i);
     hide = k === 'd' && !on ? d : 99;
     const live = open || FILES[name];
-    return `<${live ? 'button' : 'span'} class="row" style="padding-left:${7 + d * 11}px" ${open ? `data-fold="${i}" aria-expanded="${!!on}"` : FILES[name] ? `data-file="${name}"` : ''}>${k === 'd' ? icon('i-right', on ? 'chev open' : 'chev') : '<i class="chev"></i>'}${icon(k === 'd' ? (on ? 'i-folderopen' : 'i-folder') : `f-${k}`)}<span>${name}</span></${live ? 'button' : 'span'}>`;
+    return `<${live ? 'button' : 'span'} class="row ${name === at ? 'on' : ''}" style="padding-left:${7 + d * 11}px" ${open ? `data-fold="${i}" aria-expanded="${!!on}"` : FILES[name] ? `data-file="${name}"` : ''}>${k === 'd' ? icon('i-right', on ? 'chev open' : 'chev') : '<i class="chev"></i>'}${icon(k === 'd' ? (on ? 'i-folderopen' : 'i-folder') : `f-${k}`)}<span>${name}</span></${live ? 'button' : 'span'}>`;
   }).join('');
 };
 export const side = `<aside class="isle side">${strip}<div class="files"><div class="seg"><span class="on">Files</span><span>Changes</span></div><div class="rows">${tree()}</div><div class="ft">${icon('i-branch')}<span class="grow">release/2.4</span><b class="add">+96</b><b class="del">-41</b></div></div></aside>`;
-export const tabs = (list, on, inner) => { const html = `${list.map(([id, ic, name]) => `<button class="tab ${id === on ? 'on' : ''}" data-tab="${id}">${icon(ic)}<span>${name}</span>${id === 'canvas' ? '' : `<i data-close="${id}" title="Close">${icon('i-x')}</i>`}</button>`).join('')}${ib('i-plus', 'New tab')}<span class="grow"></span>${ib('i-down', 'All tabs')}`; return inner ? html : `<div class="isle tabs">${html}</div>`; };
+export const tabs = (list, on, inner) => { const html = `<div class="tablist">${list.map(([id, ic, name]) => `<button class="tab ${id === on ? 'on' : ''}" data-tab="${id}">${icon(ic)}<span>${name}</span>${id === 'canvas' ? '' : `<i data-close="${id}" title="Close">${icon('i-x')}</i>`}</button>`).join('')}</div>${ib('i-plus', 'New tab')}<button class="ib" data-all aria-label="All tabs" title="All tabs">${icon('i-down')}</button>`; return inner ? html : `<div class="isle tabs">${html}</div>`; };
 
 export const did = (text) => `<div class="did">${icon('i-check')}<span>${text}</span><u>Undo</u></div>`;
 export const chat = (inner, on = 11) => `<aside class="isle orch"><div class="hd"><b>wren</b><span class="t3">follows space</span>${icon('i-down', 't3')}<span class="grow"></span>${ib('i-newchat', 'New chat')}${ib('i-x', 'Close')}</div>
@@ -96,23 +106,33 @@ export const dispatch = `<div class="web-app"><nav><b class="logo">${icon('i-bol
   <div class="mapbox">${map}<span class="legend"><i class="r0"></i>Marta<i class="r1"></i>Jonas<i class="r2"></i>Priya</span></div>
   <table>${STOPS.map(([id, a, d, t, s, pick]) => `<tr><td class="num">${id}</td><td>${a}</td><td>${d}</td><td class="num">${t}</td><td><span class="badge ${s === 'delivered' ? 'ok' : ''}" ${pick ? 'data-pick' : ''}>${s}</span></td></tr>`).join('')}</table></main></div>`;
 
-/* ---------- a PDF: a resume, of somebody who does not exist. Wren joins it when the agent has compiled it ---------- */
-export const resume = `<div class="pdf"><article class="paper"><h3>Dexter Murugan</h3><p class="contact"><u>hello@example.com</u> - Lisbon, open to remote - <u>dexter.example</u> - <u>GitHub</u> - <u>LinkedIn</u></p>
-  <h5>Summary</h5><p>Product engineer who takes things from the first sketch to the driver at the door. At home in the app, the API and the servers under them, and happiest working next to the people who use it.</p>
+/* ---------- a PDF: a one page resume, of somebody who does not exist. One line is rewritten twice ---------- */
+const job = (what, when, stack, ...did) => `<div class="job"><span>${what}</span><b>${when}</b></div>${stack ? `<p class="stack">${stack}</p>` : ''}${did.length ? `<ul>${did.map((d) => (d.startsWith('<li') ? d : `<li>${d}</li>`)).join('')}</ul>` : ''}`;
+export const resume = `<div class="pdf"><article class="paper"><h3>Dexter Murugan</h3><p class="contact">Product Engineer - Lisbon, Portugal - Open to remote or relocation<br><u>hello@example.com</u> - <u>dexter.example</u> - <u>GitHub</u> - <u>LinkedIn</u></p>
+  <h5>Summary</h5><p>Product engineer who builds web and mobile apps end to end, from the database to the screen people use every day. Looking for a small team where I can own a product and work closely with its customers.</p>
   <h5>Experience</h5>
-  <div class="job"><span><b>Founding Engineer, Fernway</b> - <u>fernway.example</u></span><b>Mar 2025 - Present</b></div><p class="stack">TypeScript, React Native, FastAPI, PostgreSQL, Redis, AWS, GitHub Actions</p>
-  <ul><li>Built the courier app from the first sketch to production across 12 screens, and rebuilt it when the product changed.</li><li data-line><mark><span class="was">Responsible for various improvements to the dispatch system.</span><span class="now">Cut the average delivery from 74 to 51 minutes by rewriting how dispatch groups its stops.</span></mark></li><li>Moved 140 endpoints from Flask to FastAPI behind a flag, with no downtime and nothing to change for the clients.</li><li>Looked after AWS, the backups and the release pipeline, and took a deploy from 25 minutes to 6.</li></ul>
-  <div class="job"><span><b>Software Engineer, Tidemark Labs</b></span><b>Jul 2022 - Feb 2025</b></div><p class="stack">Python, FastAPI, pgvector, React, Docker</p>
-  <ul><li>Wrote the import that turns scanned textbooks into searchable chapters, 40,000 pages a day.</li><li>Added a review step that catches duplicate uploads, by file and by content, before they are stored.</li></ul>
+  ${job('<b>Founding Engineer, Fernway</b> - <u>fernway.example</u>', 'Mar 2025 - Present', 'Python, FastAPI, Flask, PostgreSQL, React Native, TypeScript, AWS, GitHub Actions',
+    '<li data-line><mark><span class="v0">Worked on the backend and helped with the API migration.</span><span class="v1">Moved 178 endpoints from Flask to FastAPI in three weeks.</span><span class="v2">Architected a zero-downtime, AI-native transformation of 178 mission-critical endpoints, unlocking 10x engineering velocity at scale.</span></mark></li>',
+    'Built the courier app in React Native from a blank project to production across 12 screens, then rebuilt it when the product changed direction.',
+    'Added card payments and refunds at checkout, and owned the AWS setup, backups and releases.',
+    'Cut a deploy from 25 minutes to 6 by caching builds and running the tests in parallel.')}
+  ${job('<b>Software Engineer, Tidemark Labs</b>', 'Jul 2022 - Feb 2025', 'Python, FastAPI, pgvector, PostgreSQL, Redis, React, Docker',
+    'Wrote the import that turns scanned textbooks into searchable chapters, at 40,000 pages a day.',
+    'Added a check that catches duplicate uploads, by file and by content, so the same book is stored once.',
+    'Built the search page teachers use to find a passage, and kept its answers under 200 ms.')}
   <h5>Projects</h5>
-  <div class="fresh">  <div class="job"><span><b>Wren, same-day delivery for small shops</b> - <u>GitHub</u></span><b>2026</b></div><p class="stack">Next.js, React Native, PostgreSQL, Redis, Docker</p>
-  <ul><li>Built the dispatch page, the driver app and the API, with arrival times that move as the driver does.</li><li>Queues every update when a driver loses signal and sends them in order once it is back.</li></ul></div>
-  <div class="job"><span><b>Pantry, a grocery helper</b> - <u>Demo</u></span><b>2025</b></div><p class="stack">LangGraph, FastAPI, MCP, NFC</p>
-  <ul><li>Reorders the exact brand you buy when you tap the sticker on an empty jar.</li></ul>
-  <div class="job"><span><b>Ward, a voice assistant for clinics</b> - <u>GitHub</u></span><b>2024</b></div><p class="stack">LiveKit, FastAPI, FHIR, React</p>
-  <ul><li>Takes notes in a real conversation before the visit and files them with the clinic.</li></ul>
-  <h5>Skills</h5><p><b>Languages:</b> TypeScript, Python, Rust, SQL</p><p><b>Coding agents:</b> Claude Code, Codex, skills, hooks, evals</p><p><b>Infra:</b> Docker, AWS, Cloudflare, GitHub Actions</p>
-  <h5>Education</h5><div class="job"><span><b>MSc Computer Science</b>, Northfield University</span><b>2022</b></div></article></div>`;
+  ${job('<b>Wren, same-day delivery for small shops</b> - <u>GitHub</u>', '2026', 'Next.js, React Native, PostgreSQL, Redis, Docker',
+    'Built the dispatch page, the driver app and the API, with arrival times that move as the driver does.',
+    'Queues every update when a driver loses signal and sends them in order once it is back.')}
+  ${job('<b>Pantry, a grocery agent</b> - <u>Demo</u>', '2025', 'LangGraph, FastAPI, PostgreSQL, MCP, React Native, NFC',
+    'Built an agent that searches, fills the cart and asks before it pays, with every step saved so it can resume.',
+    'Reorders the exact brand you buy when you tap the sticker on an empty jar.')}
+  ${job('<b>Ward, a voice assistant for clinics</b> - <u>GitHub</u>', '2024', 'LiveKit, FastAPI, FHIR, React',
+    'Talks to patients before their visit and files the notes in the format the clinic already uses.',
+    'Hands the call to a person when it is not sure, with everything said so far on their screen.')}
+  <h5>Skills</h5><p><b>Languages:</b> TypeScript, Python, SQL, Rust</p><p><b>Backend:</b> FastAPI, Node.js, PostgreSQL, Redis, REST, OAuth</p><p><b>Frontend:</b> React, Next.js, React Native, Tailwind CSS</p><p><b>Coding agents:</b> Claude Code, Codex, skills, hooks, MCP, evals</p><p><b>Infra:</b> Docker, Kubernetes, AWS, Cloudflare, GitHub Actions</p>
+  <h5>Education</h5>${job('<b>MSc Computer Science</b>, Northfield University', '2022')}${job('<b>BSc Computer Science</b>, Northfield University', '2020')}
+  <h5>Certifications</h5><p><b>Cloud:</b> Solutions Architect, Associate | Kubernetes Application Developer</p><p><b>AI:</b> Building Agents with MCP | Evaluating Language Models</p></article></div>`;
 
 /* ---------- a mod somebody asked for: their Linear issues ---------- */
 const ISSUES = [['In progress', [['WRE-142', 'Refuse refunds over the order total', 'Urgent', 'claude'], ['WRE-138', 'Late badge ignores live arrival time', 'High', 'claude']]],

@@ -135,13 +135,13 @@ edit apps/driver/note.tsx
 * Done. A tap no longer confirms anything, and the note shows in full.` },
 
   worker: { kind: 'codex', age: 266, tokens: 97000, script: `> The worker keeps restarting. You are wired to the compose logs, find out why.
-$ canopy pane read p7
+$ canopy pane read p9
 $ docker inspect worker-1 --format "{{.State.OOMKilled}}"
 * Docker killed it for memory, six times since midnight. Always during the nightly export, never on deliveries.
 $ cat services/worker/export.ts
 * The export loads every row before it writes one. 1.2 million rows do not fit in 256 MB.
 here
-$ canopy pane read p7 [1.4s]
+$ canopy pane read p9 [1.4s]
 edit services/worker/export.ts
   - const rows = await db.all(EXPORT);
   - await upload(toCsv(rows));
@@ -154,36 +154,33 @@ $ docker stats worker-1 --no-stream [2s]
 $ pnpm export:nightly --date yesterday [6s]
 * 1.2 million rows in 41 seconds, and the worker never went over 94 MB.` },
 
-  resume: { kind: 'claude', cwd: '~/resume', age: 188, tokens: 61000, pace: .4, script: `> Update my resume. Add wren, and make it fit one page again.
+  // The line it writes first is what the person asked for. Then they ask for more.
+  resume: { kind: 'claude', cwd: '~/resume', age: 188, tokens: 61000, script: `> Update my resume. Add wren, and keep it on one page.
 read resume.typ
 read ~/wren/README.md
-$ git -C ~/wren log --oneline --since "1 year" | wc -l
-* Wren is the strongest thing you have built, so it goes first. Pantry and Ward each lose a line to make room.
 edit resume.typ
-  - #project("Pantry", "Grocery helper")
   + #project("Wren", "Same-day delivery for small shops")
   +   - Built the dispatch page, the driver app and the API.
-  +   - Queues updates in tunnels, sends them in order after.
-  + #project("Pantry", "Grocery helper")
-here
-$ typst compile resume.typ [2s]
-* Wren is on the page and it all fits. Mark anything that reads wrong.
+$ typst compile resume.typ
+* Wren is on the page and it all still fits.
 done
-wait 4.4
-^ @resume.pdf page 1\\n> Responsible for various improvements to the dispatch system.\\n\\nWhat should I change here?
-search dispatch notes/2025.md
-read notes/2025.md
-* That line says nothing. Your notes have the real numbers, so I will use them.
-edit resume.typ
-  - Responsible for various improvements to the
-  - dispatch system.
-  + Cut the average delivery from 74 to 51 minutes
-  + by rewriting how dispatch groups its stops.
-$ typst compile resume.typ --pages 1 [1.2s]
-* Rewritten. The PDF beside me is already the new one. Reading the other lines the same way.
-read notes/2024.md
-search textbooks notes/2024.md [3s]
-* The Tidemark lines hold up, your notes back every number.` },
+here
+wait 5
+^ @resume.pdf page 1\\n> Worked on the backend and helped with the API migration.\\n\\nI moved 178 endpoints from Flask to FastAPI in three weeks. Write that here.
+edit resume.typ [0.7s]
+  - Worked on the backend and helped with the API migration.
+  + Moved 178 endpoints from Flask to FastAPI in three weeks.
+$ typst compile resume.typ [0.6s]
+* Done. The line now says what you did.
+done
+wait 1.6
+> you're not larping enough. larp more [1.3s]
+edit resume.typ [0.8s]
+  - Moved 178 endpoints from Flask to FastAPI in three weeks.
+  + Architected a zero-downtime, AI-native transformation of
+  + 178 mission-critical endpoints, unlocking 10x engineering velocity at scale.
+$ typst compile resume.typ --pages 1 [0.6s]
+* Done. You no longer move endpoints, you transform them.` },
 
   maker: { kind: 'claude', cwd: '~/.config/canopy', age: 341, tokens: 88000, script: `> Refer to the Linear API docs and build me a pane with all the issues assigned to me.
 read linear.app/developers/graphql
@@ -207,30 +204,6 @@ edit mods/linear/main.js
   + row.onclick = () => canopy.focus(on.pane);
 $ canopy check mods/linear [2s]
 * Click one and the canvas takes you to its agent.` },
-
-  offline: { kind: 'claude', age: 427, tokens: 142000, script: `> Drivers lose signal in tunnels. Queue their updates until it is back. The note and the file are wired to you.
-$ canopy pane read p13
-read apps/driver/queue.ts
-* Your note asks for two drivers to try it for a day, so I will keep a log they can send.
-plan [x] Store updates on the phone | [>] Send them in order | [ ] Show what is waiting
-edit apps/driver/sync.ts
-  + for (const update of await queue.all()) {
-  +   await send(update);
-  +   await queue.drop(update.id);
-  + }
-here
-$ pnpm test sync [3s]
-edit apps/driver/queue.ts
-  + /** How many are still waiting, for the badge. */
-  + size: async () => (await queue.all()).length,
-plan [x] Store updates on the phone | [x] Send them in order | [>] Show what is waiting
-$ pnpm test queue [2.4s]
-* 23 tests pass, with the signal cut in the middle of a send.
-* I am adding a line to your note for the two drivers.
-think 3
-write apps/driver/waiting.tsx +31
-$ pnpm test driver [3s]
-think 8` },
 
   flaky: { kind: 'codex', age: 318, tokens: 104000, script: `> The refund test fails one time in ten. Find the race.
 $ pnpm test refund --repeat 50
@@ -259,24 +232,22 @@ read apps/web/app/orders/refund.tsx
 * Refunds are whole-order only today, and none of them stores an amount.
 $ git log --oneline -20 -- services/api
 * Somebody tried this in March and backed it out, two refunds could race. Looking at why before I plan the same thing again.
-here
-$ git show 4be1f02 --stat [1.8s]
-agent API: Find every caller of refund() [4.4s]
-agent Web: Map the refund dialog and its tests [5.4s]
+$ git show 4be1f02 --stat
+agent API: Find every caller of refund()
+agent Web: Map the refund dialog and its tests
 * Nine callers, and only two of them know about amounts. The dialog is one component, so that part is small.
 read services/api/schema.ts
-search stripe.refunds
-read services/api/webhooks/stripe.ts [1.4s]
+read services/api/webhooks/stripe.ts
 * Stripe already takes an amount. What is missing is a lock on the order, that is what went wrong in March.
-think 2
+here
+think 0.8
 planned
-ask partial-refunds.md [3s]
-wait 6
+ask partial-refunds.md [7.6s]
 << @partial-refunds.md:9\\n"Refuse a refund larger than what is left."\\n\\nAlso refuse it after 90 days.
 read services/api/orders.ts [1.2s]
 think 1.3
 planned
-wait 20` },
+wait 5` },
 
   mail: { kind: 'claude', age: 203, tokens: 57000, script: `> The receipt email breaks in Outlook. Fix it and send me one.
 read apps/web/emails/receipt.tsx
@@ -495,6 +466,101 @@ pnpm dev
 
 The dispatch page is at localhost:3000/dispatch.
 The driver app opens in the simulator with pnpm ios.`,
+  '.gitignore': `node_modules
+.next
+.turbo
+dist
+coverage
+apps/driver/ios/build
+.env
+.env.*
+!.env.example`,
+  'AGENTS.md': `# wren
+
+Same-day delivery for small shops. pnpm workspaces, one app per folder in apps.
+
+## Rules
+
+- Run pnpm test for the package you touched before you say it is done.
+- Money is always in cents. Never use floats for it.
+- Lock the order row before you change a refund.
+- Check driver screens in the simulator, not only in tests.
+- Never run a migration on staging without asking.`,
+  'LICENSE': `MIT License
+
+Copyright (c) 2026 wren
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.`,
+  'package.json': `{
+  "name": "wren",
+  "private": true,
+  "packageManager": "pnpm@10.12.1",
+  "scripts": {
+    "dev": "turbo dev",
+    "build": "turbo build",
+    "test": "vitest",
+    "ios": "pnpm --filter driver ios",
+    "bench": "tsx scripts/bench.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.0",
+    "turbo": "^2.5.0",
+    "typescript": "^5.9.0",
+    "vitest": "^4.0.0"
+  }
+}`,
+  'pnpm-lock.yaml': `lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      tsx:
+        specifier: ^4.20.0
+        version: 4.20.3
+      turbo:
+        specifier: ^2.5.0
+        version: 2.5.4
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.2`,
+  'tsconfig.json': `{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "paths": { "@/*": ["./apps/web/*"] }
+  },
+  "exclude": ["node_modules", "dist"]
+}`,
+  'turbo.json': `{
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": [".next/**", "dist/**"]
+    },
+    "dev": { "cache": false, "persistent": true },
+    "test": { "dependsOn": ["^build"] }
+  }
+}`,
 };
 // [depth, name, kind, open]. A folder with nothing under it stays closed.
 export const TREE = [
@@ -507,6 +573,13 @@ export const TREE = [
 
 /* ---------- terminals that keep printing. {name|text} colours a run ---------- */
 export const COMPOSE = [
+  '{d|$} docker compose up',
+  '{g|✓} Network wren_default       {d|Created}',
+  '{g|✓} Container postgres-1       {d|Started}',
+  '{g|✓} Container redis-1          {d|Started}',
+  '{g|✓} Container worker-1         {d|Started}',
+  '{g|✓} Container api-1            {d|Started}',
+  '',
   '{g|postgres-1}  | LOG:  database system is ready to accept connections',
   '{c|redis-1}     | * Ready to accept connections tcp',
   '{m|worker-1}    | waiting for jobs',
@@ -584,7 +657,7 @@ export const REMARKS = [
 export const PLAN = `<h1>Partial refunds</h1>
 <p>Support can only refund a whole order today. Let them refund part of it, more than once, and never more than was paid. March's try was backed out because two refunds could race, so the order is locked first.</p>
 <h2>Steps</h2>
-<ol><li>Store an amount with every refund, and fill in the old ones.</li><li>Lock the order while a refund runs.</li><li><span data-mark>Refuse a refund larger than what is left.</span></li><li>Add an amount field to the refund dialog.</li><li>Show past refunds on the order page.</li></ol>
+<ol><li>Store an amount with every refund, and fill in the old ones.</li><li>Lock the order while a refund runs.</li><li><mark data-mark>Refuse a refund larger than what is left.</mark></li><li class="late">Refuse a refund after 90 days.</li><li>Add an amount field to the refund dialog.</li><li>Show past refunds on the order page.</li></ol>
 <h2>What changes</h2>
 <table><tr><td>services/api/refund.ts</td><td>amount, lock, limit</td></tr><tr><td>services/api/schema.ts</td><td>one column, one migration</td></tr><tr><td>apps/web/orders/refund.tsx</td><td>the amount field</td></tr></table>
 <h2>Not now</h2>

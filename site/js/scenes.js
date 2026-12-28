@@ -100,27 +100,25 @@ const HOOKS = {
       if (t > tap) canvas.send('phone-slide', wave(t, [tap, type]));
     };
   },
-  resume: (self, canvas) => {
-    const { el } = canvas.panes.pdf, m = el.querySelector('mark'), built = self.when(/typst compile/, true);
-    const run = point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'What should I change here?', sent: /page 1/, fixed: /--pages/,
+  // The plan opens as a pane beside its agent, takes a comment on one line and comes back with a step more.
+  plan: (self, canvas) => {
+    const { el } = canvas.panes.page, wire = canvas.wires['page-plan'].g, m = el.querySelector('[data-mark]'), open = self.when(/partial-refunds\.md/) + .4;
+    const run = point(self, canvas, { from: 'page', to: 'plan', target: '[data-mark]', agent: 'claude', text: 'Also refuse it after 90 days.', sent: /after 90 days/, fixed: /orders\.ts/,
       mark: (b, p, at, t) => m.style.setProperty('--m', `${p * (1 - step(t, 7, 7.6)) * 100}%`),
-      on: (b, done) => b.classList.toggle('new', done) });
-    return (t) => { el.classList.toggle('built', t > built); run(t); }; // wren joins the page before anybody points
-  },
-  maker: (self, canvas) => {
-    const { el } = canvas.panes.linear, a = self.when(/canopy check/, true);
-    return (t) => el.classList.toggle('agents', t > a);
-  },
-  // The agent writes into the two panes it is wired to: a function in the file, a line in the note.
-  offline: (self, canvas) => {
-    const lines = [...canvas.panes.file.el.querySelectorAll('.ln')].slice(-3, -1), said = 'Claude: drivers, set "Show queue" on and send me the log after a day.';
-    canvas.panes.note.el.querySelector('.note').insertAdjacentHTML('beforeend', '\n\n<b></b>');
-    const words = canvas.panes.note.el.querySelector('.note b'), edit = self.when(/queue\.ts/, true), note = self.when(/line to your note/);
+      on: (b, done) => b.classList.toggle('revised', done) });
     return (t) => {
-      lines.forEach((l) => { l.classList.toggle('add', t > edit); l.style.display = t > edit ? '' : 'none'; });
-      words.textContent = said.slice(0, Math.round(said.length * clamp((t - note) / 2.2)));
-      canvas.send('note-offline', t > note - .4 && t < note + .5 ? 1 - step(t, note - .4, note + .5) : null);
+      const p = calm ? 1 : step(t, open, open + .5);
+      el.style.opacity = wire.style.opacity = p;
+      el.style.scale = .96 + .04 * p;
+      run(t);
     };
+  },
+  resume: (self, canvas) => {
+    const page = canvas.panes.pdf.el.querySelector('.paper'), m = page.querySelector('mark'), first = self.when(/compile resume\.typ$/, true), more = self.when(/--pages/, true);
+    const run = point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'I moved 178 endpoints from Flask to FastAPI in three weeks. Write that here.', sent: /page 1/, fixed: /compile resume\.typ$/,
+      mark: (b, p, at, t) => m.style.setProperty('--m', `${p * (1 - step(t, 7, 7.6)) * 100}%`),
+      on: () => { page.dataset.v = self.now > more ? 2 : self.now > first ? 1 : 0; } });
+    return (t) => { self.now = t; run(t); };
   },
   worker: (self, canvas) => { const a = self.when(/pane read/); return (t) => canvas.send('compose-worker', t > a && t < a + 1.3 ? step(t, a, a + 1.3) : null); },
 
@@ -176,7 +174,7 @@ export function play(canvas, { drive = {}, onState } = {}) {
 }
 
 /* Servers that keep printing. The first lines are a start-up; the rest repeat. */
-const LOGS = { compose: [COMPOSE, 6, 1500], next: [NEXT, 5, 1900], tests: [TESTS, 12, 1300] };
+const LOGS = { compose: [COMPOSE, 13, 1500], next: [NEXT, 5, 1900], tests: [TESTS, 12, 1300] };
 function log(el) {
   const [lines, from, every] = LOGS[el.dataset.log];
   el.innerHTML = lines.map(logLine).join('');

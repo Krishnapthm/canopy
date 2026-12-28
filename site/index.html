@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="canopy is an agentic development environment. your coding agents and everything they build, run and test stay on a canvas where you can see it all. free and open source.">
+  <meta name="description" content="canopy is an agentic development environment. run your coding agents on a canvas, next to your terminals, browsers, simulators and files. free and open source.">
   <meta property="og:title" content="canopy - agentic development environment">
   <meta property="og:description" content="a canvas for your coding agents and everything they build, run and test. free and open source.">
   <meta property="og:image" content="https://krishnapthm.github.io/canopy/img/og.jpg">
@@ -55,62 +55,59 @@
 
   <main>
     <section class="hero gutter" aria-labelledby="hero-title">
-      <h1 id="hero-title" class="t-display">the agentic development environment <span class="quiet">canopy is a canvas for your agents and everything they work on. the app, the phone it runs on, the logs behind it. if it runs, they can test it there and you can watch</span></h1>
+      <h1 id="hero-title" class="t-display">canopy is an agentic development environment <span class="quiet">run your coding agents on a canvas, next to your terminals, browsers, simulators and files. your agents can use all of them</span></h1>
       <a class="pill dark" href="#install">get canopy</a>
     </section>
 
     <section id="canvas" aria-label="The canvas">
       <div class="pin">
         <div class="app ui"></div>
-        <h2 class="mess-title t-display gutter">anything goes on the canvas <span class="quiet">put it wherever. zoom out and it's all still there</span></h2>
+        <h2 class="mess-title t-display gutter">you can put anything on the canvas <span class="quiet">agents, terminals, browsers, simulators, files and notes. arrange them however you like</span></h2>
       </div>
     </section>
 
     <section class="point gutter" id="orchestrator" aria-labelledby="orchestrator-t">
       <div class="plate desk-plate" role="img" aria-label="The orchestrator takes three requests and changes the canvas"><div class="app ui desk"></div></div>
-      <div class="intro">
-        <h2 id="orchestrator-t" class="t-display">meet the orchestrator <span class="quiet">it runs on your Claude Code or Codex plan, an api key or a local model</span></h2>
-        <p class="t-display quiet">anything you can do, it can do too. <span class="quieter">it starts agents, wires them up, restyles your canvas and tells you who needs you</span></p>
+      <h2 id="orchestrator-t" class="t-body">the orchestrator can do anything you can do in canopy <span class="quiet">ask it to start agents, connect them, change how your canvas looks or tell you who needs you. it runs on your own Claude Code or Codex subscription, or on a model API</span></h2>
+    </section>
+
+    <section class="trio gutter" aria-label="More of what canopy does">
+      <div id="changes">
+        <div class="plate macro" role="img" aria-label="Two comments on changed lines, sent to Claude Code together. It fixes both"><div class="ui diff-big" data-diff></div><div class="ui sendbar"></div></div>
+        <h2 class="t-body">comment on changes <span class="quiet">select a line in the diff, write what you want and send all your comments to your agent together</span></h2>
+      </div>
+      <div id="status">
+        <div class="plate macro" role="img" aria-label="The bottom of the window up close. The pointer rests on number 2 in the pane list, and a tooltip says Codex needs you and what it asks"><div class="app ui crop"></div></div>
+        <h2 class="t-body">see what every agent is doing <span class="quiet">the numbers at the bottom show who is working, who is done and who needs you</span></h2>
+      </div>
+      <div id="maker">
+        <div class="plate" role="img" aria-label="Claude Code builds a pane that lists Linear issues, and the pane is open under it"></div>
+        <h2 class="t-body">make your own panes <span class="quiet">ask an agent to build one, like a list of your Linear issues, and use it like any other pane</span></h2>
       </div>
     </section>
 
-    <section class="point gutter" id="status" aria-labelledby="status-t">
-      <div class="plate macro" role="img" aria-label="The bottom of the window up close. The pointer rests on number 2 in the pane list, and a tooltip says Codex needs you and what it asks"><div class="app ui crop"></div></div>
-      <h2 id="status-t" class="t-display">see what needs you <span class="quiet">every agent keeps its number down here. when one has a question, hover to read it. the rest carry on without you</span></h2>
-    </section>
-
-    <section class="point gutter" id="changes" aria-labelledby="changes-t">
-      <div class="plate macro tall" role="img" aria-label="Two comments on changed lines, sent to Claude Code together. It fixes both"><div class="ui diff-big" data-diff></div><div class="ui sendbar"></div></div>
-      <h2 id="changes-t" class="t-display">comment on the line that bothers you <span class="quiet">save up a few, then send them as one</span></h2>
-    </section>
-
-    <section class="point gutter" id="plan" aria-labelledby="plan-t">
-      <div class="plate " role="img" aria-label="Claude Code finishes a plan. It opens as a page beside it, takes a comment on a line and is revised"></div>
-      <h2 id="plan-t" class="t-display">read plans as pages, not scrollback <span class="quiet">your agent's plan opens beside it, rendered. select a line, comment and send it back</span></h2>
-    </section>
-
     <section class="speed gutter" aria-labelledby="speed-t">
-      <h2 id="speed-t" class="t-display">light enough to leave open all day <span class="quiet">written in Rust, with GPUI. nothing polls while you're idle</span></h2>
+      <h2 id="speed-t" class="t-display">extremely lightweight and fast <span class="quiet">built with Rust</span></h2>
     </section>
 
     <section class="point gutter" id="grid" aria-labelledby="grid-t">
       <div class="plate " role="img" aria-label="Ten panes switch between a loose canvas and a grid"><div class="keycaps"></div></div>
-      <h2 id="grid-t" class="t-display">a familiar face <span class="quiet">Cmd+Shift+G puts your panes in a plain grid. press it again to get your mess back</span></h2>
+      <h2 id="grid-t" class="t-display">switch to a grid <span class="quiet">line up all your panes with one shortcut, and press it again to go back to the canvas</span></h2>
     </section>
 
     <section id="shortcuts" aria-labelledby="shortcuts-t">
       <div class="gutter">
         <p class="cut" aria-hidden="true"></p>
         <div class="board" aria-hidden="true"></div>
-        <h2 id="shortcuts-t" class="t-display">hold Cmd <span class="quiet">every button shows its key</span></h2>
+        <h2 id="shortcuts-t" class="t-display">keyboard and mouse friendly</h2>
       </div>
     </section>
 
     <section class="why gutter" id="why" aria-label="Why canopy">
-      <h2 class="t-display">agents write the code. you still have to believe it</h2>
-      <p class="t-display">an agent says it's done. so you open the page, boot the phone, read the logs and run the tests, each in a window of its own. canopy keeps all of that in the same place, where your agents can reach it too. they run what they built, tap through it and fix what broke, and you see it happen</p>
-      <h2 class="t-display">ready for whatever comes next</h2>
-      <p class="t-display">it began with terminals. then came browsers, then phones, then panes people made for themselves. the idea stays the same: anything that can be run or tested belongs on the canvas, so agents can work with it and you can keep an eye on everything from a single place</p>
+      <h2 class="t-display">run your agents and check their work in one place</h2>
+      <p class="t-display">when an agent says it's done, you still have to open the page, start the simulator, read the logs and run the tests, and each of those is in a different window. in canopy they are all on the same canvas, and your agents can use them too. they run what they built, test it and fix what broke while you watch</p>
+      <h2 class="t-display">it is not only for terminals</h2>
+      <p class="t-display">canopy started with terminals, and then i added browsers, simulators, files and panes you can build yourself. if you can run it or test it, you can put it on the canvas and your agents can work with it</p>
     </section>
 
     <section class="faq gutter" aria-labelledby="faq-title">
@@ -134,13 +131,13 @@
         </details>
         <details>
           <summary>how is canopy related to herdr?</summary>
-          <p>it started as a fork of <a class="link" href="https://herdr.dev" target="_blank" rel="noopener">herdr</a>, a home for agents in terminals. terminals are now a part of canopy, next to the browsers, phones, files and panes of your own that agents build and test in. it still uses <a class="link" href="https://github.com/herdrdev/herdr-core" target="_blank" rel="noopener">herdr-core</a> under the hood for the terminal sessions and coding agents.</p>
+          <p>it started as a fork of <a class="link" href="https://herdr.dev" target="_blank" rel="noopener">herdr</a>, an app for running agents in terminals. canopy adds the canvas, browsers, simulators, files and your own panes. it still uses <a class="link" href="https://github.com/herdrdev/herdr-core" target="_blank" rel="noopener">herdr-core</a> under the hood for the terminal sessions and coding agents.</p>
         </details>
       </div>
     </section>
 
     <section class="install gutter" id="install" aria-labelledby="install-title">
-      <h2 id="install-title" class="t-display">paste one line and bring your agents <span class="quiet">on macOS today, Linux and Windows on the way</span></h2>
+      <h2 id="install-title" class="t-display">install canopy <span class="quiet">available on macOS today, Linux and Windows on the way</span></h2>
       <div class="install-body">
         <div class="command">
           <code id="install-command">curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh</code>

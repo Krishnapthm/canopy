@@ -1,6 +1,6 @@
 // The sections under the long canvas. Each plate is a small canvas with its own agents, playing only on screen.
 import { Canvas, lerp, mixCam } from './canvas.js';
-import { play, sizePane, step, clamp } from './scenes.js';
+import { play, sizePane } from './scenes.js';
 import { REMARKS } from './content.js';
 import { calm } from './tui.js';
 import * as P from './parts.js';
@@ -77,7 +77,7 @@ function orchestrator() {
   const box = $('#orchestrator .plate'), desk = $('.desk', box);
   const panes = { mail: { x: 650, y: -70, w: 560, h: 560, agent: 'claude', sub: 'receipt email' }, dark: { x: 0, y: 0, w: 570, h: 560, agent: 'codex', sub: 'dark mode' }, flaky: { x: 90, y: 640, w: 578, h: 560, agent: 'codex', sub: 'refund test' },
     tests: { x: 760, y: 570, w: 420, h: 266, icon: 'i-term', title: 'pnpm test', sub: 'watching', st: 'done', body: P.logBody('tests') }, phone: { x: 1290, y: -60, w: 380, h: 762, ...phone(.775) } };
-  desk.innerHTML = `<div class="canvas"></div>${P.lights}${P.tabs([['canvas', 'i-canvas', 'Canvas'], ['compose.yml', 'f-toml', 'compose.yml']], 'canvas')}${P.chat('', 5)}${P.toolbar}`;
+  desk.innerHTML = `<div class="canvas"></div>${P.lights}${P.tabs([['canvas', 'i-canvas', 'Canvas'], ['receipt.tsx', 'f-ts', 'receipt.tsx'], ['theme.ts', 'f-ts', 'theme.ts'], ['refund.test.ts', 'f-ts', 'refund.test.ts'], ['compose.yml', 'f-toml', 'compose.yml'], ['README.md', 'f-md', 'README.md']], 'canvas')}${P.chat('', 5)}${P.toolbar}`;
   const root = $('.canvas', desk), session = (id) => $(`[data-id="${id}"] .tui`, desk).tui, view = [-60, -130, 1790, 1390];
   const canvas = plate(root, { panes, wires: [['mail', 'phone'], ['flaky', 'tests']], view });
   $('.world', root).insertAdjacentHTML('afterbegin', MAT);
@@ -86,11 +86,11 @@ function orchestrator() {
   // The orchestrator slides shut as the panes tile, so they get its width.
   const shut = (p) => { tiles(p); $('.orch', desk).style.translate = `${p * 320}px 0`; $('.tabs', desk).style.right = `${lerp(296, 10, p)}px`; };
   const place = () => { canvas.cam = loose(); canvas.render(); shut(grid.p); };
-  // As tall as the first screen's window and three quarters as wide, with the prompts beside it. Drawn at
+  // Nearly as tall as the screen and most of the first window's width, with the prompts beside it. Drawn at
   // 1:1 where it fits, so it stays sharp.
   const size = () => {
-    const f = frame(), small = innerWidth <= 900, w = small ? f.w : f.w * .75, s = small ? Math.max(w / 1280, .56) : Math.min(1, w / 1040), h = small ? 760 * s : f.h;
-    Object.assign(box.style, { width: `${w}px`, height: `${h}px`, marginLeft: `${f.x - parseFloat(getComputedStyle(box.parentElement).paddingLeft)}px` });
+    const f = frame(), small = innerWidth <= 900, w = small ? f.w : f.w * .7, s = small ? Math.max(w / 1280, .56) : Math.min(1, w / 1040), h = small ? 760 * s : Math.min(f.h, innerHeight * .84);
+    Object.assign(box.style, { width: `${w}px`, height: `${h}px`, marginLeft: small ? `${f.x - parseFloat(getComputedStyle(box.parentElement).paddingLeft)}px` : 0 });
     box.parentElement.style.setProperty('--shot', `${h}px`); // the words beside it are sized to fit its height
     Object.assign(desk.style, { width: `${w / s}px`, height: `${h / s}px` });
     desk.style.setProperty('--s', s);
@@ -150,7 +150,7 @@ function status() {
   const box = $('#status .plate'), app = $('.app', box);
   app.innerHTML = `<div class="canvas"></div>${P.side}${P.chips(['work', 'work', 'work', 'work', 'work', ''], { 3: 'Codex' }, 4)}<div class="tip"><b>Codex needs you</b><span>Can I run the migration on staging?</span><i></i></div>${P.pointer}`;
   plate($('.canvas', app), { panes: { copy: { x: 200, y: 0, w: 560, h: 480, n: 4, agent: 'codex', sub: 'Portuguese', st: 'work' } }, view: [-54, -96, 882, 645] });
-  macro(app, narrow() ? 380 : 440);
+  macro(app, 380);
   const tip = $('.tip', app), ptr = $('.ptr', app), chip = $('[data-chip="2"]', app);
   const at = chip.parentElement.offsetLeft + chip.offsetLeft + chip.offsetWidth / 2, y = chip.parentElement.offsetTop + chip.offsetTop + chip.offsetHeight / 2, left = Math.max(208, at - 44);
   // The box keeps inside the picture, the snout keeps on the number.
@@ -170,7 +170,7 @@ function status() {
 function changes() {
   const box = $('#changes .plate'), at = $('[data-diff]', box), bar = $('.sendbar', box);
   at.innerHTML = P.diff;
-  macro(at, narrow() ? 440 : 520);
+  macro(at, 440);
   const late = $('[data-late]', at), lines = REMARKS.map((r, i) => $(`[data-at="${i}"]`, at)), first = lines[0].lastElementChild.innerHTML;
   const holds = REMARKS.map(([, said], i) => {
     lines[i].insertAdjacentHTML('beforeend', '<i class="pin-no"></i>');
@@ -200,45 +200,10 @@ function changes() {
   whileSeen(box, tl);
 }
 
-/* ---------- a plan opens as a page ---------- */
-// Claude Code is deep in plan mode. All of its reading and its two agents run by in two seconds, then the plan opens
-// beside it in tile view. A line is selected and commented on, and the plan comes back revised.
-function plan() {
-  const box = $('#plan .plate'), said = 'Also refuse it after 90 days.';
-  const canvas = plate(box, { panes: { plan: { x: 0, y: 0, w: 760, h: 660, agent: 'claude', sub: 'partial refunds' }, page: { x: 800, y: 0, w: 640, h: 660, icon: 'f-md', title: 'partial-refunds.md', sub: 'plan', body: P.plan + P.comment(said, 'claude') + P.pointer } }, view: [-40, -40, 840, 740], drive: { plan: 1 } });
-  const tiles = tiler(canvas, ['plan', 'page'], () => canvas.fit([-40, -40, 840, 740], {}, 3), { zoom: (W) => Math.min(1, W / (narrow() ? 600 : 1000)), columns: () => (narrow() ? 1 : 2) });
-  const self = $('.tui', box).tui, { el } = canvas.panes.page, body = $('.body', el), mark = $('[data-mark]', el), line = mark.textContent, card = $('.cm', el), words = $('p', card).firstChild, btn = $('[data-send]', card), ptr = $('.ptr', el);
-  mark.innerHTML = '<mark></mark><span></span>';
-  $('ol', el).insertAdjacentHTML('beforeend', '<li class="late">Refuse a refund after 90 days.</li>');
-  const added = $('ol', el).lastElementChild, ready = self.when(/partial-refunds\.md/) + .6, HOLD = 1.4, sent = self.when(/after 90 days/), revised = sent + 3.9;
-  // A spot on the page, in the page's own pixels whatever the zoom.
-  const spot = (r, x, y) => { const b = body.getBoundingClientRect(), k = b.width / body.offsetWidth; return [(r.left + r.width * x - b.left) / k, (r.top + r.height * y - b.top) / k]; };
-  // Claude shows the plan and asks to go ahead, then it opens as a page. Times after OPEN count from it.
-  const OPEN = 3, SENT = OPEN + 4.2, BACK = OPEN + 6, END = OPEN + 10;
-  const at = (s) => {
-    const open = step(s, OPEN, OPEN + .6), pick = step(s, OPEN + 1, OPEN + 1.9), hold = step(s, OPEN + 2, OPEN + 2.2) * (1 - step(s, SENT, SENT + .15));
-    tiles(open);
-    el.style.opacity = open;
-    // The approval menu stands for HOLD seconds before the plan opens.
-    self.seek(s < OPEN - HOLD ? lerp(self.here, ready - .6, s / (OPEN - HOLD)) : s < OPEN ? lerp(ready - .6, ready, (s - OPEN + HOLD) / HOLD) : s < SENT ? lerp(ready, sent, (s - OPEN) / (SENT - OPEN)) : s < BACK ? lerp(sent, revised, (s - SENT) / (BACK - SENT)) : revised + s - BACK);
-    const n = s < SENT ? Math.round(line.length * pick) : 0;
-    mark.firstChild.textContent = line.slice(0, n); mark.lastChild.textContent = line.slice(n);
-    words.data = said.slice(0, Math.round(said.length * clamp((s - OPEN - 2.3) / 1)));
-    card.style.opacity = hold; card.style.top = `${spot(mark.getBoundingClientRect(), 0, 1)[1] + 14}px`; card.style.right = '26px';
-    btn.style.scale = 1 - .08 * step(s, OPEN + 4, OPEN + 4.08) * (1 - step(s, OPEN + 4.1, OPEN + 4.2));
-    // The I-beam comes in from the right, draws the selection along the line, then goes to Send as an arrow.
-    const ends = mark.firstChild.getClientRects(), rects = mark.getClientRects(), start = spot(rects[0], 0, .5), tail = n ? spot(ends[ends.length - 1], 1, .5) : start, go = step(s, OPEN + 3.2, OPEN + 3.9), come = step(s, OPEN + .5, OPEN + 1), to = spot(btn.getBoundingClientRect(), .6, .6);
-    const x = lerp(lerp(start[0] + 240, tail[0], come), to[0], go), y = lerp(lerp(start[1] + 150, tail[1], come), to[1], go), beam = s > OPEN + .8 && s < OPEN + 3.3;
-    ptr.classList.toggle('beam', beam);
-    ptr.style.opacity = step(s, OPEN + .4, OPEN + .6) * (1 - step(s, SENT + .3, SENT + .6));
-    ptr.style.translate = `${x - (beam ? 11 : 4)}px ${y - (beam ? 11 : 3)}px`;
-    added.style.display = s > BACK ? '' : 'none';
-  };
-  addEventListener('resize', () => { tiles(0); at(o.s); });
-  const o = { s: calm ? END : 0 };
-  at(o.s);
-  if (calm) return;
-  whileSeen(box, gsap.fromTo(o, { s: 0 }, { s: END, duration: END, ease: 'none', repeat: -1, onUpdate: () => at(o.s) }));
+/* ---------- a pane of your own ---------- */
+function maker() {
+  const box = $('#maker .plate');
+  plate(box, { panes: { maker: { x: 0, y: 0, w: 544, h: 420, agent: 'claude', sub: 'a new pane' }, linear: { x: 70, y: 480, w: 560, h: 420, icon: 'i-check', title: 'My issues', sub: 'Linear, your mod', body: P.issues } }, wires: [['maker', 'linear']], view: [-24, 150, 540, 660] });
 }
 
 /* ---------- a plain grid ---------- */
@@ -299,5 +264,5 @@ function keyboard() {
 }
 
 export function sections() {
-  orchestrator(); status(); changes(); plan(); grid(); keyboard();
+  orchestrator(); status(); changes(); maker(); grid(); keyboard();
 }
