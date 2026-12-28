@@ -1,7 +1,9 @@
 import { CodeBlock, Pre } from "fumadocs-ui/components/codeblock";
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import { Children, cloneElement, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { text } from "@/lib/text";
+import { isScene } from "@/scenes";
+import { Scene } from "./scene";
 import { Shot } from "./shot";
 
 // A backticked shortcut (`Cmd+Shift+O`) is drawn as key caps, with the symbols a Mac prints on them.
@@ -26,7 +28,23 @@ function Paragraph({ children }: { children?: ReactNode }) {
   return only?.type === Image ? <>{children}</> : <p>{children}</p>;
 }
 function Image({ src, alt = "" }: ComponentProps<"img">) {
-  return <Shot name={String(src).replace(/^(\.?\/)?shots\//, "")} alt={alt} />;
+  const name = String(src).replace(/^(\.?\/)?shots\//, "");
+  return isScene(name) ? <Scene name={name} alt={alt} /> : <Shot name={name} alt={alt} />;
+}
+
+const CALLOUTS = {
+  Note: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.500M12 16.300v.01" /></>,
+  Tip: <><path d="M9.500 17.500h5M10.500 20.500h3" /><path d="M8.600 14.500a6 6 0 1 1 6.800 0c-.6.5-.9 1.100-.9 1.800h-5c0-.7-.3-1.300-.9-1.800z" /></>,
+  Careful: <><path d="M12 4 2.800 19.500h18.400z" /><path d="M12 10v4.500M12 17v.01" /></>,
+};
+
+/** `> **Note:** ...`, `> **Tip:** ...` and `> **Careful:** ...` are callouts. Any other quote stays a plain box. */
+function Quote({ children }: { children?: ReactNode }) {
+  const [first, ...rest] = Children.toArray(children).filter((c) => isValidElement(c)) as ReactElement<{ children?: ReactNode }>[];
+  const [lead, ...words] = Children.toArray(first?.props.children);
+  const kind = isValidElement(lead) ? (Object.keys(CALLOUTS) as (keyof typeof CALLOUTS)[]).find((k) => text(lead) === `${k}:`) : undefined;
+  if (!kind) return <blockquote>{children}</blockquote>;
+  return <blockquote className={`callout ${kind.toLowerCase()}`}><svg viewBox="0 0 24 24" role="img" aria-label={kind}>{CALLOUTS[kind]}</svg><div>{cloneElement(first, {}, ...words)}{rest}</div></blockquote>;
 }
 
 export const components = {
@@ -34,6 +52,7 @@ export const components = {
   code: Code,
   p: Paragraph,
   img: Image,
+  blockquote: Quote,
   pre: ({ children, ref: _, ...props }: ComponentProps<"pre">) => <CodeBlock {...(props as ComponentProps<typeof CodeBlock>)}><Pre>{children}</Pre></CodeBlock>,
   table: (props: ComponentProps<"table">) => <div className={text(props.children).trimStart().startsWith("keydefault") ? "table settings" : "table"}><table {...props} /></div>,
 };

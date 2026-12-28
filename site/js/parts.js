@@ -3,7 +3,9 @@
 import { DIFF, FILES, NOTE, PLAN, REMARKS, TREE } from './content.js';
 
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-export const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="icons.svg#${id}"/></svg>`;
+// A full address, so the parts also draw on the docs pages, which live in other folders.
+export const ICONS = new URL('../icons.svg', import.meta.url).href;
+export const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="${ICONS}#${id}"/></svg>`;
 const ib = (id, label, cls = '') => `<span class="ib ${cls}" title="${label}">${icon(id)}</span>`;
 
 /* ---------- code ---------- */

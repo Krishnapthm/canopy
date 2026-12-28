@@ -7,6 +7,8 @@
 // `ask command` (or `ask plan.md`, the plan approval), `planned` (the plan file was written), `think 2`, `wait 2`, `done`, `<< message` (from a peer or an annotation, mid-turn; `\n` breaks a line in this and in `^`), `here` (the page opens at this
 // point and loops back to it; `age` and `tokens` count for what came before). Anything else is the agent talking. `[3s]` sets a duration.
 
+import { ICONS } from './parts.js';
+
 /* The CLIs' own colours. Claude Code: its dark and light themes. Codex: codex-rs/tui/src/style.rs. */
 const DARK = { bg: '#151515', faint: '#4a4a4a', fg: '#eaeaea', dim: '#9e9e9e', clay: '#d77757', clayHi: '#f0a688', green: '#4eba65', red: '#ff6b80', code: '#b1b9f9', amber: '#ffb807', rule: '#7c7c7c', sent: '#373737',
   xdim: '#8a8a8a', xlow: '#6f6f6f', xsent: '#2a2a2a', xinput: '#262626', yellow: '#f4dcae', lime: '#a1d89e', pink: '#f4c6cc', warn: '#bb9c5b', blue: '#63a8f8', tip: '#f07d9d', plan: '#48968c', key: '#9ade96', addBg: '#16301d', delBg: '#3a1a1d' };
@@ -327,7 +329,7 @@ export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '
   const from = tl.here ?? 0; // a session that opens mid-task stays mid-task
   let t = calm && !driven ? tl.end + 1 : from, clock = t, html = '', state;
   // The logo stays put: an icon redrawn with every frame would never finish loading.
-  el.innerHTML = `<div class="cells"></div><svg class="clawd" style="top:${PY + RH}px"><use href="icons.svg#i-clawd"/></svg>`;
+  el.innerHTML = `<div class="cells"></div><svg class="clawd" style="top:${PY + RH}px"><use href="${ICONS}#i-clawd"/></svg>`;
   const [cells, logo] = el.children;
   const self = {
     len, end: tl.end, here: from,
