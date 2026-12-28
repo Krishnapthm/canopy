@@ -66,13 +66,6 @@
       </div>
     </section>
 
-    <section class="why gutter" id="why" aria-label="Why canopy">
-      <h2 class="t-display">agents write the code. you still have to believe it</h2>
-      <p class="t-display">an agent says it's done. so you open the page, boot the phone, read the logs and run the tests, each in a window of its own. canopy keeps all of that in the same place, where your agents can reach it too. they run what they built, tap through it and fix what broke, and you see it happen</p>
-      <h2 class="t-display">ready for whatever comes next</h2>
-      <p class="t-display">it began with terminals. then came browsers, then phones, then panes people made for themselves. the idea stays the same: anything that can be run or tested belongs on the canvas, so agents can work with it and you can keep an eye on everything from a single place</p>
-    </section>
-
     <section class="point gutter" id="orchestrator" aria-labelledby="orchestrator-t">
       <div class="plate desk-plate" role="img" aria-label="The orchestrator takes three requests and changes the canvas"><div class="app ui desk"></div></div>
       <div class="intro">
@@ -92,27 +85,12 @@
     </section>
 
     <section class="point gutter" id="plan" aria-labelledby="plan-t">
-      <div class="plate " role="img" aria-label="Claude Code in plan mode. Its plan opens as a page beside it, takes a comment and is revised"></div>
-      <h2 id="plan-t" class="t-display">fix the plan while it's still cheap <span class="quiet">Claude Code and Codex plans open as pages. edit one with Ctrl+G, or comment and send it back</span></h2>
+      <div class="plate " role="img" aria-label="Claude Code finishes a plan. It opens as a page beside it, takes a comment on a line and is revised"></div>
+      <h2 id="plan-t" class="t-display">read plans as pages, not scrollback <span class="quiet">your agent's plan opens beside it, rendered. select a line, comment and send it back</span></h2>
     </section>
 
     <section class="speed gutter" aria-labelledby="speed-t">
-      <h2 id="speed-t" class="t-display">light enough to leave open all day <span class="quiet">written in Rust, drawn on the GPU. nothing polls while you're idle</span></h2>
-      <ul class="numbers">
-        <li><strong>~4 ms</strong> to draw a frame of a busy canvas. a 120 Hz screen allows 8.3</li>
-        <li><strong>56 MB</strong> of memory at launch, helpers and terminal engine included</li>
-        <li><strong>88 MB</strong> with four shells, a streaming agent, a note, a file and a 30-page PDF open</li>
-        <li><strong>0.1%</strong> CPU while idle</li>
-      </ul>
-      <div class="weigh">
-        <p class="quiet">memory with an empty window open</p>
-        <ul>
-          <li class="us">canopy <span style="--n:.0366">56 MB</span></li>
-          <li>VS Code <span style="--n:.4344">665 MB</span></li>
-          <li>Cursor <span style="--n:1">1,531 MB</span></li>
-        </ul>
-      </div>
-      <p class="t-ui quieter">measured on a MacBook Air (M2, 16 GB), macOS 27.2. VS Code 1.148 and Cursor 3.34 with new profiles, no extensions added and no folder open, every process counted. frame time is render to paint, before the GPU. idle CPU is from a debug build. <a class="link" href="docs/performance/">how we measured</a></p>
+      <h2 id="speed-t" class="t-display">light enough to leave open all day <span class="quiet">written in Rust, with GPUI. nothing polls while you're idle</span></h2>
     </section>
 
     <section class="point gutter" id="grid" aria-labelledby="grid-t">
@@ -126,6 +104,13 @@
         <div class="board" aria-hidden="true"></div>
         <h2 id="shortcuts-t" class="t-display">hold Cmd <span class="quiet">every button shows its key</span></h2>
       </div>
+    </section>
+
+    <section class="why gutter" id="why" aria-label="Why canopy">
+      <h2 class="t-display">agents write the code. you still have to believe it</h2>
+      <p class="t-display">an agent says it's done. so you open the page, boot the phone, read the logs and run the tests, each in a window of its own. canopy keeps all of that in the same place, where your agents can reach it too. they run what they built, tap through it and fix what broke, and you see it happen</p>
+      <h2 class="t-display">ready for whatever comes next</h2>
+      <p class="t-display">it began with terminals. then came browsers, then phones, then panes people made for themselves. the idea stays the same: anything that can be run or tested belongs on the canvas, so agents can work with it and you can keep an eye on everything from a single place</p>
     </section>
 
     <section class="faq gutter" aria-labelledby="faq-title">
