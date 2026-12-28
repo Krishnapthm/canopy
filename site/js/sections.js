@@ -37,8 +37,9 @@ const phone = (k) => ({ icon: 'i-phone', title: 'iPhone 17 Pro', sub: 'iOS 27', 
 // Tile view as the app draws it: tmux's grid (the short last row stretches), flush cells at full size with one
 // line between them and no wires. A phone takes a full height column on
 // the right and the others tile beside it, in the order given. Returns at(p), 0 loose to 1 tiled.
-// `loose` is the camera outside the grid; l, r and t keep the grid clear of the window's sides.
-function tiler(canvas, ids, loose, { l = 0, r = 0, t = 0, zoom = () => 1, columns } = {}) {
+// `loose` is the camera outside the grid; l, r, t and b keep the grid clear of the window's sides, and `round` is
+// the radius of its four outer corners.
+function tiler(canvas, ids, loose, { l = 0, r = 0, t = 0, b = 0, round = 0, zoom = () => 1, columns } = {}) {
   const root = canvas.root, pick = ({ x, y, w, h }) => ({ x, y, w, h });
   const side = ids.find((id) => canvas.panes[id].el.querySelector('.sim')), rest = ids.filter((id) => id !== side);
   let from;
@@ -47,20 +48,23 @@ function tiler(canvas, ids, loose, { l = 0, r = 0, t = 0, zoom = () => 1, column
       if (!p) return;
       from = Object.fromEntries(ids.map((id) => [id, pick(canvas.panes[id])]));
     }
-    const W = root.clientWidth, H = root.clientHeight, z = zoom(W), cols = columns?.() ?? Math.ceil(Math.sqrt(rest.length)), rows = Math.ceil(rest.length / cols), tall = H - t;
+    const W = root.clientWidth, H = root.clientHeight, z = zoom(W), cols = columns?.() ?? Math.ceil(Math.sqrt(rest.length)), rows = Math.ceil(rest.length / cols), tall = H - t - b;
     // As wide as the phone needs at that height.
     const sw = side ? Math.min(((tall / z - 60) * 432 / 904 + 20) * z, (W - l - r) * .45) : 0;
     canvas.cam = mixCam(loose(), { x: W / 2 / z, y: H / 2 / z, z }, p);
-    const move = (id, x, y, w, h) => {
+    // `corners` says which outer corners of the grid a cell holds: top left, top right, bottom right, bottom left.
+    const move = (id, x, y, w, h, corners) => {
       const to = { x: x / z, y: y / z, w: w / z, h: h / z }, pane = canvas.panes[id];
       for (const k in to) pane[k] = lerp(from[id][k], to[k], p);
+      pane.el.style.borderRadius = round && p > .4 ? corners.map((c) => `${c ? round / z : 0}px`).join(' ') : '';
       sizePane(pane);
     };
     rest.forEach((id, i) => {
-      const row = Math.floor(i / cols), w = (W - l - r - sw) / Math.min(cols, rest.length - row * cols), h = tall / rows;
-      move(id, l + (i % cols) * w, t + row * h, w, h);
+      const row = Math.floor(i / cols), n = Math.min(cols, rest.length - row * cols), w = (W - l - r - sw) / n, h = tall / rows;
+      const first = !(i % cols), last = !side && i % cols === n - 1, top = !row, end = row === rows - 1;
+      move(id, l + (i % cols) * w, t + row * h, w, h, [top && first, top && last, end && last, end && first]);
     });
-    if (side) move(side, W - r - sw, t, sw, tall);
+    if (side) move(side, W - r - sw, t, sw, tall, [!rest.length, true, true, !rest.length]);
     root.classList.toggle('tiled', p > .4);
     canvas.render();
     if (!p) from = null;
@@ -84,7 +88,7 @@ function orchestrator() {
   const canvas = plate(root, { panes, wires: [['mail', 'phone'], ['flaky', 'tests']], view });
   $('.world', root).insertAdjacentHTML('afterbegin', MAT);
   const loose = () => canvas.fit(view, { l: 10, r: 296, t: 60, b: 60 }, 3);
-  const tiles = tiler(canvas, ['mail', 'dark', 'flaky', 'tests', 'phone'], loose, { l: 10, r: 10, t: 58, zoom: (W) => Math.min(1, W / 1300) }), grid = { p: 0 };
+  const tiles = tiler(canvas, ['mail', 'dark', 'flaky', 'tests', 'phone'], loose, { l: 10, r: 10, t: 60, b: 10, round: 16, zoom: (W) => Math.min(1, W / 1300) }), grid = { p: 0 };
   // The orchestrator slides shut as the panes tile, so they get its width.
   const shut = (p) => { tiles(p); $('.orch', desk).style.translate = `${p * 320}px 0`; $('.tabs', desk).style.right = `${lerp(296, 10, p)}px`; };
   const place = () => { canvas.cam = loose(); canvas.render(); shut(grid.p); };

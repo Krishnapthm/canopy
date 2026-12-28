@@ -38,13 +38,13 @@
 /* the cutting mat (sections.js MAT) */
 .mat { position: absolute; opacity: 0; fill: none; stroke: #d9f0e2; transition: opacity 1.1s; }
 .mat .fine { stroke-width: 1.3; opacity: .2; } .mat .bold { stroke-width: 2.4; opacity: .38; }
-.canvas.matted { background-color: #1d6350; background-image: none; } .matted .mat { opacity: 1; } .tiled .mat { display: none; }
+.canvas.matted { background-color: #1d6350; background-image: none; } .matted .mat { opacity: 1; }
 .matted :is(.wires path) { stroke: #bfe6d2; } .matted .wires circle { fill: #bfe6d2; } .matted .pane { border-color: #0000; box-shadow: 0 14px 30px -10px rgb(4 26 18 / .6), 0 2px 5px rgb(4 26 18 / .35); } .matted .pane.lit { box-shadow: 0 0 0 5px #f2d45c, 0 14px 30px -10px rgb(4 26 18 / .6); }
 
 /* tile view (sections.js tiler) */
-.canvas.tiled { background: var(--side) !important; }
+.canvas.tiled:not(.matted) { background: var(--side) !important; }
 .canvas.tiled :is(.wires, .port) { display: none; }
-.canvas.tiled .pane { border-radius: 0; border-color: #0000; box-shadow: 0 0 0 1px var(--line); }
+.canvas.tiled .pane { border-radius: 0; border-color: #0000; box-shadow: 0 0 0 1px var(--line), 0 0 0 1px var(--term); }
 /* the toolbar gets out of the grid's way */
 .tiled ~ .tools { opacity: 0; pointer-events: none; }
 
@@ -113,6 +113,9 @@
 .tab { display: flex !important; align-items: center; gap: 7px; height: 28px; padding: 0 9px !important; border-radius: 8px; color: var(--t2) !important; white-space: nowrap; } .tab.on { background: var(--sel) !important; color: var(--t1) !important; }
 .tablist { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; overflow: auto hidden; mask: linear-gradient(90deg, #000 calc(100% - 28px), #0000); } .tab { position: relative; flex: none; } .tab + .tab::before { content: ""; position: absolute; left: -5px; top: 7px; width: 1px; height: 14px; background: var(--line); } .tab.on::before, .tab.on + .tab::before { opacity: 0; }
 .tab:not(.on) > i { display: none; } .tab i { display: grid; margin-right: -4px; } .tab i .i { width: 12px; }
+/* What can be clicked lights up under the mouse. */
+:is(button.row, .tab, .tabs .ib[data-all]) { transition: background-color .15s, color .15s; }
+@media (hover: hover) { :is(button.row, .tab, .tabs .ib[data-all]):not(.on):hover { background: rgb(var(--f) / .08) !important; color: var(--t1) !important; } .tab:not(.on):hover::before, .tab:hover + .tab::before { opacity: 0; } .tab i:hover { color: var(--t1); } }
 .orch { right: 10px; top: 10px; bottom: 10px; width: 276px; display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; }
 .orch .hd { display: flex; align-items: center; gap: 6px; height: 44px; flex: none; padding: 0 8px 0 14px; } .orch .hd b { font-weight: 400; } .orch .hd > .i { width: 12px; }
 .talk { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 13px; padding: 8px 14px; } .talk > * { flex: none; }
