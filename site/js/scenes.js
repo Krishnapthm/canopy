@@ -27,20 +27,21 @@ function point(self, canvas, { from, to, target, drag, text, agent, mark, fixed,
   // Before it marks anything the pointer rests on each `tour` element in turn, which lights up with its name, as an inspector does.
   const hover = body.querySelector('.hover'), dwell = .9, first = .4 - tour.length * dwell;
   const lead = self.when(sent) - 6.6;
-  let at, go, field, lines, stops;
+  let at, go, field, lines, stops, inner;
   return (now) => {
     const t = now - lead;
     on(body, now > self.when(fixed, true));
-    // Measured once the page has settled where the user reads it.
-    if (!at && (tour.length || t > .3) && body.getBoundingClientRect().width) {
-      const el = body.querySelector(target);
-      at = spot(el, body);
-      const w = body.offsetWidth, below = at.y + at.h + 150 < body.offsetHeight;
-      card.style.left = `${clamp(at.x + at.w - 250, 10, w - 280)}px`;
-      card.style.top = `${below ? at.y + at.h + 12 : at.y - 112}px`;
-      words.firstChild.textContent = text; // the button is where the whole comment leaves it
-      go = spot(send, body);
-      field = spot(words, body);
+    // Read off the page on every frame of the scene: the pane changes size as the panes line up.
+    if (t > Math.min(first, 0) - .2 && t < 6.2 && body.getBoundingClientRect().width) {
+      if (!inner) {
+        words.firstChild.textContent = text; // the card at its full size, with the button where the whole comment leaves it
+        inner = { h: card.offsetHeight, go: spot(send, card), field: spot(words, card) };
+      }
+      at = spot(body.querySelector(target), body);
+      const below = at.y + at.h + 12 + inner.h < body.offsetHeight - 6, x = clamp(at.x + at.w - 250, 10, body.offsetWidth - 280), y = below ? at.y + at.h + 12 : at.y - inner.h - 12;
+      card.style.left = `${x}px`;
+      card.style.top = `${y}px`;
+      [go, field] = [inner.go, inner.field].map((r) => ({ ...r, x: r.x + x, y: r.y + y }));
       lines = drag === 'text' ? [...body.querySelectorAll(':is(.md, .paper) :is(h1, h2, h3, h5, p, li, td, .job)')].map((l) => spot(l, body)) : [];
       stops = [...tour, target].map((q) => { const el = body.querySelector(q); return { ...spot(el, body), name: [el.localName, ...el.classList].slice(0, 2).join('.') }; });
     }
@@ -63,7 +64,7 @@ function point(self, canvas, { from, to, target, drag, text, agent, mark, fixed,
       // The last name is the marked element's own; it stays until the comment opens.
       const seen = i < tour.length ? (move > .7 ? q : stops[i - 1]) : aim > .8 ? q : stops[i - 1];
       hover.style.opacity = seen && t < 2.3 ? 1 : 0;
-      if (seen) { Object.assign(hover.style, { left: `${seen.x}px`, top: `${seen.y}px`, width: `${seen.w}px`, height: `${seen.h}px` }); hover.firstChild.textContent = seen.name; }
+      if (seen) { Object.assign(hover.style, { left: `${seen.x}px`, top: `${seen.y}px`, width: `${seen.w}px`, height: `${seen.h}px` }); hover.firstChild.textContent = seen.name; hover.classList.toggle('low', seen.y < 24); }
     }
     const [x, y] = [0, 1].map((i) => mix(mix(mix([x0, y0][i], a[i], aim), b[i], p), [go.x + go.w * .6, go.y + go.h * .5][i], press));
     ptr.style.transform = `translate(${x}px,${y}px)`;
@@ -86,9 +87,9 @@ const HOOKS = {
       on: (b, done) => { badge.firstChild.textContent = done ? '12 min late' : 'on time'; badge.classList.toggle('late', done); } });
     // Then the same page at a phone's size.
     return (t) => {
-      run(t);
       web.classList.toggle('narrow', t > small + .4);
       web.classList.toggle('stacked', t > fix + .2);
+      run(t); // after the page has its size back, it is measured
       web.style.filter = shots.some((s) => t > s && t < s + .22) ? 'brightness(1.4)' : '';
     };
   },
