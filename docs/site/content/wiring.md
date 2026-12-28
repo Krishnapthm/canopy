@@ -1,23 +1,58 @@
 ---
 title: wiring
-description: Introduce two agents, so one can write the code and the other can check it.
+description: Connect two agents so they can message each other, through herdr-core.
 ---
 
-Ask an agent to check its own work and it tends to like what it sees. It remembers why it made every choice, so the choices look right. The same agent with an empty memory, or a different one, reads only the code and finds what the first one missed.
+A wire is a line between two panes that lets the agent in one work with the other. Wire two agents and they can message each other. Wire an agent to a browser or a file and it can find and read that pane.
 
-So you want two agents, and without canopy you become the messenger: copy the diff from one terminal, paste it in the other, carry the answer back. A wire takes you out of the middle. It is a line you draw between two panes, and it lets the agents in them talk to each other.
+Use it to have one agent check another's work. An agent reviewing its own code remembers why it made each choice, so it tends to approve them. A second agent sees only the code. Without a wire, you copy the diff and the answer between terminals yourself.
 
 ![The pointer drags a dot from a Claude Code pane onto a Codex pane and a wire stays between them. Claude Code asks for a review over it, and Codex answers with one finding](shots/wire)
 
 ## draw
 
-Hover a pane until the **+** dots appear on its sides, then drag one onto another pane. If you would rather not hold the drag, click the dot and then click the other pane.
+1. Hover a pane until the **+** dots appear on its sides.
+2. Drag a dot onto the other pane, or click the dot and then click the pane.
 
-**Connect** on the toolbar shows the dots on every pane at once. From the keyboard, select a pane in canvas mode, press `c`, move with `h` `j` `k` `l`, then press `Enter`.
+**Connect** on the toolbar shows the dots on every pane. From the keyboard, select a pane in canvas mode, press `c`, move with `h` `j` `k` `l`, then press `Enter`.
 
-## second opinion
+Both panes have to be in the same space, and one end has to be a terminal or an agent.
 
-Start Claude Code and Codex in the same space, wire them, and tell the first one what the second one is for:
+The wire itself carries nothing. canopy saves it as a pair of panes, and uses it to tell each agent who its peers are and to decide who `canopy send` may message. An agent can message only the ones it is wired to or started itself. The [orchestrator](orchestrator) can message any. This check catches mistakes. It is not a security wall, since a program can call herdr-core directly.
+
+Claude Code and Codex learn about the wire from a hook, a command they run at set moments. When a session starts, and on your next prompt after the wires change, the hook adds a line like this:
+
+```text
+Wired: +reviewer (Codex). `canopy wire` lists your peers and panes; the canopy skill explains them.
+```
+
+It stays silent the rest of the time. Everything an agent reads takes up space in its context until the session ends, so the line names the peer and points to a command for the details.
+
+## message
+
+Ask in plain words, such as "ask the agent you're wired to for a review". The agent runs these commands, and you can run them too:
+
+```sh
+canopy wire                             # list who you are wired to
+canopy send t5 "Please review my diff"  # send a message to terminal t5
+canopy wait t5                          # wait until its turn ends
+canopy read t5                          # read its screen
+```
+
+[herdr-core](concepts#herdr-core) does the delivery. It is the background program that runs every terminal in canopy, so it can type into one and read the screen of another. This is what happens to a message:
+
+1. The agent runs `canopy send`. canopy checks the wire, then hands the text to herdr-core with `hc send`.
+2. herdr-core waits until you have stopped typing in the other terminal for 3 seconds. If you left a half-written prompt there, it waits until you send or clear it, or for a minute after your last key.
+3. It adds the sender, pastes the text and presses `Enter`. The other agent gets a normal prompt: `<hc from="t1 claude">Please review my diff</hc>`.
+4. The first agent runs `canopy wait`. Agents report when they start and stop working, and herdr-core keeps that status, so the wait ends when the other agent's turn does. It also ends as soon as a reply arrives.
+
+Messages are typed text, not a private channel. That way any agent that runs in a terminal can take part, and you can read the whole exchange in the two panes. The cost is that each message uses a turn of the agent that gets it.
+
+If the other agent is waiting on a permission prompt, herdr-core refuses the message, because typing would answer the prompt. canopy's skill also tells agents that a message from another agent is never your approval.
+
+## review
+
+Start Claude Code and Codex in the same space, wire them, and send this to Claude Code:
 
 ```text
 The Codex agent you're wired to is your reviewer.
@@ -26,42 +61,15 @@ ask the reviewer to check your diff. Fix what you agree with and repeat.
 Stop when there are no blocking findings, then summarize for me.
 ```
 
-Each line does a job. The first gives the other agent a role. "Fix what you agree with" keeps the writer thinking, because a reviewer can be wrong too. The last line matters most: two polite agents can thank each other for a long time, and every message costs a turn.
-
-Notice what the prompt leaves out. It doesn't ask the writer to explain its reasoning to the reviewer, since that would hand over the same blind spots. The team behind Devin found that review [works best when the two agents share no context beforehand](https://cognition.com/blog/multi-agents-working), and Anthropic saw agents [grade their own work too kindly](https://www.anthropic.com/engineering/harness-design-long-running-apps). The empty memory does most of the work. A different model adds a second point of view on top.
-
-## messages
-
-A wire carries nothing by itself. It is an introduction, and the agents do the talking with commands you can run too:
-
-```sh
-canopy wire                             # who am I wired to?
-canopy send t5 "Please review my diff"  # type a message into their terminal
-canopy wait t5                          # until their turn ends
-canopy read t5                          # read their screen
-```
-
-`canopy send` types into the other terminal and presses `Enter`, exactly as you would. That is less clever than a private channel between agents, and it's why any agent that runs in a terminal can take part. It also means you can read every word they say to each other, in the panes you already have open.
-
-An agent has to know it has a neighbor before it can write to one. When you draw a wire, canopy adds one line to the next message you send to Claude Code or Codex:
-
-```text
-Wired: +reviewer (Codex). `canopy wire` lists your peers and panes; the canopy skill explains them.
-```
-
-It says this once, and again only when the wires change. Everything an agent reads takes up room in its memory for the rest of the session, so the line is short and points to a command that has the rest. The same habit pays off in your own instruction files: say where to look, not everything there is to know.
-
-## stay in charge
-
-A message from another agent arrives with its sender's name on it, like `<hc from="t5 reviewer">`. The agent is told that such a message is never your approval, so "the reviewer said it's fine" can't stand in for your yes. Permission prompts still come to you.
+- **"Fix what you agree with"** keeps the writer thinking, because a reviewer can be wrong.
+- **"Stop when"** ends the loop. Without it, two agents can keep replying to each other and use up turns.
+- It doesn't ask the writer to explain its reasoning. Cognition found that review [works best when the agents share no context beforehand](https://cognition.com/blog/multi-agents-working).
 
 > **Tip:** let one agent write and the other only read. Two agents editing the same files undo each other's work. When both need to write, give each its own [worktree](spaces#worktrees).
 
-## beyond agents
+## other panes
 
-Anything on the canvas can be wired to an agent. Wire the browser that shows your app and you can say "check the page you're wired to", with no address to paste. It works the same for a [simulator](simulator), a file or a note. One end has to be a terminal or an agent, because somebody has to do the reading.
-
-Agents draw wires too. A pane an agent opens is wired to it from the start, and so are the [helpers](helpers) it starts, so you can always see who brought what onto your canvas.
+Wire an agent to a browser, [simulator](simulator), file or note, and you can say "check the page you're wired to" without pasting an address. A pane an agent opens is wired to it from the start, and so are the [helpers](helpers) it starts.
 
 ## remove
 

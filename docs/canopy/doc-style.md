@@ -29,12 +29,18 @@ Every page serves this, and none of them recites it. It is told once, on the vis
 The docs also teach harness engineering: shaping what surrounds a model (its tools, context,
 checks and limits) so its work can be trusted. The lesson lives inside the explanation.
 
-- Open with the problem the reader has, in their words. Then the feature, as the answer to it.
+- This is technical documentation. The first sentence says what the thing is, the next ones why someone
+  wants it. No story, no scene setting, no build-up, and no sentence about the page or section itself.
+- Then how to do it, in steps. Explain how it works inside those steps, where the reader meets it.
+- Name the part that does the work. If herdr-core, a hook or another program is behind a feature, say so,
+  say what it does there, and link it.
 - Give the reason in the sentence that states the fact: "`canopy send` types into the terminal,
   and it's why any agent can take part". Never a heading like "how it works" or "why we built it".
 - One or two ideas per page, each one the reader can use outside canopy too. Put the idea where
   it explains something on the page, or leave it out.
-- Take reasons from the code, its comments, docs/canopy or the maintainer. Never invent one.
+- Read the code before writing: canopy's, and herdr-core's at the installed version when it is involved.
+  Other docs, help text and notes only say where to look. Trace the feature from the click or command to
+  its effect, and check every sentence against that. Never invent a reason.
 - Say what a choice costs as well as what it gives.
 - An outside link backs up a claim, two per page at most. Use first-party engineering writing
   from the last year or so (Anthropic, OpenAI, Cursor and Grok Build, Cognition, Lauren Tan,

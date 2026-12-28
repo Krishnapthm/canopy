@@ -54,9 +54,9 @@ Read AGENTS.local.md too when present.
   See Changelog below. Preserve LICENSE and THIRD-PARTY-NOTICES.
 - Docs travel with the change. Whoever touches a feature updates its page in
   docs/site/content/ (and docs/site/content/meta.json when adding one) and the
-  doc comments in the same change. Every feature gets the same treatment: the
-  problem it solves, how to use it, the reason it was built that way woven into
-  the text, and a picture drawn from the site's parts (docs/site/scenes) when
+  doc comments in the same change. Every feature gets the same treatment, written
+  from the code and not from other docs: what it is, why someone wants it, how to
+  use it with how it works explained inside the steps, and a picture drawn from the site's parts (docs/site/scenes) when
   words can't show it. The docs cover macOS only until Linux is tested. Follow
   docs/canopy/doc-style.md, which holds the vision and the voice, and put each fact on the page
   docs/canopy/doc-owners.md names. The site is published from main to
