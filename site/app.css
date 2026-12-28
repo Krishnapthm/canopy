@@ -65,7 +65,8 @@
 .port { position: absolute; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgb(var(--f) / .45); background: var(--raised); opacity: 0; transition: opacity .15s; pointer-events: none; }
 .port .i { width: 9px; height: 9px; stroke-width: 2.2; }
 .port.n { left: calc(50% - 8px); top: -9px; } .port.s { left: calc(50% - 8px); bottom: -9px; } .port.e { right: -9px; top: calc(50% - 8px); } .port.w { left: -9px; top: calc(50% - 8px); }
-.canvas.live .pane { cursor: grab; } .canvas.live .pane.held { cursor: grabbing; box-shadow: var(--sh), 0 30px 60px -20px rgb(0 0 0 / .4); }
+/* The canvas holds the pointer during a drag, so it carries the closed hand. */
+.canvas.live .pane { cursor: grab; } .canvas.live:has(.held), .canvas.live .pane.held { cursor: grabbing; } .canvas.live .pane.held { box-shadow: var(--sh), 0 30px 60px -20px rgb(0 0 0 / .4); }
 @media (hover: hover) { .canvas.live .pane:hover .port { opacity: 1; } }
 
 /* terminals */
