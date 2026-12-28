@@ -44,6 +44,7 @@ describe("CLI examples", () => {
     ]);
     expect(checkMarkdown("docs/example.md", "~~~sh\ncanopy do pane.split \\\n  --wat right\n~~~", ref)).toEqual(["docs/example.md:2: unknown flag for do: --wat"]);
     expect(checkMarkdown("README.md", "Plain prose canopy wat is not code.", ref)).toEqual([]);
+    expect(checkMarkdown("README.md", "```text\n└─ canopy   the window\n```\n\n```sh\ncanopy wat\n```", ref)).toEqual(["README.md:6: unknown command or flag: wat"]);
   });
 });
 

@@ -93,14 +93,16 @@ export function checkMarkdown(file: string, source: string, ref: Reference): str
   const errors: string[] = [];
   const lines = source.split("\n");
   let fence: string | undefined;
+  let prose = false; // a `text` block is a drawing or output, never a command
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const marker = line.trim().match(/^(`{3,}|~{3,})/);
     if (marker) {
-      if (!fence) fence = marker[1];
+      if (!fence) { fence = marker[1]; prose = /^[`~]+text\b/.test(line.trim()); }
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = undefined;
       continue;
     }
+    if (fence && prose) continue;
     const snippets = fence ? [line] : [...line.matchAll(/`([^`]+)`/g)].map(m => m[1]);
     for (let snippet of snippets) {
       const at = i + 1;
