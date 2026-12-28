@@ -16,13 +16,15 @@ const spot = (el, root) => {
 
 /* A person marks `target` in one pane, says what is wrong and sends it down the wire while the agent finishes what
    it was doing. The agent has it at 6 s after `lead`, which is counted back from the prompt that carries it. */
-function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, sent }) {
+function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, sent, tour = [] }) {
   const body = canvas.panes[from].el.querySelector('.body');
-  body.insertAdjacentHTML('beforeend', comment(text, agent) + pointer);
+  body.insertAdjacentHTML('beforeend', comment(text, agent) + pointer + (tour.length ? '<i class="hover"><b></b></i>' : ''));
   const card = body.querySelector('.cm'), words = card.querySelector('p'), send = card.querySelector('[data-send]'), ptr = body.querySelector('.ptr');
   words.innerHTML = '<span></span><i class="caret"></i>';
+  // Before it marks anything the pointer rests on each `tour` element in turn, which lights up with its name, as an inspector does.
+  const hover = body.querySelector('.hover'), dwell = .9, first = .4 - tour.length * dwell;
   const lead = self.when(sent) - 6.6;
-  let at, go;
+  let at, go, stops;
   return (now) => {
     const t = now - lead;
     if (!at && body.getBoundingClientRect().width) {
@@ -31,16 +33,28 @@ function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, s
       card.style.left = `${clamp(at.x + at.w - 250, 10, w - 280)}px`;
       card.style.top = `${below ? at.y + at.h + 12 : at.y - 112}px`;
       go = spot(send, body);
+      stops = [...tour, target].map((q) => { const el = body.querySelector(q); return { ...spot(el, body), name: [el.localName, ...el.classList].slice(0, 2).join('.') }; });
     }
     if (!at) return;
-    const shown = step(t, 2.3, 2.6) * (1 - step(t, 5.5, 5.8)), aim = step(t, .3, 1.4), press = step(t, 4.7, 5.2);
+    const shown = step(t, 2.3, 2.6) * (1 - step(t, 5.5, 5.8)), aim = step(t, .4, 1.1), press = step(t, 4.7, 5.2);
     mark(body, step(t, 1.4, 2.2), at, t);
     card.style.opacity = shown;
     card.style.transform = `translateY(${(1 - shown) * 8}px)`;
     words.firstChild.textContent = text.slice(0, Math.round(text.length * clamp((t - 2.6) / 2)));
-    ptr.style.opacity = step(t, .2, .6) * (1 - step(t, 5.6, 6));
-    const tx = at.x + at.w * .8, ty = at.y + at.h * .7;
-    ptr.style.transform = `translate(${mix(mix(body.offsetWidth * .7, tx, aim), go.x + go.w * .6, press)}px,${mix(mix(body.offsetHeight * .8, ty, aim), go.y + go.h * .5, press)}px)`;
+    const appear = tour.length ? first : .2;
+    ptr.style.opacity = step(t, appear, appear + .4) * (1 - step(t, 5.6, 6));
+    const rest = (q) => [q.x + q.w * .62, q.y + q.h * .6];
+    let [x0, y0] = [body.offsetWidth * .7, body.offsetHeight * .8], [tx, ty] = rest(stops.at(-1));
+    if (hover) {
+      const i = Math.floor(clamp((t - first) / dwell, 0, tour.length)), q = stops[i], move = step(t, first + i * dwell, first + i * dwell + .45);
+      const [ax, ay] = i ? rest(stops[i - 1]) : [x0, y0];
+      [x0, y0] = i < tour.length ? [mix(ax, rest(q)[0], move), mix(ay, rest(q)[1], move)] : rest(stops[i - 1]);
+      // The last name is the marked element's own; it stays until the comment opens.
+      const seen = i < tour.length ? (move > .7 ? q : stops[i - 1]) : aim > .8 ? q : stops[i - 1];
+      hover.style.opacity = seen && t < 2.3 ? 1 : 0;
+      if (seen) { Object.assign(hover.style, { left: `${seen.x}px`, top: `${seen.y}px`, width: `${seen.w}px`, height: `${seen.h}px` }); hover.firstChild.textContent = seen.name; }
+    }
+    ptr.style.transform = `translate(${mix(mix(x0, tx, aim), go.x + go.w * .6, press)}px,${mix(mix(y0, ty, aim), go.y + go.h * .5, press)}px)`;
     canvas.send(`${from}-${to}`, t > 5.35 && t < 6.3 ? step(t, 5.35, 6.3) : null);
     on(body, now > self.when(fixed, true));
   };
@@ -49,10 +63,11 @@ function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, s
 const HOOKS = {
   eta: (self, canvas) => {
     const web = canvas.panes.web.el.querySelector('.web'), badge = web.querySelector('[data-pick]');
-    badge.innerHTML = '<span></span><i class="pick"></i>';
+    badge.innerHTML = '<span></span>';
+    const row = badge.closest('tr');
     const small = self.when(/viewport/), fix = self.when(/table.css/, true), shots = [self.when(/pane shot/) + .6, fix + .6];
-    const run = point(self, canvas, { from: 'web', to: 'eta', target: '[data-pick]', agent: 'claude', text: 'Marta is 12 minutes behind. This should say late.', sent: /span.badge/, fixed: /test eta/,
-      mark: (b, p, at, t) => { badge.lastChild.style.opacity = p * (1 - step(t, 6, 6.5)); },
+    const run = point(self, canvas, { from: 'web', to: 'eta', target: 'tr:has([data-pick])', tour: ['.bar1', '.kpis', '.mapbox'], agent: 'claude', text: 'Marta is 12 minutes behind. This should say late.', sent: /dispatch tr/, fixed: /test eta/,
+      mark: (b, p, at, t) => { row.style.setProperty('--picked', p * (1 - step(t, 6, 6.5))); },
       on: (b, done) => { badge.firstChild.textContent = done ? '12 min late' : 'on time'; badge.classList.toggle('late', done); } });
     // Then the same page at a phone's size.
     return (t) => {

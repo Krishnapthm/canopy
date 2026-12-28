@@ -78,8 +78,8 @@ here
 $ canopy pane read p4 [1.6s]
 * The page is up beside me and reads live data. Click anything you want changed.
 done
-wait 4
-^ @localhost:3000/dispatch span.badge "on time"  Marta is 12 minutes behind. This should say late.
+wait 6
+^ @localhost:3000/dispatch tr "on time"  Marta is 12 minutes behind. This should say late.
 search on time
 read apps/web/lib/eta.ts
 * The badge compares against the time we promised in the morning, so it never sees a delay.
