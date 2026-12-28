@@ -1,14 +1,17 @@
 //! The segmented control (Files, Changes, Comments) and the tab strip.
 
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
-use gpui::{AnyElement, AnyView, App, ElementId, IntoElement, MouseButton, Pixels, Point, RenderOnce, Role, SharedString, StyleRefinement, Window, div, prelude::*};
+use gpui::{AnyElement, AnyView, App, Bounds, CursorStyle, DispatchPhase, ElementId, Hsla, IntoElement, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, Role, SharedString, StyleRefinement, Window, canvas, div, prelude::*, px};
 
-use crate::{Icon, Label, Tokens, u};
+use gpui_base::transition;
+
+use crate::{Icon, Label, Tokens, css_transition, u};
 
 type OnPick = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 type OnAction = Rc<dyn Fn(&mut Window, &mut App)>;
 type OnMenu = Rc<dyn Fn(Point<Pixels>, &mut Window, &mut App)>;
+type OnMove = Rc<dyn Fn(usize, usize, &mut Window, &mut App)>;
 type Tip = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 
 /// A few choices, one of them on.
@@ -81,19 +84,41 @@ impl Tab {
     pub fn on_menu(mut self, f: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static) -> Self { self.on_menu = Some(Rc::new(f)); self }
 }
 
+/// How far a held tab goes before the press is a drag and no longer a click.
+const DRAG_START: f32 = 4.;
+
+/// A tab the pointer holds: where the press was, and the place letting go would give the tab, once
+/// it moved.
+#[derive(Clone, PartialEq)]
+struct Held { id: SharedString, from: f32, to: Option<usize> }
+
+/// Where the tab at `at` goes when let go at `x`: past every neighbor whose middle the pointer
+/// crossed, but not among the first `fixed`.
+fn slot(at: usize, x: f32, middles: &[f32], fixed: usize) -> usize {
+    let mut to = at;
+    while to + 1 < middles.len() && x > middles[to + 1] { to += 1; }
+    while to > fixed && x < middles[to - 1] { to -= 1; }
+    to
+}
+
 /// A row of tabs. The open one shows its whole name (up to 220); the others shrink together and
 /// fade. The first never shrinks: it is the one that is always there.
 #[derive(IntoElement)]
-pub struct TabStrip { id: SharedString, height: f32, selected: usize, tabs: Vec<Tab>, trailing: Option<AnyElement>, style: StyleRefinement }
+pub struct TabStrip { id: SharedString, height: f32, selected: usize, tabs: Vec<Tab>, trailing: Option<AnyElement>, on_move: Option<(usize, OnMove)>, mark: Option<(Hsla, bool)>, style: StyleRefinement }
 
 impl TabStrip {
     /// `height` of a tab, CSS px.
     pub fn new(id: impl Into<SharedString>, height: f32, selected: usize) -> Self {
-        Self { id: id.into(), height, selected, tabs: vec![], trailing: None, style: StyleRefinement::default() }
+        Self { id: id.into(), height, selected, tabs: vec![], trailing: None, on_move: None, mark: None, style: StyleRefinement::default() }
     }
     pub fn tabs(mut self, tabs: impl IntoIterator<Item = Tab>) -> Self { self.tabs.extend(tabs); self }
     /// What follows the last tab (a new tab button). It keeps its size while the tabs shrink.
     pub fn trailing(mut self, element: impl IntoElement) -> Self { self.trailing = Some(element.into_any_element()); self }
+    /// Holding a tab, moving it and letting go asks for a new order: the tab at `from` goes to
+    /// `to`. Until then a bar shows where. The first `fixed` tabs stay where they are.
+    pub fn on_move(mut self, fixed: usize, f: impl Fn(usize, usize, &mut Window, &mut App) + 'static) -> Self { self.on_move = Some((fixed, Rc::new(f))); self }
+    /// The bar's color (`Tokens::info` without this), and whether it glides from place to place.
+    pub fn mark(mut self, color: Hsla, glides: bool) -> Self { self.mark = Some((color, glides)); self }
 }
 
 impl Styled for TabStrip {
@@ -104,13 +129,60 @@ impl RenderOnce for TabStrip {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = Tokens::of(cx);
         let over = window.use_keyed_state((ElementId::from(self.id.clone()), "over"), cx, |_, _| None::<usize>);
-        let hovered = *over.read(cx);
-        let mut root = div().flex().items_center().min_w_0().overflow_hidden().text_size(u(13.)).line_height(u(18.));
+        let held = window.use_keyed_state((ElementId::from(self.id.clone()), "held"), cx, |_, _| None::<Held>);
+        let places = window.use_keyed_state((ElementId::from(self.id.clone()), "places"), cx, |_, _| Rc::new(RefCell::new(Vec::<Bounds<Pixels>>::new()))).read(cx).clone();
+        let holding = held.read(cx).clone().and_then(|h| Some((self.tabs.iter().position(|tab| tab.id == h.id)?, h)));
+        // While a tab is dragged it is the lit one, whatever the pointer crosses.
+        let hovered = match &holding { Some((i, h)) if h.to.is_some() => Some(*i), _ => *over.read(cx) };
+        let count = self.tabs.len();
+        let fixed = self.on_move.as_ref().map_or(count, |(fixed, _)| *fixed);
+        let dragged = holding.as_ref().filter(|(_, h)| h.to.is_some()).map(|(i, _)| *i);
+        // Between the two tabs it would stand between; none where letting go changes nothing.
+        let mark = holding.as_ref().and_then(|(i, h)| Some((*i, h.to.filter(|to| to != i && *to < count)?))).and_then(|(i, to)| {
+            let places = places.borrow();
+            let (half_gap, wide) = (u(3.5).to_pixels(window.rem_size()), px(2.));
+            let edge = if to > i { places.get(to)?.right() + half_gap } else { places.get(to)?.left() - half_gap };
+            Some(edge - places.first()?.left() - wide / 2.)
+        }).map(|x| {
+            let (color, glides) = self.mark.unwrap_or((t.info, true));
+            let x = transition((ElementId::from(self.id.clone()), "mark"), f32::from(x), css_transition(if glides { 140 } else { 0 }), window, cx);
+            let selector = format!("{}-mark", self.id);
+            div().debug_selector(move || selector).absolute().left(px(x)).top(u(3.)).bottom(u(3.)).w(px(2.)).rounded_full().bg(color)
+        });
+        let drag = holding.zip(self.on_move).map(|((i, h), (_, on_move))| {
+            let (held, places) = (held.clone(), places.clone());
+            canvas(|_, _, _| {}, move |_, _, window, _| {
+                if h.to.is_some() { window.set_window_cursor_style(CursorStyle::ClosedHand); }
+                let up = held.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Capture { return; }
+                    // Let go outside the window: no button is down, and no mouse-up came.
+                    if e.pressed_button != Some(MouseButton::Left) { return held.update(cx, |held, cx| { *held = None; cx.notify(); }); }
+                    cx.stop_propagation();
+                    let Some(now) = held.read(cx).clone() else { return };
+                    let x = f32::from(e.position.x);
+                    if now.to.is_none() && (x - now.from).abs() <= DRAG_START { return; }
+                    let middles: Vec<f32> = places.borrow().iter().take(count).map(|b| b.center().x.into()).collect();
+                    let next = Held { to: Some(slot(i, x, &middles, fixed)), ..now.clone() };
+                    if next != now { held.update(cx, |held, cx| { *held = Some(next); cx.notify(); }); }
+                });
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| if phase == DispatchPhase::Capture && e.button == MouseButton::Left {
+                    let to = up.read(cx).as_ref().and_then(|h| h.to);
+                    if let Some(to) = to.filter(|to| *to != i && *to < count) { on_move(i, to, window, cx); }
+                    // The click of this release still has to see that the tab moved.
+                    let up = up.clone();
+                    cx.defer(move |cx| up.update(cx, |held, cx| { *held = None; cx.notify(); }));
+                });
+            }).absolute().size_0()
+        });
+        let mut root = div().relative().flex().items_center().min_w_0().overflow_hidden().text_size(u(13.)).line_height(u(18.));
         root.style().refine(&self.style);
         // A line stands between two tabs only while neither has a fill.
         let filled = |i: usize| i == self.selected || hovered == Some(i);
         let trailing = self.trailing.map(|element| div().flex_none().ml(u(6.)).child(element));
-        root.id(self.id.clone()).role(Role::TabList).children(self.tabs.into_iter().enumerate().map(|(i, tab)| {
+        root.on_children_prepainted(move |bounds, _, _| *places.borrow_mut() = bounds).id(self.id.clone()).role(Role::TabList)
+            .children(self.tabs.into_iter().enumerate().map(|(i, tab)| {
+            let (press, click, name) = (held.clone(), held.clone(), tab.id.clone());
             let (on, hot, over) = (i == self.selected, hovered == Some(i), over.clone());
             let fill = if on { Some(t.selected) } else if hot { Some(t.accent) } else { None };
             let behind = fill.map_or(t.surfaces.bar.background, |fill| t.surfaces.bar.background.blend(fill));
@@ -122,6 +194,8 @@ impl RenderOnce for TabStrip {
                 .map(|d| if on { d.flex_none().max_w(u(220.)) } else if i == 0 { d.flex_none() } else { d.flex_shrink(1.).flex_grow_0().flex_basis(u(168.)).min_w_0() })
                 .text_color(if fill.is_some() { t.foreground } else { t.muted_foreground })
                 .when_some(fill, |d, fill| d.bg(fill))
+                // The held one steps back, so the bar is what the eye follows.
+                .when(dragged == Some(i), |d| d.opacity(0.5))
                 .focus_visible(|d| d.bg(t.selected))
                 .when(i > 0 && !filled(i) && !filled(i - 1), |d| d.child(
                     div().absolute().left(u(-4.)).top(u(7.)).bottom(u(7.)).w(gpui::px(1.)).bg(t.border)))
@@ -143,11 +217,15 @@ impl RenderOnce for TabStrip {
                     if *over != next { *over = next; cx.notify(); }
                 }))
                 // The strip drags the window; a tab does not.
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Left, move |e, _, cx| {
+                    cx.stop_propagation();
+                    if i < fixed { return; }
+                    press.update(cx, |held, cx| { *held = Some(Held { id: name.clone(), from: e.position.x.into(), to: None }); cx.notify(); });
+                })
                 .when_some(tab.tooltip, |d, tip| d.tooltip(move |window, cx| tip(window, cx)))
-                .when_some(tab.on_click, |d, f| d.on_click(move |_, window, cx| f(window, cx)))
+                .when_some(tab.on_click, |d, f| d.on_click(move |_, window, cx| if !click.read(cx).as_ref().is_some_and(|h| h.to.is_some()) { f(window, cx) }))
                 .when_some(tab.on_menu, |d, f| d.on_mouse_down(MouseButton::Right, move |e, window, cx| { cx.stop_propagation(); f(e.position, window, cx) }))
-        })).children(trailing)
+        })).children(trailing).children(mark).children(drag)
     }
 }
 
@@ -155,8 +233,52 @@ impl RenderOnce for TabStrip {
 mod tests {
     use super::*;
     use crate::testing::{draw, open};
-    use gpui::{Modifiers, TestAppContext, px};
-    use std::cell::RefCell;
+    use gpui::{Modifiers, TestAppContext};
+
+    #[gpui::test]
+    fn a_held_tab_moves_past_its_neighbors_but_not_the_fixed_one_and_does_not_open(cx: &mut TestAppContext) {
+        let order = Rc::new(RefCell::new(vec!["canvas", "a", "bee_with_a_longer_name", "c"]));
+        let clicks = Rc::new(RefCell::new(vec![]));
+        let (shown, seen) = (order.clone(), clicks.clone());
+        let cx = open(cx, move |_, _| {
+            let names = shown.borrow().clone();
+            let (order, clicks) = (shown.clone(), seen.clone());
+            div().w(px(600.)).child(TabStrip::new("strip", 30., 0)
+                .tabs(names.into_iter().map(|name| { let clicks = clicks.clone(); Tab::new(name, name).on_click(move |_, _| clicks.borrow_mut().push(name)) }))
+                .on_move(1, move |from, to, window, _| { let tab = order.borrow_mut().remove(from); order.borrow_mut().insert(to, tab); window.refresh(); }))
+        });
+        let none = Modifiers::default();
+        let middle = |cx: &mut gpui::VisualTestContext, id| { draw(cx); cx.debug_bounds(id).unwrap().center() };
+        let from = middle(cx, "a");
+        cx.simulate_mouse_down(from, MouseButton::Left, none);
+        draw(cx);
+        let bee = cx.debug_bounds("bee_with_a_longer_name").unwrap();
+        cx.simulate_mouse_move(bee.center() + gpui::point(px(3.), px(0.)), MouseButton::Left, none);
+        draw(cx);
+        let bar = cx.debug_bounds("strip-mark").unwrap();
+        assert!(bar.left() >= bee.right() && bar.right() <= cx.debug_bounds("c").unwrap().left(), "the bar stands behind the tab it would pass");
+        assert_eq!(*order.borrow(), ["canvas", "a", "bee_with_a_longer_name", "c"], "nothing moves until it is let go");
+        cx.simulate_mouse_move(from, MouseButton::Left, none);
+        draw(cx);
+        assert!(cx.debug_bounds("strip-mark").is_none(), "no bar where nothing would change");
+        cx.simulate_mouse_move(bee.center() + gpui::point(px(3.), px(0.)), MouseButton::Left, none);
+        cx.simulate_mouse_up(bee.center(), MouseButton::Left, none);
+        assert_eq!(*order.borrow(), ["canvas", "bee_with_a_longer_name", "a", "c"]);
+        let last = middle(cx, "c");
+        cx.simulate_mouse_down(last, MouseButton::Left, none);
+        draw(cx);
+        cx.simulate_mouse_move(gpui::point(px(1.), last.y), MouseButton::Left, none);
+        draw(cx);
+        assert!(cx.debug_bounds("strip-mark").unwrap().left() >= cx.debug_bounds("canvas").unwrap().right(), "and it stops behind the fixed tab");
+        cx.simulate_mouse_up(gpui::point(px(1.), last.y), MouseButton::Left, none);
+        draw(cx);
+        assert_eq!(*order.borrow(), ["canvas", "c", "bee_with_a_longer_name", "a"]);
+        assert!(cx.debug_bounds("strip-mark").is_none());
+        let at = middle(cx, "a");
+        assert!(clicks.borrow().is_empty(), "a drag is not a click");
+        cx.simulate_click(at, none);
+        assert_eq!(*clicks.borrow(), ["a"]);
+    }
 
     #[gpui::test]
     fn the_open_tab_keeps_its_name_the_others_shrink_and_a_close_is_not_a_click(cx: &mut TestAppContext) {

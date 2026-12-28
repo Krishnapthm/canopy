@@ -3,7 +3,7 @@
 use super::*;
 use crate::canophy::{Direction, Split};
 use crate::layout::{Axis, Edge};
-use crate::settings::TileToolbar;
+use crate::settings::{TileToolbar, TileZoomOut};
 use ai_elements::OnSurface as _;
 
 /// What tile view took out of the way when it began, for leaving it to bring back.
@@ -15,55 +15,39 @@ pub(super) struct Dock {
     pub files: bool,
 }
 
-/// Puts back on `doc` what tile view moved: the camera, each member's place, open size and z, the
-/// space cards and (`restore_dock`) the files it hid. Leaving runs it, and so does every save made
-/// while tiled. A pane the grid took in after it began has no earlier place,
-/// so it goes where nothing lies.
-pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, restore_dock: bool) {
+/// Ends the open grid on `doc`; leaving runs it, and so does every save made while tiled. The
+/// space cards and (`restore_dock`) the files it hid come back. `Keep` leaves the grid standing as
+/// one block (law 14); `Ungroup`, or a grid of one pane, puts the camera and each member's place,
+/// open size and z back. Returns how far the grid had to step aside for the panes around it.
+pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, how: TileZoomOut, restore_dock: bool) -> canophy::Point {
     use canophy::Intent;
     if restore_dock && tile.dock.files { doc.panel.tree_hidden = false; }
-    canophy::step(doc, Intent::Camera(tile.camera), viewport);
-    let back = |key: &str| tile.before.iter().find(|(k, ..)| k == key);
-    let (mut places, mut sizes) = (vec![], vec![]);
-    for c in &mut doc.panes {
-        let Some((_, r, size, z)) = back(&c.id) else { continue };
-        c.z = *z;
-        places.push((c.id.clone(), (*r).into()));
-        if let Some(size) = size { sizes.push((c.id.clone(), *size)); }
+    for (id, rect) in &tile.cards {
+        if let Some(card) = doc.spaces.iter_mut().find(|s| s.space == *id) { card.rect = *rect; }
     }
-    canophy::step(doc, Intent::Place(places), viewport);
-    for (id, size) in sizes { canophy::step(doc, Intent::TerminalSize { id, size }, viewport); }
-    for s in &mut doc.spaces { if let Some((_, r, ..)) = back(&s.space) { s.rect = *r; } }
-
-    let mut newcomers: Vec<&String> = tile.order.iter().filter(|id| back(id).is_none()).collect();
-    // A zoomed cell covers the sheet: a newcomer's size is its own cell's.
-    let cells = tile.tree.as_ref().map(|tree| tree.rects(tile.area, tile.gap)).unwrap_or_default();
-    while let Some(id) = newcomers.pop() {
-        let Some(pane) = doc.panes.iter().find(|p| &p.id == id) else { continue };
-        let size = cells.iter().find(|(k, _)| k == id).map_or([pane.rect.w, pane.rect.h], |(_, r)| [r[2], r[3]]);
-        let occupied: Vec<canophy::Rect> = doc.panes.iter()
-            .filter(|p| p.space == pane.space && &p.id != id && !newcomers.contains(&&p.id))
-            .map(canvas::Pane::footprint)
-            // Home also holds the space cards.
-            .chain(doc.spaces.iter().filter(|_| pane.space.is_none()).map(|s| s.rect))
-            .collect();
-        let Some(left) = occupied.iter().map(|r| r[0]).reduce(f32::min) else { continue };
-        let top = occupied.iter().map(|r| r[1]).fold(f32::MAX, f32::min);
-        let right = occupied.iter().map(|r| r[0] + r[2]).fold(left, f32::max);
-        let [x, y, ..] = canophy::free_spot([left - 24., top - 24., (right - left).max(size[0]) + 48., 0.], &occupied, size);
-        let terminal = pane.size().is_some();
-        canophy::step(doc, Intent::Place(vec![(id.clone(), canophy::WorldRect::new(x, y, size[0], size[1]))]), viewport);
-        if terminal { canophy::step(doc, Intent::TerminalSize { id: id.clone(), size }, viewport); }
-    }
+    let kept = tile.tree.as_ref().filter(|tree| how == TileZoomOut::Keep && matches!(tree, Split::Node { .. }));
+    let Some(tree) = kept else {
+        let cells = tile.tree.as_ref().map(|tree| tree.cells(tile.area, tile.gap, tile.scale)).unwrap_or_default();
+        doc.scatter(&cells, &tile.before, tile.kept);
+        canophy::step(doc, Intent::Camera(tile.camera), viewport);
+        return [0., 0.];
+    };
+    // A pane that left the open grid goes back alone.
+    let (before, left): (Vec<_>, Vec<_>) = tile.before.iter().cloned().partition(|s| tree.contains(&s.id));
+    doc.scatter(&[], &left, tile.kept);
+    let [x, y, w, h] = tile.area;
+    // A new block takes a free spot, so no other pane has to move for it.
+    let [ax, ay] = if tile.kept { [x, y] } else { doc.clear_spot([x, y], [w, h], doc.room.as_deref(), 24., |id| tree.contains(id)) };
+    let area = [ax, ay, w, h];
+    doc.grids.push(canvas::Grid { space: doc.room.clone(), tree: tree.clone(), area, gap: tile.gap, scale: tile.scale, text: tile.text, before });
+    // Back to the view it was opened from, or, the first time, to the whole block.
+    let mut camera = tile.camera;
+    if !tile.kept { canophy::focus_fit(&mut camera, &mut None, &[area], viewport.open); }
+    canophy::step(doc, Intent::Camera(camera), viewport);
+    [ax - x, ay - y]
 }
 
 impl Tile {
-    /// The tiles' first text zoom: the size the canvas showed at entry, so text keeps its size
-    /// instead of jumping to 100%, kept between half and full size to stay readable.
-    pub(super) fn text_start(camera: canophy::Camera) -> f32 {
-        camera.zoom().clamp(0.5, 1.)
-    }
-
     pub(super) fn contains(&self, id: &str) -> bool {
         self.tree.as_ref().is_some_and(|tree| tree.contains(id))
     }
@@ -86,23 +70,18 @@ impl Tile {
     }
 
     pub(super) fn rects(&self, gap: f32) -> Vec<(String, canophy::Rect)> {
-        let mut rects = self.tree.as_ref().map(|tree| tree.rects(self.area, gap)).unwrap_or_default();
+        let mut rects = self.tree.as_ref().map(|tree| tree.cells(self.area, gap, self.scale)).unwrap_or_default();
         if let Some((_, rect)) = rects.iter_mut().find(|(id, _)| self.zoomed.as_ref() == Some(id)) {
-            *rect = self.area;
+            *rect = self.snap(self.area);
         }
-        for (_, rect) in &mut rects { *rect = self.snap(*rect); }
         rects
     }
 
-    /// `rect` with its edges on the display's pixels, counted from the sheet's corner. Two cells
-    /// that meet round their shared edge alike, so they neither overlap nor leave a seam.
-    fn snap(&self, [x, y, w, h]: canophy::Rect) -> canophy::Rect {
-        let [ax, ay, ..] = self.area;
-        let to = |v: f32, from: f32| from + ((v - from) * self.scale).round() / self.scale;
-        let (left, top) = (to(x, ax), to(y, ay));
-        [left, top, to(x + w, ax) - left, to(y + h, ay) - top]
-    }
+    fn snap(&self, rect: canophy::Rect) -> canophy::Rect { canophy::split::snap(self.area, self.scale, rect) }
 }
+
+/// How far out a pinch has to go before the grid lets go of it, as a zoom.
+const LET_GO: f32 = 0.94;
 
 /// How tall the strip at the bottom edge is that brings the tucked toolbar up (docked, floating),
 /// how much of it shows while tucked, and the height of what floats down there. px at 100%.
@@ -130,13 +109,16 @@ pub(super) fn rounded<E: Styled>(el: E, [tl, tr, br, bl]: [f32; 4]) -> E {
 }
 
 impl AppWindow {
-    /// Every tiled terminal draws at the tile view's shared `Tile::text` zoom; every other
-    /// terminal (and every terminal once tile view ends) at its own. Call when tiles or the
+    /// Every terminal in a grid, open or kept, draws at the text zoom its grid shares; every other
+    /// one at its own. Call when tiles or the
     /// shared zoom change.
     pub(in crate::window) fn sync_tile_text(&self, cx: &mut App) {
-        let tile = self.canvas_state.tile.as_ref();
+        let state = &self.canvas_state;
         for (slot, term) in &self.terms {
-            let zoom = tile.filter(|t| slot.strip_prefix("canvas:").is_some_and(|id| t.contains(id))).map(|t| t.text);
+            let zoom = slot.strip_prefix("canvas:").and_then(|id| match &state.tile {
+                Some(tile) if tile.contains(id) => Some(tile.text),
+                _ => state.doc.grid_of(id).map(|grid| grid.text),
+            });
             term.view.update(cx, |view, cx| view.set_tile_zoom(zoom, cx));
         }
     }
@@ -150,7 +132,7 @@ impl AppWindow {
 
     /// Whether the grid is what the center shows, not a tab opened over it.
     pub(in crate::window) fn grid_in_front(&self) -> bool {
-        self.canvas_state.locked() && self.canvas_state.file.is_none() && self.canvas_state.browser_tab.is_none()
+        self.canvas_state.locked() && !self.canvas_behind()
     }
 
     /// How far below its place the tucked toolbar, or the island beside it, is drawn now: `margin`
@@ -177,6 +159,99 @@ impl AppWindow {
         }
     }
 
+    /// Leaves the open grid. `Keep` zooms out and leaves it standing on the canvas (law 14);
+    /// `Ungroup` puts every pane back.
+    pub(super) fn leave_tile(&mut self, how: TileZoomOut, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.canvas_state.locked() { return; }
+        self.end_canvas_drag(cx);
+        let state = &mut self.canvas_state;
+        let (before, from) = (state.doc.clone(), state.doc.camera);
+        let kept = state.tile.as_ref().filter(|t| t.kept).and_then(|t| t.tree.as_ref()).map(|tree| tree.first_leaf().to_owned());
+        let grids = state.doc.grids.len();
+        let [x, y] = state.untile(how, self.person.tile_restore_dock, self.person.tile_gap);
+        let stands = state.doc.grids.len() > grids;
+        // The file column this may bring back changes the canvas, but the view returns as it was.
+        self.place_shell(window);
+        self.set_viewport(None, window);
+        let state = &mut self.canvas_state;
+        // Clicking a tile entered it; outside tile view nothing is entered until a double-click.
+        state.mode = true;
+        // A grid that stays stays on screen too: the camera took the step it took.
+        state.shown = Some(if stands { state.doc.clone() } else { before });
+        let to = state.doc.camera;
+        state.step(canophy::Intent::Camera(canophy::Camera::new(from.origin()[0] + x, from.origin()[1] + y, from.zoom())));
+        let from = state.doc.camera;
+        state.motion.camera = canophy::Motion::ease(from, to, state.viewport.center(), std::time::Instant::now());
+        if stands {
+            self.focus.focus(window, cx);
+            // It may have grown while it was open: what it now covers makes room.
+            if let Some(first) = kept { self.solve_layout(Some(&first), None, cx); }
+        }
+        self.animate_camera(window, cx);
+        self.sync_tile_text(cx);
+        self.animate_layout(window, cx);
+        self.load_previews(None, window, cx);
+        self.sync(window, cx);
+        cx.notify();
+    }
+
+    /// Zooms out of the open grid and leaves it on the canvas. False when no grid is in front, or
+    /// `tile.zoom_out` leaves that to the Grid button.
+    pub(super) fn zoom_out_of_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.grid_in_front() || self.person.tile_zoom_out != TileZoomOut::Keep { return false; }
+        self.leave_tile(TileZoomOut::Keep, window, cx);
+        true
+    }
+
+    /// A pinch or a modified wheel over the open grid, by zoom `factor`: zooms out of it once that
+    /// is more than a slip of the fingers. True when the canvas is free for the gesture to go on.
+    pub(super) fn pull_out_of_grid(&mut self, factor: f32, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(tile) = &mut self.canvas_state.tile else { return true };
+        tile.pull = (tile.pull * factor).min(1.);
+        tile.pull < LET_GO && self.zoom_out_of_grid(window, cx)
+    }
+
+    /// Opens the kept grid pane `id` stands in, with that pane in use. False: it stands in none.
+    pub(super) fn open_grid(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.canvas_state.locked() || self.canvas_state.doc.grid_of(id).is_none() { return false; }
+        self.canvas_state.selected = vec![id.to_owned()];
+        self.tile_canvas(true, window, cx);
+        if self.canvas_state.locked() { self.focus_canvas_pane(id.to_owned(), window, cx); }
+        true
+    }
+
+    /// The kept grid a click ending now opens (`tile.open_on`), by the pane that was pressed.
+    pub(super) fn clicked_grid(&self, e: &MouseUpEvent) -> Option<String> {
+        let state = &self.canvas_state;
+        if self.person.tile_open_on != crate::settings::TileOpenOn::Click || state.drag_live || e.modifiers.modified() { return None; }
+        let pressed = match (&state.preview_drag, &state.drag) {
+            (Some((id, None, _)), _) | (None, Some((Some(id), _))) => id,
+            _ => return None,
+        };
+        state.doc.grid_of(pressed).map(|_| pressed.clone())
+    }
+
+    /// `canvas.ungroup`: takes apart the grid a pane is in, open or kept.
+    pub(in crate::window) fn ungroup(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let Some(id) = Self::arg(args, "pane").map(str::to_owned).or_else(|| state.selected.last().cloned()) else {
+            return self.fail("Select a pane of the grid first");
+        };
+        if state.tile.as_ref().is_some_and(|tile| tile.contains(&id)) { return self.leave_tile(TileZoomOut::Ungroup, window, cx); }
+        let Some(at) = state.doc.grids.iter().position(|g| g.tree.contains(&id)) else {
+            return self.fail(format!("Pane {id:?} is in no grid"));
+        };
+        self.end_canvas_drag(cx);
+        let state = &mut self.canvas_state;
+        state.shown = Some(state.doc.clone());
+        // Undo would put panes back into a grid that is gone.
+        state.undo = None;
+        let grid = state.doc.grids.remove(at);
+        state.doc.scatter(&grid.cells(), &grid.before, true);
+        self.sync_tile_text(cx);
+        self.animate_layout(window, cx);
+    }
+
     /// The free canvas's pane corners. Cells are square but for the sheet's own corners.
     pub(super) fn canvas_corner_radius(&self, cx: &App) -> f32 {
         if self.canvas_state.locked() { 0. }
@@ -185,11 +260,16 @@ impl AppWindow {
 
     /// Pane `id`'s corner radii: a cell takes the sheet's radius where it is in the sheet's corner.
     pub(super) fn pane_radii(&self, id: &str, cx: &App) -> [f32; 4] {
-        let cell = self.canvas_state.tile.as_ref().filter(|tile| tile.contains(id))
-            .zip(self.canvas_state.doc.panes.iter().find(|p| p.id == id));
-        let Some((tile, pane)) = cell else { return [self.canvas_corner_radius(cx); 4] };
-        let radius = ai_elements::Tokens::of(cx).surfaces.panel.radius;
-        let ([x, y, w, h], [ax, ay, aw, ah]) = (pane.rect.array(), tile.area);
+        let state = &self.canvas_state;
+        let sheet = match &state.tile {
+            Some(tile) if tile.contains(id) => Some((tile.area, ai_elements::Tokens::of(cx).surfaces.panel.radius)),
+            // A kept grid has the outline of one pane.
+            _ => state.doc.grid_of(id).map(|grid| (grid.area, self.canvas_corner_radius(cx))),
+        };
+        let Some((([ax, ay, aw, ah], radius), pane)) = sheet.zip(state.doc.panes.iter().find(|p| p.id == id)) else {
+            return [self.canvas_corner_radius(cx); 4];
+        };
+        let [x, y, w, h] = pane.rect.array();
         let at = |a: f32, b: f32| (a - b).abs() < 1.;
         let (left, top, right, bottom) = (at(x, ax), at(y, ay), at(x + w, ax + aw), at(y + h, ay + ah));
         [left && top, right && top, right && bottom, left && bottom].map(|corner| if corner { radius } else { 0. })
@@ -220,6 +300,37 @@ impl AppWindow {
         Some((el, surface))
     }
 
+    /// The kept grids in view, each as one free pane looks: what lies under its cells, and the lines
+    /// between and around them, with where each is painted among the panes.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn kept_sheets(&self, doc: &Document, viewport: canophy::Point, cx: &App) -> Vec<(((bool, bool, u64), AnyElement), ((bool, bool, u64), AnyElement))> {
+        let tokens = ai_elements::Tokens::of(cx);
+        let camera = doc.camera;
+        doc.grids.iter().filter(|grid| doc.shows(grid.space.as_ref()) && self.canvas_state.fit.is_none()).filter_map(|grid| {
+            let cells: Vec<_> = doc.panes.iter().filter(|p| grid.tree.contains(&p.id)).collect();
+            // Where its panes are drawn now: a grid being pushed aside eases with them.
+            let area = canophy::union(&cells.iter().map(|p| p.rect.array()).collect::<Vec<_>>())?;
+            if !canophy::visible(camera, area, viewport) { return None; }
+            let (under, over) = (cells.iter().map(|p| p.z).min()?, cells.iter().map(|p| p.z).max()?);
+            let zoom = camera.zoom();
+            let [left, top, width, height] = camera.rect_to_screen(area);
+            let sheet = || div().absolute().left(px(left)).top(px(top)).w(px(width)).h(px(height));
+            let radius = px(self.canvas_corner_radius(cx) * zoom);
+            let line = (self.person.tile_divider_width * zoom).max(1. / grid.scale);
+            let color = settings::color_or_literal(&self.person.tile_divider_color);
+            let lines = grid.tree.dividers(area, grid.gap).into_iter().filter(|_| grid.gap == 0. && self.person.tile_divider_width > 0.).map(|divider| {
+                let [x, y, w, h] = camera.rect_to_screen(canophy::split::snap(area, grid.scale, divider.rect));
+                div().absolute().left(px(x - left)).top(px(y - top)).bg(color).map(|d| match divider.axis {
+                    Axis::Row => d.w(px(line)).h(px(h)),
+                    Axis::Column => d.w(px(w)).h(px(line)),
+                })
+            }).collect::<Vec<_>>();
+            let base = sheet().surface(&tokens.surfaces.pane, px(settings::ui_font_size() * zoom)).rounded(radius);
+            let edge = sheet().rounded(radius).border_1().border_color(tokens.surfaces.pane.border.unwrap_or(tokens.border)).children(lines);
+            Some((((false, false, under), base.into_any_element()), ((false, false, over), edge.into_any_element())))
+        }).collect()
+    }
+
     /// Under the cells: the sheet's shadow.
     pub(super) fn tile_sheet(&self, cx: &App) -> Option<Div> {
         let (el, surface) = self.sheet_box(cx)?;
@@ -228,18 +339,73 @@ impl AppWindow {
         Some(el.surface(&surface, px(settings::ui_font_size())).rounded(radius).bg(pane))
     }
 
+    /// Over the cells and the sheet's line: the ring of the selected cell at `screen`. It is drawn
+    /// here and not in the cell, which clips its children to square corners.
+    pub(super) fn tile_ring(&self, id: &str, [x, y, w, h]: [f32; 4], cx: &App) -> Option<Div> {
+        let width = self.tile_ring_width(id)?;
+        let [tl, tr, br, bl] = self.pane_radii(id, cx).map(|radius| px(radius * shell::scale()));
+        Some(div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
+            .rounded_tl(tl).rounded_tr(tr).rounded_br(br).rounded_bl(bl)
+            .border(px(width)).border_color(settings::color_or_literal(&self.person.tile_focus_border_color)))
+    }
+
+    /// How wide the ring of cell `id` is, if it has one: a synced cell has its own line.
+    pub(super) fn tile_ring_width(&self, id: &str) -> Option<f32> {
+        let state = &self.canvas_state;
+        let width = self.person.tile_focus_border_width * shell::scale();
+        let used = state.entered() == Some(id) || state.selected.iter().any(|key| key == id);
+        (width > 0. && used && state.tile.as_ref().is_some_and(|tile| tile.contains(id)) && !state.synced.borrow().iter().any(|key| key == id)).then_some(width)
+    }
+
     /// Over the cells: the sheet's own line.
     pub(super) fn tile_sheet_edge(&self, cx: &App) -> Option<Div> {
         let (el, surface) = self.sheet_box(cx)?;
         Some(el.border_1().border_color(surface.border?))
     }
 
+    /// `canvas.tile`: Grid on or off. A selection that reaches past one kept grid, to another or to
+    /// loose panes, becomes one new grid, split evenly.
+    pub(in crate::window) fn group_panes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.canvas_state.locked() {
+            let doc = &self.canvas_state.doc;
+            let ids: Vec<String> = doc.with_grids(self.canvas_state.selected.clone()).into_iter()
+                .filter(|id| doc.panes.iter().any(|p| p.id == *id && (self.joins_tiles(p) || doc.shown(p) && doc.grid_of(id).is_some()))).collect();
+            let apart = ids.iter().filter(|id| doc.grid_of(id).is_none()).count();
+            let mut taken = doc.grids.iter().filter(|grid| ids.iter().any(|id| grid.tree.contains(id)));
+            if let Some(first) = taken.next().cloned() && taken.count() + apart > 0 {
+                let members: Vec<_> = doc.panes.iter().filter(|p| ids.contains(&p.id)).collect();
+                let order: Vec<String> = canvas::reading(&members.iter().map(|p| p.rect.array()).collect::<Vec<_>>()).into_iter().map(|i| members[i].id.clone()).collect();
+                let loose: Vec<_> = members.iter().filter(|p| doc.grid_of(&p.id).is_none())
+                    .map(|p| canvas::Stood { id: p.id.clone(), rect: p.rect.array(), size: p.size(), z: p.z }).collect();
+                let most_cols = (first.area[2] / (300. * shell::scale())) as usize;
+                if let Some(tree) = canophy::Split::from_order(&order, self.person.tile_arrangement, most_cols) {
+                    let doc = &mut self.canvas_state.doc;
+                    let old = doc.grids.extract_if(.., |grid| order.iter().any(|id| grid.tree.contains(id))).collect::<Vec<_>>();
+                    let before = old.into_iter().flat_map(|grid| grid.before).chain(loose).collect();
+                    doc.grids.push(canvas::Grid { tree, before, ..first });
+                }
+            }
+        }
+        self.tile_canvas(true, window, cx);
+    }
+
     pub(in crate::window) fn canvas_pane_command(&mut self, name: &str, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let state = &self.canvas_state;
-        if matches!(name, "pane.resize" | "pane.equalize") && !state.locked() {
+        if name == "pane.resize" && !state.locked() {
             return self.fail(format!("{name} requires tile view"));
         }
         if name == "pane.equalize" {
+            if !state.locked() {
+                let Some(id) = state.selected.iter().find(|id| state.doc.grid_of(id).is_some()).cloned() else {
+                    return self.fail("Select a pane of a grid first");
+                };
+                let doc = &mut self.canvas_state.doc;
+                if let Some(grid) = doc.grids.iter_mut().find(|grid| grid.tree.contains(&id)) { grid.tree.equalize(); }
+                doc.seat_grids();
+                self.canvas_changed(cx);
+                self.sync(window, cx);
+                return cx.notify();
+            }
             if let Some(tile) = &mut self.canvas_state.tile {
                 tile.divider_drag = None;
                 if let Some(tree) = &mut tile.tree { tree.equalize(); }
@@ -367,7 +533,6 @@ impl AppWindow {
             tile.zoomed = Some(id.clone());
         }
         state.selected = vec![id.clone()];
-        state.close_panel_focus = false;
         state.wire.selected = None;
         if let Some(pane) = self.model.pane_of(&id) { self.model.focus_pane(&pane); }
         self.tile_canvas(false, window, cx);

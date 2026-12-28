@@ -32,6 +32,8 @@ In islands, a side you hide shrinks into an icon in its top corner. Press the ic
 
 ![Islands with both sides hidden, leaving the canvas, the tabs and the toolbar](shots/islands-closed)
 
+Hold anywhere along the top of the window to move it, even over the canvas between the cards. Scrolling there still pans the canvas. Set `window.drag_strip` to `false` to move it only by the cards.
+
 To make your own:
 
 1. Press `Cmd+Shift+P` and run **Duplicate layout**.
@@ -80,7 +82,7 @@ canopy check ~/.config/canopy/mods/spaces-list
 
 If your mod runs a command named in its props, add `"runs_props": true` to `mod.json`. Then agents cannot open it or change its props.
 
-The check does not lay the mod out, so look at it in the app too. The full API is in `canopy.d.ts`. To start from a shipped mod, run **Duplicate mod**.
+The check loads the mod but does not lay it out, so look at it in the app too. The full API is in `canopy.d.ts` next to the guide. To start from a shipped mod, run **Duplicate mod**.
 
 ## your own pane
 
@@ -91,3 +93,15 @@ A mod can also be a new kind of pane, on the canvas beside your agents. Give the
 ```
 
 Then run `canopy pane new mod:spaces-list` in a canopy terminal.
+
+## config
+
+`[window]` in `config.toml`:
+
+<!-- settings: window -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `drag_strip` | `true` | In a layout with floating panels, hold anywhere along the top of the window to move it, canvas included. Off: only the bare parts of the panels do. |
+
+<!-- /settings -->

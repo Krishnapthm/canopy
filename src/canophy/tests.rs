@@ -31,46 +31,6 @@ fn opening_eases_to_full_size_centered_in_the_open_part() {
     assert_eq!(reveal(to, [100., 100., 200., 100.], open, 1.), None);
 }
 
-fn entry_doc() -> Document {
-    let mut doc = Document { camera: Camera::new(0., 0., 0.5), ..Document::default() };
-    doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/a.md".into(), role: crate::canvas::FileRole::Doc },
-        rect: [1000., 100., 200., 100.].into(), z: 1, space: None, color: None, pinned: None });
-    doc
-}
-
-#[test]
-fn entering_then_leaving_restores_the_exact_camera() {
-    let mut doc = entry_doc();
-    let before = doc.camera;
-    let view = Viewport::whole([800., 600.]);
-    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: true }, &view);
-    let fitted = doc.camera;
-    assert_eq!(fitted.zoom(), 1.);
-    step(&mut doc, Intent::LeaveZoom { before, fitted }, &view);
-    assert_eq!(doc.camera, before);
-}
-
-#[test]
-fn leaving_after_a_pan_keeps_the_new_camera() {
-    let mut doc = entry_doc();
-    let before = doc.camera;
-    let view = Viewport::whole([800., 600.]);
-    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: true }, &view);
-    let fitted = doc.camera;
-    step(&mut doc, Intent::Pan([40., 0.]), &view);
-    let moved = doc.camera;
-    step(&mut doc, Intent::LeaveZoom { before, fitted }, &view);
-    assert_eq!(doc.camera, moved);
-}
-
-#[test]
-fn disabled_zoom_on_enter_keeps_the_camera() {
-    let mut doc = entry_doc();
-    let before = doc.camera;
-    step(&mut doc, Intent::EnterZoom { id: "p1".into(), enabled: false }, &Viewport::whole([800., 600.]));
-    assert_eq!(doc.camera, before);
-}
-
 #[test]
 fn spacing_is_deterministic_pinned_and_returns_to_rest() {
     let rest = [[0.,0.,100.,50.],[124.,0.,100.,50.],[248.,0.,100.,50.],[124.,74.,100.,50.]];
@@ -339,7 +299,7 @@ fn traits_keep_the_sizes_the_app_used() {
     assert_eq!(<[f32; 2]>::from(traits(&Kind::Sim { udid: String::new() }).default), [340., 700.]);
     assert_eq!(<[f32; 2]>::from(traits(&Kind::Pdf { path: String::new(), highlights: vec![] }).default), [560., 720.]);
     assert_eq!(<[f32; 2]>::from(traits(&unknown).default), [320., 240.]);
-    assert_eq!((header_height(&browser), header_height(&unknown), header_height(&file)), (66., 40., 40.));
+    assert_eq!((header_height(&browser), header_height(&unknown), header_height(&file)), (40., 40., 40.));
     assert_eq!((traits(&terminal).content, traits(&browser).dockable, traits(&file).dockable), (Content::Grid, true, false));
 }
 
@@ -529,7 +489,6 @@ fn a_saved_canvas_round_trips_byte_for_byte() {
 enum Op {
     Pan(Point),
     ZoomAt(f32, Point),
-    EntryZoom(bool, Option<Point>),
     Step(bool, Point),
     Fit,
     Reveal(usize),
@@ -538,6 +497,8 @@ enum Op {
     Arrange(&'static str),
     Tile(usize, Option<usize>),
     Pin(usize, Option<Rect>),
+    /// Panes `usize` (mod n) and up to two after it become a kept grid, or the grid the pane is in ends.
+    Grid(usize),
     /// The window resized with pane `usize` (mod n) entered.
     Resized(Point, usize),
 }
@@ -560,9 +521,11 @@ fn ids(doc: &Document) -> Vec<String> { doc.panes.iter().map(|p| p.id.clone()).c
 
 /// After a push the window places what `solve` returned, pinning the pane `i` moved.
 fn push(doc: &mut Document, view: &Viewport, i: usize) -> Result<(), Violation> {
-    let free: Vec<usize> = (0..doc.panes.len()).filter(|j| doc.panes[*j].pinned.is_none()).collect();
+    // A kept grid is one body, held by its first pane.
+    let i = doc.grid_of(&doc.panes[i].id).map_or(i, |g| doc.panes.iter().position(|p| p.id == g.tree.first_leaf()).unwrap());
+    let (free, rs): (Vec<usize>, Vec<Rect>) = doc.bodies().into_iter().enumerate()
+        .filter_map(|(j, body)| body.filter(|_| doc.panes[j].pinned.is_none()).map(|b| (j, b))).unzip();
     let Some(at) = free.iter().position(|j| *j == i) else { return Ok(()) };
-    let rs = rects(doc);
     let solved = solve(&rs, at, rs[at], GAP, |_| false);
     check::apart(&solved, GAP)?;
     let places = free.iter().zip(&solved).map(|(j, r)| (doc.panes[*j].id.clone(), (*r).into())).collect();
@@ -581,15 +544,6 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
         Op::ZoomAt(zoom, anchor) => {
             step(doc, Intent::ZoomAt { zoom, anchor, range }, view);
             check::anchored(before, doc.camera, anchor)?;
-        }
-        Op::EntryZoom(enabled, pan) => {
-            let saved = doc.camera;
-            step(doc, Intent::EnterZoom { id: "p0".into(), enabled }, view);
-            let fitted = doc.camera;
-            if let Some(delta) = pan { step(doc, Intent::Pan(delta), view); }
-            let after = doc.camera;
-            step(doc, Intent::LeaveZoom { before: saved, fitted }, view);
-            assert_eq!(doc.camera, if pan.is_some_and(|delta| delta != [0., 0.]) { after } else { saved });
         }
         Op::Step(up, anchor) => {
             // The window eases to this target; the last frame is an exact `Camera` intent.
@@ -620,11 +574,13 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
             let i = i % n;
             step(doc, Intent::Resize { id: doc.panes[i].id.clone(), zone, world: d, screen: d }, view);
             let p = &doc.panes[i];
+            if doc.grid_of(&p.id).is_some() { check::untouched(&rects_before, &rects(doc))?; }
             check::at_least(p.pinned.map_or([p.rect.w, p.rect.h], |s| [s[2], s[3]]), MIN)?;
             push(doc, view, i)?;
         }
         Op::Arrange(layout) => {
-            let free_ids: Vec<_> = doc.panes.iter().filter(|p| p.pinned.is_none()).map(|p| p.id.clone()).collect();
+            let (free_ids, free): (Vec<_>, Vec<Rect>) = doc.panes.iter().zip(doc.bodies())
+                .filter_map(|(p, body)| body.filter(|_| p.pinned.is_none()).map(|b| (p.id.clone(), b))).unzip();
             let out = arrange(&free, &vec![None; free.len()], &[], layout, 24.);
             check::apart(&out, 24.)?;
             step(doc, Intent::Place(free_ids.into_iter().zip(out.into_iter().map(Into::into)).collect()), view);
@@ -635,6 +591,25 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
             check::apart(&out, GAP)?;
         }
         Op::Pin(i, screen) => { step(doc, Intent::Pin { id: doc.panes[i % n].id.clone(), screen }, view); }
+        Op::Grid(i) => {
+            let id = doc.panes[i % n].id.clone();
+            if let Some(at) = doc.grids.iter().position(|g| g.tree.contains(&id)) {
+                let grid = doc.grids.remove(at);
+                doc.scatter(&grid.cells(), &grid.before, true);
+            } else {
+                let members: Vec<_> = doc.panes.iter().skip(i % n).filter(|p| p.pinned.is_none() && doc.grid_of(&p.id).is_none()).take(3).collect();
+                if members.len() > 1 {
+                    let ids: Vec<_> = members.iter().map(|p| p.id.clone()).collect();
+                    let before = members.iter().map(|p| crate::canvas::Stood { id: p.id.clone(), rect: p.rect.array(), size: None, z: p.z }).collect();
+                    let tree = super::Split::from_order(&ids, super::Arrangement::Grid, 3).unwrap();
+                    doc.grids.push(crate::canvas::Grid { space: None, tree, area: [10.3, -7.7, 1201., 801.], gap: 1., scale: 2., text: 1., before });
+                    doc.seat_grids();
+                }
+            }
+            // Law 14 survives a save, exactly.
+            let text = serde_json::to_vec(&*doc).unwrap();
+            assert_eq!(Document::parse(&text).unwrap().unwrap().grids, doc.grids);
+        }
         Op::Resized(size, i) => {
             *view = Viewport::whole(size);
             let id = doc.panes.get(i % n.max(1)).map(|p| p.id.clone());
@@ -643,7 +618,7 @@ fn apply(doc: &mut Document, view: &mut Viewport, op: &Op) -> Result<(), Violati
         }
     }
     // I12: camera-only actions never touch panes on the canvas.
-    if matches!(op, Op::Pan(_) | Op::ZoomAt(..) | Op::EntryZoom(..) | Op::Step(..) | Op::Fit | Op::Reveal(_) | Op::Tile(..) | Op::Resized(..)) {
+    if matches!(op, Op::Pan(_) | Op::ZoomAt(..) | Op::Step(..) | Op::Fit | Op::Reveal(_) | Op::Tile(..) | Op::Resized(..)) {
         check::untouched(&rects_before, &rects(doc))?;
         // I10: pinned panes keep their screen rect while the camera moves.
         if screens(doc) != pinned_before { return Err(Violation::PanesMoved); }
@@ -668,7 +643,6 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         point().prop_map(Op::Pan),
         (ZOOMS[0]..=ZOOMS[11], screen()).prop_map(|(z, a)| Op::ZoomAt(z, a)),
-        (any::<bool>(), proptest::option::of(point())).prop_map(|(enabled, pan)| Op::EntryZoom(enabled, pan)),
         (any::<bool>(), screen()).prop_map(|(up, a)| Op::Step(up, a)),
         Just(Op::Fit),
         (0usize..16).prop_map(Op::Reveal),
@@ -677,6 +651,7 @@ fn op() -> impl Strategy<Value = Op> {
         prop_oneof![Just("tidy"), Just("row"), Just("column")].prop_map(Op::Arrange),
         (0usize..10, proptest::option::of(0usize..10)).prop_map(|(n, a)| Op::Tile(n, a)),
         (0usize..16, pin).prop_map(|(i, s)| Op::Pin(i, s)),
+        (0usize..16).prop_map(Op::Grid),
         (400f32..2400., 300f32..1400., 0usize..16).prop_map(|(w, h, i)| Op::Resized([w, h], i)),
     ]
 }
@@ -816,6 +791,17 @@ fn split_navigation_resize_and_close_follow_the_tree() {
     assert!(tree.remove("a"));
     assert_eq!(tree, Split::Leaf("c".into()));
     assert!(!tree.remove("c"));
+}
+
+#[test]
+fn equalizing_gives_a_nested_split_its_share() {
+    use super::{Arrangement, Direction, Split};
+
+    let mut tree = Split::from_order(&["a", "b"].map(str::to_owned), Arrangement::Rows, usize::MAX).unwrap();
+    for (at, new, side) in [("b", "c", Direction::Right), ("c", "d", Direction::Down)] { assert!(tree.split(at, new.into(), side, 0.5)); }
+    tree.equalize();
+    let heights: Vec<_> = tree.rects([0., 0., 600., 300.], 0.).into_iter().map(|(id, r)| (id, r[3].round())).collect();
+    assert_eq!(heights, [("a".into(), 100.), ("b".into(), 200.), ("c".into(), 100.), ("d".into(), 100.)]);
 }
 
 #[test]

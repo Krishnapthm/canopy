@@ -2383,7 +2383,8 @@ impl Interactivity {
                     }
                 }
 
-                window.with_text_style(style.text_style().cloned(), |window| {
+                // HERDR: here as in paint, so a cached view inside sees that it is fading.
+                window.with_element_opacity(style.opacity, |window| window.with_text_style(style.text_style().cloned(), |window| {
                     window.with_content_mask(
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
@@ -2399,7 +2400,7 @@ impl Interactivity {
                             (result, element_state)
                         },
                     )
-                })
+                }))
             },
         )
     }

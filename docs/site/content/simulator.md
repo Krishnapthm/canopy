@@ -19,7 +19,7 @@ The bar below the phone takes screenshots, records video and shuts the device do
 
 1. Click **Annotate** to freeze the screen.
 2. Draw with **Pen**, **Box** or **Text**.
-3. Click **Choose agent** if needed, then **Send**.
+3. Check the agent's pane number, click it to pick another, then **Send**.
 
 ![A simulator pane with marks drawn on the screen, ready to send](shots/annotate-ios)
 

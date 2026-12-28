@@ -25,8 +25,8 @@ pub enum Tint {
     Haze,
 }
 
-/// A pane that is a cell of a grid sheet: square, no light around it, raised while in use.
-/// `line` is drawn around it, where one is asked for.
+/// A pane that is a cell of a grid sheet: square and with no light around it. `line` is drawn
+/// around it, where one is asked for; the app draws the ring of the cell in use over the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cell { pub line: Option<Hsla> }
 
@@ -53,7 +53,7 @@ impl PaneFrame {
     /// light in its color (and then never a colored line). Only `tint` and the surface decide
     /// which. `rem` is the pane's own, since shadows take px.
     pub fn paint<E: Styled>(self, el: E, surface: &Surface, t: &Tokens, rem: Pixels) -> E {
-        let el = el.bg(self.background(surface, t)).border_1();
+        let el = el.bg(surface.background).border_1();
         if let Some(cell) = self.cell {
             let line = if self.target { Some(self.color.unwrap_or(t.foreground)) } else { cell.line };
             return el.border_color(line.unwrap_or_else(gpui::transparent_black));
@@ -91,16 +91,11 @@ impl PaneFrame {
 }
 
 impl PaneFrame {
-    /// What the pane stands on: a grid cell in use is raised.
-    pub fn background(&self, surface: &Surface, t: &Tokens) -> Hsla {
-        if self.cell.is_some() && self.state != PaneState::Rest { t.surfaces.raised.background } else { surface.background }
-    }
-
     /// A colored cell's mark, as `tint` asks. It lies over the content, so it is a child of the
     /// pane, drawn last. `rem` as for [`PaneFrame::paint`].
     ///
     /// The line sits one px in, inside the cell's own clear border, so it never meets the divider
-    /// or a neighbour's line. A cell that already has a line (focus, sync) takes no second one.
+    /// or a neighbour's line. A cell that already has a line (sync) takes no second one.
     pub fn cell_tint(&self, rem: Pixels) -> Option<Div> {
         let (cell, color, tint) = (self.cell?, self.color?, self.tint?);
         match tint {

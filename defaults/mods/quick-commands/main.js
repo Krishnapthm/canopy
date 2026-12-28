@@ -221,7 +221,8 @@ export default class QuickCommands extends View {
 
     if (props()?.list) {
       this.handle = cx.focus_handle();
-      this.handle.focus();
+      // Opened by the pointer resting on its button, the list leaves the keyboard where it is.
+      if (!props().hovered) this.handle.focus();
       return;
     }
     cx.spawn(cx => this.restartAll(cx));
@@ -591,7 +592,7 @@ export default class QuickCommands extends View {
       cx.notify();
     };
     const where = scope === "global" ? "Global" : space.name;
-    return v_flex().w_full().min_h(0).id("quick-commands").bg(t.popover).p(5).gap(6).text_size(ui.size.text)
+    return v_flex().size_full().min_h(0).id("quick-commands").bg(t.popover).p(5).gap(6).text_size(ui.size.text)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .child(v_flex().px(9).pt(3).flex_none()
         .child(div().text_size(15).font_semibold().child(cmd ? cmd.name : "New command"))
@@ -604,6 +605,7 @@ export default class QuickCommands extends View {
           this.form.restart = checked;
           cx.notify();
         }))))
+      .child(div().flex_1())
       .child(h_flex().px(9).gap(8).items_center().flex_none()
         .when(Boolean(cmd), row => row.child(ui.button("qc-remove", "Remove", "ghost")
           .tooltip(inUse ? "Stop it first" : "Remove").when(inUse, b => b.opacity(0.45))
@@ -635,7 +637,7 @@ export default class QuickCommands extends View {
     if (this.form) return this.editor(t, list);
     const now = Date.now();
     const local = localSpace(activeSpace);
-    return v_flex().w_full().min_h(0).id("quick-commands").bg(t.popover).p(5).text_size(ui.size.text)
+    return v_flex().size_full().min_h(0).id("quick-commands").bg(t.popover).p(5).text_size(ui.size.text)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .child(v_flex().id("qc-list").flex_1().min_h(0).overflow_y_scroll()
         .child(div().px(9).h(24).flex().items_center().text_size(15).font_semibold().child("Commands"))

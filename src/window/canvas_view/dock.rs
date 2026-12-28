@@ -76,6 +76,34 @@ impl State {
 }
 
 impl AppWindow {
+    /// Moves this space's tab `from` to the place of its tab `to`; other spaces' tabs keep theirs.
+    pub(super) fn move_panel_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let here: Vec<_> = state.panel_tabs().cloned().collect();
+        let Some((tab, target)) = here.get(from).zip(here.get(to)).filter(|_| from != to) else { return };
+        let tabs = &mut state.doc.panel.tabs;
+        tabs.retain(|saved| saved != tab);
+        let Some(at) = tabs.iter().position(|saved| saved == target) else { return };
+        tabs.insert(at + usize::from(from < to), tab.clone());
+        self.canvas_changed(cx);
+        cx.notify();
+    }
+
+    /// Shows tab `n` of the tab row, from 1: the canvas, then a page expanded from it, then the
+    /// open tabs. False when there is no such tab.
+    pub(in crate::window) fn show_tab(&mut self, n: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let state = &self.canvas_state;
+        let first = 2 + usize::from(state.browser_tab.is_some());
+        if n == 1 { self.show_canvas(window, cx); return true; }
+        if n == 2 && first == 3 {
+            if state.file.is_some() { self.canvas_command("panel.close", window, cx); }
+            return true;
+        }
+        let Some(tab) = n.checked_sub(first).and_then(|n| state.panel_tabs().nth(n)).cloned() else { return false };
+        self.select_panel_tab(tab, window, cx);
+        true
+    }
+
     /// A file tab with unsaved changes that only space `id` owns; closing that space waits for it.
     pub(in crate::window) fn unsaved_only_in(&self, id: &str) -> Option<String> {
         let state = &self.canvas_state;
@@ -136,7 +164,6 @@ impl AppWindow {
         let remembered = state.active_dock.remembered.remove(&space);
         state.active_dock.space = space;
         state.file = remembered.and_then(|tab| state.panel_tabs().find(|saved| **saved == tab).or_else(|| state.panel_tabs().next_back()).cloned());
-        state.close_panel_focus = false;
     }
 }
 
@@ -222,10 +249,8 @@ impl AppWindow {
         let state = &mut self.canvas_state;
         let was_active = state.active_panel_pane() == Some(id);
         state.step(canophy::Intent::Undock { id: id.to_owned(), center });
-        if was_active {
-            let next = state.panel_tabs().next_back().cloned();
-            state.file = next;
-        }
+        // The canvas comes forward with it, not another tab.
+        if was_active { state.file = None; }
         self.raise_pane(id, window, cx);
         self.solve_layout(Some(id), None, cx);
         self.canvas_changed(cx);
@@ -342,14 +367,14 @@ impl AppWindow {
     /// The row under the tabs that holds a docked page's or device's controls.
     pub(super) fn page_row_height() -> f32 { if crate::settings::get().shell.floats() { 44. } else { 38. } }
 
-    /// The button that puts a docked page or device on the canvas.
-    pub(super) fn add_to_canvas(&self, id: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// The button that puts a docked page or device on the canvas; without its `label`, the icon alone.
+    pub(super) fn add_to_canvas(&self, id: &str, label: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = id.to_owned();
         div().id("add-to-canvas").debug_selector(|| "add-to-canvas".into()).role(gpui::Role::Button).aria_label("Add to canvas")
             .flex().flex_none().items_center().gap(px(6.)).h(px(28.)).px(px(10.)).rounded(px(ui::RADIUS)).border_1().border_color(c("border"))
             .text_size(px(13.)).text_color(c("foreground")).cursor_pointer().hover(|d| d.bg(c("hover")))
             .child(svg().path("icons/layout-grid.svg").size(px(16.)).text_color(c("muted-foreground")))
-            .child("Add to canvas")
+            .map(|d| if label { d.child("Add to canvas") } else { d.tooltip(strip_tooltip("Add to canvas".into(), None)) })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |this, _, window, cx| this.run_key("canvas.pane_dock", json!({"pane": id, "docked": false}), window, cx)))
     }
@@ -363,7 +388,7 @@ impl AppWindow {
         let mut comments = None;
         // A browser's row under the tabs is its navigation; every other kind has a title row.
         let (chrome, body, title) = match &pane.kind {
-            canvas::Kind::Browser { .. } => (Some(self.browser_navigation(id, browser::Host::Pane, cx)), self.browser_body(pane, layout, cx), String::new()),
+            canvas::Kind::Browser { .. } => (Some(self.browser_header(id, browser::Host::Pane, measured[0], None, cx).h(px(Self::page_row_height())).into_any_element()), self.browser_body(pane, layout, cx), String::new()),
             canvas::Kind::Sim { .. } => (None, self.sim_card_body(pane, layout, cx), self.sim_title(pane, cx).0),
             canvas::Kind::Mod { .. } => {
                 let label = self.mod_pane_hint(pane)?.label.clone();
@@ -444,7 +469,7 @@ impl AppWindow {
             .children((!shown.is_empty()).then(|| self.toolbar(id, shown, false, cx)))
             .child(self.pane_color_swatch(id, cx))
             .child(controls)
-            .children(device.then(|| self.add_to_canvas(id, cx)));
+            .children(device.then(|| self.add_to_canvas(id, true, cx)));
         // Its buttons' own 8 px padding puts their text on the toolbar's 12 px inset.
         // The send strip shows once there is something to send, as on a file or image.
         let comments = comments.filter(|target| self.canvas_state.has_comments(target))
@@ -462,7 +487,6 @@ impl AppWindow {
         let select = id.to_owned();
         let body = div().relative().flex_1().min_h_0().overflow_hidden()
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                this.canvas_state.close_panel_focus = true;
                 if this.canvas_state.doc.panes.iter().any(|pane| pane.id == select && pane.url().is_some()) {
                     this.select_browser_pane(&select);
                 } else {

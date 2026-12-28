@@ -36,6 +36,20 @@ fn subtract(rect: R, hole: R) -> impl Iterator<Item = R> {
     .filter(|r| r[2] > 0. && r[3] > 0.)
 }
 
+/// A box with rounded corners as rectangles, a row per px of each corner.
+#[cfg(any(target_os = "macos", test))]
+fn rounded([x, y, w, h]: R, radius: f32) -> Vec<R> {
+    let radius = radius.min(w / 2.).min(h / 2.).max(0.).floor();
+    let mut rows = vec![[x, y + radius, w, h - 2. * radius]];
+    for row in 0..radius as usize {
+        let up = radius - row as f32 - 0.5;
+        let inset = radius - (radius * radius - up * up).sqrt();
+        rows.push([x + inset, y + row as f32, w - 2. * inset, 1.]);
+        rows.push([x + inset, y + h - row as f32 - 1., w - 2. * inset, 1.]);
+    }
+    rows
+}
+
 /// Foreground rectangles and the parts of the page outside the canvas, clipped to the page.
 #[cfg(any(target_os = "macos", test))]
 pub(super) fn covers(page: R, canvas: R, above: &[R]) -> Vec<R> {
@@ -79,6 +93,10 @@ pub(super) fn rect(bounds: Bounds<Pixels>) -> R {
     ]
 }
 
+/// What a tooltip hides of the page under it.
+#[cfg(target_os = "macos")]
+pub(super) fn rounded_rect(bounds: Bounds<Pixels>, radius: Pixels) -> Vec<R> { rounded(rect(bounds), radius.into()) }
+
 #[cfg(target_os = "macos")]
 impl AppWindow {
     /// Rectangles over a page relative to the canvas origin, which prepaint measures: foreground
@@ -91,23 +109,27 @@ impl AppWindow {
         };
         let camera = state.doc.camera;
 
-        // shortcut: GPUI tooltips lack cover bounds, measure them if they need to overlap live pages.
         // shortcut: rectangular holes leave square corners, use pane-shaped paths if the corners matter.
         let [x, y, w, h] = canophy::layout(camera, page).screen;
         // WebKit's native hit test also needs to leave the GPUI resize grips exposed.
         let border = canophy::layout::BORDER;
-        let grips: Vec<R> = if state.locked() { vec![] } else {
+        let grips: Vec<R> = if state.locked() || doc.grid_of(&page.id).is_some() { vec![] } else {
             grip_rects([w - 2. * border, h - 2. * border]).into_iter()
                 .map(|(_, [gx, gy, gw, gh])| [x + border + gx, y + border + gy, gw, gh]).collect()
         };
         let panes = doc.panes.iter()
             .filter(|p| doc.shown(p) && canvas_paint_order(state, p) > canvas_paint_order(state, page))
             .filter_map(|p| self.pane_screen_bounds(p).map(rect))
+            // A tiled page's ring stands over its edges.
+            .chain(self.tile_ring_width(id).into_iter().flat_map(|ring| {
+                [[x, y, w, ring], [x, y + h - ring, w, ring], [x, y, ring, h], [x + w - ring, y, ring, h]]
+            }))
             .collect();
         (panes, grips)
     }
 
-    /// Runs after the canvas, controls and the native content slots measure this frame.
+    /// Masks the pages as it paints: by then the canvas, the controls, the native content slots and
+    /// the tooltip, which is laid out last, have measured this frame.
     pub(in crate::window) fn browser_masks(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = &self.canvas_state;
         self.bounds.borrow_mut().retain(|key, _| key != "browser-canvas"
@@ -141,7 +163,9 @@ impl AppWindow {
         let this = cx.entity().downgrade();
         Some(
             canvas(
-                move |_, window, cx| {
+                // Forgets a tooltip of an earlier frame or another window.
+                |_, _, _| { gpui_base::take_tooltip_cover(); },
+                move |_, _, window, cx| {
                     let bounds = bounds.borrow();
                     let canvas = bounds.get("browser-canvas").copied();
                     let mut overlays: Vec<_> = bounds.iter().filter(|(k, _)| k.starts_with("cover:")).collect();
@@ -152,6 +176,9 @@ impl AppWindow {
                     let frames: Vec<_> = frames.into_iter().map(|(_, bounds)| *bounds).collect();
                     overlays.extend(gpui_shell::menu_covers().into_iter()
                         .map(|c| rect(frames.iter().find(|f| f.intersects(&c)).map_or(c, |f| f.intersect(&c)))));
+                    if let Some((tip, radius)) = gpui_base::take_tooltip_cover() {
+                        overlays.extend(rounded_rect(tip, radius));
+                    }
                     let frames: Vec<_> = frames.into_iter().map(rect).collect();
                     let controls = controls.borrow();
                     for (key, id, view, expanded, docked, above, grips, yields) in pages {
@@ -207,7 +234,6 @@ impl AppWindow {
                         }
                     }
                 },
-                |_, _, _, _| {},
             )
             .absolute()
             .w(px(0.))
@@ -396,7 +422,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{R, covers, intersection, visible, visible_in_host};
+    use super::{R, covers, intersection, rounded, visible, visible_in_host};
 
     const PAGE: R = [0., 0., 100., 100.];
 
@@ -422,6 +448,16 @@ mod tests {
         let parts = visible(PAGE, &holes);
         assert!(parts.iter().all(|&r| intersection(r, quarter).is_none()));
         assert_area(&parts, 7_500.);
+    }
+
+    #[test]
+    fn a_rounded_hole_leaves_the_page_in_its_corners() {
+        let holes = rounded([20., 20., 40., 24.], 6.);
+        let parts = visible(PAGE, &holes);
+        let shows = |x: f32, y: f32| parts.iter().any(|&[a, b, w, h]| x >= a && x < a + w && y >= b && y < b + h);
+        assert!(shows(20.5, 20.5) && shows(59.5, 43.5), "outside the curve");
+        assert!(!shows(40., 20.5) && !shows(20.5, 32.) && !shows(59.5, 32.) && !shows(40., 43.5), "inside it");
+        assert_eq!(rounded([0., 0., 10., 10.], 0.), [[0., 0., 10., 10.]]);
     }
 
     #[test]

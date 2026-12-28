@@ -100,6 +100,8 @@ impl AppWindow {
         let all = wire::all(doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
         for w in all.iter().filter(|w| w.born).chain(all.iter().filter(|w| !w.born)) {
             if out.iter().any(|e| (e.key.0 == w.a && e.key.1 == w.b) || (e.key.0 == w.b && e.key.1 == w.a)) { continue; }
+            // Nor does a kept one between its own panes.
+            if doc.grid_of(&w.a).is_some_and(|grid| grid.tree.contains(&w.b)) { continue; }
             if let (Some(a), Some(b)) = (self.wire_cell(doc, &w.a), self.wire_cell(doc, &w.b)) {
                 out.push(Edge { key: (w.a.clone(), w.b.clone()), born: w.born, path: canvas::curve(a, b) });
             }
@@ -271,7 +273,7 @@ impl AppWindow {
         };
         self.canvas_state.selected.clear();
         // The canvas takes the keyboard so Escape can cancel.
-        if !self.canvas_state.mode { self.leave_zoom(window, cx); }
+        if !self.canvas_state.mode { self.leave_entered(window, cx); }
         self.canvas_state.mode = true;
         self.focus.focus(window, cx);
         self.canvas_state.wire.drag = Some((key.to_owned(), anchor, position));
@@ -347,7 +349,7 @@ impl AppWindow {
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         this.canvas_state.selected.clear();
                         // Focus the canvas so Escape can cancel a wire that ends up following the pointer.
-                        if !this.canvas_state.mode { this.leave_zoom(window, cx); }
+                        if !this.canvas_state.mode { this.leave_entered(window, cx); }
                         this.canvas_state.mode = true;
                         this.focus.focus(window, cx);
                         this.canvas_state.wire.drag = Some((key.clone(), start, e.position));

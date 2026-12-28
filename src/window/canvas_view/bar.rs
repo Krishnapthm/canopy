@@ -220,11 +220,13 @@ impl AppWindow {
         (canvas - self.shell.free[0] - self.shell.free[2]) / shell::scale()
     }
 
-    /// The pane list, or `None` when the center has no room or there are no panes.
+    /// The pane list, or `None` when the center has no room or there is nothing to list
+    /// (`bar.panes`).
     pub(super) fn pane_list_view(&self, floats: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let width = self.center_width();
         if floats && width < TINY { return None; }
-        let panes = self.listed_panes(cx);
+        let mut panes = self.listed_panes(cx);
+        if self.person.bar_panes == settings::BarPanes::Agents { panes.retain(|p| self.live.get(&p.id).is_some_and(is_agent)); }
         if panes.is_empty() { return None; }
         let names = match floats {
             true if width > ROOMY => ChipNames::Current,

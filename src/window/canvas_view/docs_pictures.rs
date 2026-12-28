@@ -58,6 +58,9 @@ struct Scene {
     /// The core's listing of each terminal, by address, plus `output`: what it printed.
     #[serde(default)]
     terminals: std::collections::BTreeMap<String, Value>,
+    /// Agents in the strip's meters: key, name, and the percent used of the 5-hour and weekly limits.
+    #[serde(default)]
+    usage: Vec<(String, String, [f32; 2])>,
     chat: Option<Chat>,
     #[serde(default)]
     steps: Vec<Step>,
@@ -172,6 +175,10 @@ fn drag(cx: &mut HeadlessAppContext, window: WindowHandle<AppWindow>, from: [f32
 
 fn set_up(this: &mut AppWindow, scene: &Scene, dir: &str, window: &mut gpui::Window, cx: &mut gpui::Context<AppWindow>) {
     this.listed_once = true;
+    let limit = |used_percent, hours: u64| Some(crate::usage::Limit { used_percent, resets_at: std::time::SystemTime::now() + std::time::Duration::from_secs(hours * 3600 + 60) });
+    this.usage = scene.usage.iter().map(|(agent, name, [five_hour, week])| crate::usage::Reading {
+        agent: agent.clone(), name: name.clone(), five_hour: limit(*five_hour, 3), week: limit(*week, 96), as_of: None,
+    }).collect();
     let document = this.documents.entry("".into()).or_default();
     document.read_attempted = true;
     document.available = true;
@@ -361,10 +368,10 @@ fn settings_by_keyboard_headless() {
     assert!(config().contains("show_number = false"), "{}", config());
     // A button (Fit padding, +), by Space. Focus stayed on the segment, and Tab still moves
     // after the write rebinds the app's keys.
-    press(&mut cx, &format!("{} space", tabs(4)));
+    press(&mut cx, &format!("{} space", tabs(6)));
     assert!(config().contains("fit_padding = 72"), "{}", config());
     // A row (General in the page list): back to the top of the list, by Enter.
-    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages + 3].join(" ")));
+    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages + 5].join(" ")));
     press(&mut cx, &format!("{} enter", tabs(pages - 3 + 2)));
     assert!(config().contains("view = \"split\""), "General's Diff view: {}", config());
     // A card (Look, the Islands layout), by Space.

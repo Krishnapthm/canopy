@@ -501,7 +501,7 @@ impl AppWindow {
             return Err(format!("group {name:?} is not on the canvas in front ({} elsewhere or hidden): go to its space first", away.join(", ")));
         }
         // Tile view tiles the selection when two or more are selected, so leave it, select, enter.
-        if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
+        self.leave_tile(self.person.tile_zoom_out, window, cx);
         self.canvas_state.selected = members.clone();
         self.tile_canvas(true, window, cx);
         Ok(json!({"group": name, "panes": members}))
@@ -846,9 +846,11 @@ impl Hands<'_, '_> {
     /// core's next listing replaces the record made here.
     fn new_terminal(&mut self, mut args: Value) -> Result<PaneId, String> {
         if args["folder"].is_null() && let Some(folder) = self.folder().filter(|f| f.is_dir()) { args["folder"] = json!(folder); }
-        // Where the user is looking; on Home, the active space.
-        if let Some(room) = &self.app.canvas_state.doc.room { args["space"] = json!(room); }
+        let (space, active) = (self.space(), self.app.model.active.clone());
+        if let Some(space) = &space { args["space"] = json!(space); }
         let reply = self.command("tab.new", args)?;
+        // A tab made in a space the user is not in must not take them there.
+        if space.is_some() && space != self.app.canvas_state.doc.room { self.app.model.active = active; }
         let addr = reply["terminal"].as_str().ok_or("the terminal did not start")?.to_owned();
         self.record(&addr);
         self.app.sync(self.window, self.cx);
@@ -863,6 +865,13 @@ impl Hands<'_, '_> {
     /// The folder new things start in: the space the list went to, else the thread's.
     fn folder(&self) -> Option<std::path::PathBuf> {
         self.app.chat.going().unwrap_or_else(|| self.app.chat.current()).folder.clone()
+    }
+
+    /// The space new things open in: the turn's own, by its folder, even when the user has gone to
+    /// another since. Two spaces on one folder: the one on screen. Without one, where the user is.
+    fn space(&self) -> Option<String> {
+        let room = self.app.canvas_state.doc.room.clone();
+        self.folder().and_then(|folder| super::folder_space(&self.app.model, &folder, room.as_deref())).map(|space| space.id.clone()).or(room)
     }
 
     /// Runs a step that may switch spaces; the chat follows when its turn ends.
@@ -890,6 +899,8 @@ impl Canvas for Hands<'_, '_> {
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
         };
+        let mut args = args;
+        if let Some(space) = self.space() { args["space"] = json!(space); }
         let before: Vec<String> = self.app.canvas_state.doc.panes.iter().map(|p| p.id.clone()).collect();
         let reply = self.command("canvas.pane_new", args)?;
         let pane = reply["pane"].as_str().ok_or("the pane did not open")?.to_owned();
@@ -995,13 +1006,19 @@ impl Canvas for Hands<'_, '_> {
         if tile && tiled.as_ref().is_some_and(Vec::is_empty) { return Ok(None); }
         // Out of tile view first: the layout to come back to is the free one, not the tiles.
         if tiled.is_some() {
-            self.app.tile_canvas(true, self.window, self.cx);
+            self.app.leave_tile(self.app.person.tile_zoom_out, self.window, self.cx);
             if self.app.canvas_state.locked() { return Err("tile view is busy: try again".into()); }
         }
-        let before = Geometry { rest: canvas::Rest::capture(&self.app.canvas_state.doc), tiled };
+        let doc = &self.app.canvas_state.doc;
+        let before = Geometry { rest: canvas::Rest::capture(doc), grids: doc.grids.clone(), tiled };
         // The whole space, not what the user has selected.
         self.app.canvas_state.selected.clear();
         if tile {
+            // Kept grids too: their panes join the one grid.
+            if !self.app.canvas_state.doc.grids.is_empty() {
+                let app = &mut *self.app;
+                app.canvas_state.selected = app.canvas_state.doc.panes.iter().filter(|p| app.joins_tiles(p)).map(|p| p.id.clone()).collect();
+            }
             self.app.tile_canvas(true, self.window, self.cx);
             if !self.app.canvas_state.locked() { return Err("tile view needs a terminal on the canvas".into()); }
         } else {
@@ -1012,7 +1029,8 @@ impl Canvas for Hands<'_, '_> {
     }
 
     fn restore(&mut self, geometry: &Geometry) -> Result<(), String> {
-        if self.app.canvas_state.locked() { self.app.tile_canvas(true, self.window, self.cx); }
+        self.app.leave_tile(crate::settings::TileZoomOut::Ungroup, self.window, self.cx);
+        self.app.canvas_state.doc.grids = geometry.grids.clone();
         self.app.canvas_state.undo = Some(geometry.rest.clone());
         self.app.undo_canvas(self.window, self.cx);
         if let Some(members) = &geometry.tiled {

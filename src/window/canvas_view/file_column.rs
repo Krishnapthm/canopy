@@ -34,6 +34,7 @@ pub(in crate::window) struct Fields {
     pub(super) window_height: f32,
     /// The strip row under the pointer: its name slides.
     pub(super) hover: Option<SharedString>,
+    pub(super) tools: super::shell::ToolHover,
 }
 
 impl AppWindow {

@@ -865,6 +865,8 @@ impl Action {
 pub struct Geometry {
     /// The free layout: what shows outside tile view.
     pub rest: crate::canvas::Rest,
+    /// The grids standing in it.
+    pub grids: Vec<crate::canvas::Grid>,
     /// The panes tile view held (empty: all of them); `None`: it was off.
     pub tiled: Option<Vec<String>>,
 }

@@ -74,7 +74,123 @@
     return el;
   }
 
+  // The user's comments, drawn in the page so they scroll with it. `list` holds each one's number,
+  // text, place in the document and the element it is on. Their text is only ever set as text.
+  let list = [], pins = [], host = null, at = "", frame = 0, moved = -Infinity;
+  const here = () => location.href.split("#")[0];
+  const clipped = (el, x, y) => {
+    for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const style = getComputedStyle(n);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const box = n.getBoundingClientRect();
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) return true;
+    }
+    return false;
+  };
+  // Where a comment is in the viewport now, or null while its element is hidden. One whose element
+  // is gone keeps its place in the document.
+  const place = (comment) => {
+    const [x, y, w, h] = comment.rect;
+    let el = null;
+    try { el = comment.selector ? document.querySelector(comment.selector) : null; } catch {}
+    if (!el) return [x - scrollX, y - scrollY, w, h];
+    const box = el.getBoundingClientRect();
+    if (!box.width && !box.height) return null;
+    const now = comment.offset ? [box.x + comment.offset[0], box.y + comment.offset[1], w, h] : rect(box);
+    return clipped(el, now[0] + 1, now[1] + 1) ? null : now;
+  };
+  const draw = () => {
+    frame = 0;
+    if (!host) return;
+    const base = host.getBoundingClientRect();
+    list.forEach((comment, i) => {
+      const now = here() === at ? place(comment) : null;
+      pins[i].style.display = now ? "" : "none";
+      if (!now) return;
+      pins[i].style.transform = `translate(${Math.max(now[0] - base.x, 10)}px, ${Math.max(now[1] - base.y, 10)}px)`;
+      pins[i].classList.toggle("left", now[0] > innerWidth / 2);
+    });
+  };
+  const redraw = () => { if (host && !frame) frame = requestAnimationFrame(draw); };
+  const resized = new ResizeObserver(redraw);
+  const pinStyle = `
+    .pin { position: absolute; width: 0; height: 0; font: 12px/18px -apple-system, system-ui, sans-serif; }
+    .pin:hover { z-index: 1; }
+    .dot { position: absolute; left: -10px; top: -10px; width: 20px; height: 20px; border-radius: 50%; pointer-events: auto; cursor: default;
+      background: #2563eb; color: #fff; font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; box-shadow: 0 0 0 2px #fff; }
+    .area { position: absolute; box-sizing: border-box; border: 1px solid #2563eb; background: #2563eb1f; }
+    .note { position: absolute; left: 16px; top: -12px; box-sizing: border-box; width: max-content; max-width: 240px; padding: 3px 8px; border-radius: 6px;
+      background: #fff; color: #18181b; box-shadow: 0 0 0 1px #0000001f, 0 2px 8px #00000029; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .left .note { left: auto; right: 16px; }
+    .pin:hover .note { white-space: pre-wrap; overflow-wrap: anywhere; }`;
+  const part = (name, parent, content) => {
+    const el = document.createElement("div");
+    el.className = name;
+    if (content !== undefined) el.textContent = content;
+    parent.append(el);
+    return el;
+  };
+  const touched = () => { moved = performance.now(); };
+  const still = () => performance.now() - moved >= 150;
+  addEventListener("scroll", () => { touched(); redraw(); }, { capture: true, passive: true });
+  addEventListener("wheel", touched, { capture: true, passive: true });
+  addEventListener("resize", redraw, { passive: true });
+
   window.__canopy = {
+    // Draws these comments in place of the ones before.
+    pins(comments) {
+      host?.remove();
+      resized.disconnect();
+      [list, pins, host, at] = [comments, [], null, here()];
+      if (!comments.length) return;
+      host = document.createElement("div");
+      host.style.cssText = "all: initial !important; position: absolute !important; left: 0 !important; top: 0 !important; width: 0 !important; height: 0 !important; z-index: 2147483647 !important; pointer-events: none !important;";
+      const root = host.attachShadow({ mode: "closed" });
+      // A page's content policy can refuse a style element, but not a constructed sheet.
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(pinStyle);
+      root.adoptedStyleSheets = [sheet];
+      pins = comments.map((comment) => {
+        const pin = part("pin", root);
+        if (comment.area) Object.assign(part("area", pin).style, { width: `${comment.rect[2]}px`, height: `${comment.rect[3]}px` });
+        part("dot", pin, String(comment.number));
+        part("note", pin, comment.text);
+        return pin;
+      });
+      document.documentElement.append(host);
+      resized.observe(document.documentElement);
+      if (document.body) resized.observe(document.body);
+      draw();
+    },
+    // Takes the comments out of an agent's screenshot, and puts them back.
+    veil(on) { host?.style.setProperty("display", on ? "none" : "block", "important"); },
+    // The page's scroll and where these comments are in the viewport.
+    places: (comments) => ({ scroll: [scrollX, scrollY], places: comments.map(place), still: still() }),
+    // Waits out a scroll, up to half a second a call. Whether the page is still.
+    async settled() {
+      for (let i = 0; i < 10 && !still(); i++) await new Promise((done) => setTimeout(done, 50));
+      return still();
+    },
+    // Scrolls what is under the point, as a wheel over it would.
+    wheel(dx, dy, x, y) {
+      touched();
+      for (let n = document.elementFromPoint(x, y); n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(n);
+        const [left, top] = [n.scrollLeft, n.scrollTop];
+        if (/auto|scroll/.test(overflowX + overflowY)) n.scrollBy({ left: dx, top: dy, behavior: "instant" });
+        if (n.scrollLeft !== left || n.scrollTop !== top) return;
+      }
+      window.scrollBy({ left: dx, top: dy, behavior: "instant" });
+    },
+    // The element an area belongs to, and where in it the area starts.
+    within(x, y, w, h) {
+      let el = target(x + w / 2, y + h / 2);
+      const holds = (box) => box.left <= x && box.top <= y && box.right >= x + w && box.bottom >= y + h;
+      while (el?.parentElement && !holds(el.getBoundingClientRect())) el = el.parentElement;
+      if (!el) return null;
+      const box = el.getBoundingClientRect();
+      return { selector: selector(el), offset: [x - box.x, y - box.y] };
+    },
     // The box and short name Annotate draws while the pointer moves over the still.
     hit(x, y) {
       const el = target(x, y);
@@ -111,15 +227,10 @@
       const common = range.commonAncestorContainer;
       const el = common.nodeType === Node.ELEMENT_NODE ? common : common.parentElement;
       const selected = cut(range.toString(), 300);
-      return selected && el ? { text: selected, selector: selector(el), rects: [...range.getClientRects()].map(rect) } : null;
-    },
-    rects(selectors) {
-      return selectors.map(path => {
-        try {
-          const el = document.querySelector(path);
-          return el ? rect(el.getBoundingClientRect()) : null;
-        } catch { return null; }
-      });
+      if (!selected || !el) return null;
+      const [box, all] = [el.getBoundingClientRect(), range.getBoundingClientRect()];
+      return { text: selected, selector: selector(el), rects: [...range.getClientRects()].map(rect),
+        within: { selector: selector(el), offset: [all.x - box.x, all.y - box.y] } };
     },
     size: () => [innerWidth, innerHeight],
   };

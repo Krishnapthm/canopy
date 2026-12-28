@@ -263,6 +263,34 @@ mod tests {
     }
 }
 
+/// GPUI's view cache (vendored patch): what a fading parent holds is drawn again as it fades. A card
+/// that opened under the pointer stayed empty, because its content was replayed from the clear frame.
+#[cfg(test)]
+mod fade_tests {
+    use gpui::{AnyView, AppContext, Context, Entity, Render, StyleRefinement, TestAppContext, Window, div, prelude::*, px};
+
+    struct Content;
+    impl Render for Content {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement { div().size_full().bg(gpui::red()) }
+    }
+    struct Card(f32, Entity<Content>);
+    impl Render for Card {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(100.)).opacity(self.0).child(AnyView::from(self.1.clone()).cached(StyleRefinement::default().size_full()))
+        }
+    }
+
+    #[gpui::test]
+    fn cached_content_fades_in_with_its_parent(cx: &mut TestAppContext) {
+        let (card, cx) = cx.add_window_view(|_, cx| Card(0., cx.new(|_| Content)));
+        cx.run_until_parked();
+        card.update(cx, |card, cx| { card.0 = 1.; cx.notify(); });
+        cx.run_until_parked();
+        let shown = cx.update(|window, _| window.painted_quads().iter().any(|quad| quad.background == gpui::red().into()));
+        assert!(shown, "still as clear as when it was first drawn");
+    }
+}
+
 /// GPUI's picture map (`Scene::picture`, vendored patch): a replayed cached view draws under
 /// the picture current at replay, so an idle terminal follows a zoom it was not redrawn for.
 #[cfg(test)]

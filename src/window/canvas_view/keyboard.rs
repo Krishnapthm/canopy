@@ -21,7 +21,7 @@ impl AppWindow {
         match canophy::traits(&pane.kind).enter {
             canophy::Enter::Program | canophy::Enter::Content => {
                 self.canvas_state.mode = false;
-                self.enter_zoom(id, person, window, cx);
+                self.enter_fit(id, person, window, cx);
                 match &pane.kind {
                     // An empty tab waits for an address; a page wakes.
                     canvas::Kind::Browser { .. } => {
@@ -108,7 +108,6 @@ impl AppWindow {
     }
 
     fn keyboard_select(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.canvas_state.close_panel_focus = false;
         self.canvas_state.selected = vec![key.clone()];
         self.canvas_state.wire.selected = None;
         if let Some(pane) = self.model.pane_of(&key) { self.model.focus_pane(&pane); }
@@ -127,10 +126,11 @@ impl AppWindow {
         let selected = self.canvas_state.selected.last().cloned();
         match name {
             "canvas.mode" => {
+                if self.zoom_out_of_grid(window, cx) { return; }
                 // Leaves the entered cell (it stays selected), or gives the canvas the keyboard.
                 // A live page left behind would keep taking the pointer, so it rests.
                 if let Some(id) = self.canvas_state.entered().map(str::to_owned) { self.rest_live_browser(&id, cx); }
-                if !self.canvas_state.mode { self.leave_zoom(window, cx); }
+                if !self.canvas_state.mode { self.leave_entered(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.space_down = false;
                 if selected.is_none() {
@@ -144,14 +144,20 @@ impl AppWindow {
             "canvas.leave" => {
                 // With Ctrl held, Escape can be a bound key: it still only closes the switcher.
                 if self.end_switch(None, window, cx) { return; }
-                if !self.canvas_state.mode { self.leave_zoom(window, cx); }
+                let busy = !self.canvas_state.synced.borrow().is_empty() || self.canvas_state.connecting.is_some();
+                if !busy && self.zoom_out_of_grid(window, cx) { return; }
+                let inside = !self.canvas_state.mode;
+                if inside { self.leave_entered(window, cx); }
                 // Esc ends sync input first. Then, like Figma: cancel a connection, else clear the selection, else go Home.
                 if !self.canvas_state.synced.borrow().is_empty() {
                     self.canvas_state.synced.borrow_mut().clear();
                 } else if self.canvas_state.connecting.take().is_none() {
                     if self.fitted().is_some() {
-                        self.leave_fit(window, cx);
-                        self.canvas_state.selected.clear();
+                        // One step at a time: out of the pane, then out of the fit it was in before.
+                        if !inside {
+                            self.leave_fit(window, cx);
+                            self.canvas_state.selected.clear();
+                        }
                     } else if !self.canvas_state.selected.is_empty() || self.canvas_state.wire.selected.is_some() {
                         self.canvas_state.selected.clear();
                         self.canvas_state.wire.selected = None;
@@ -191,12 +197,12 @@ impl AppWindow {
                         if let Some(pane) = self.model.pane_of(&key) { self.model.focus_pane(&pane); }
                         if let Some(t) = self.focused_cell() { t.focus.focus(window, cx); }
                         self.canvas_state.mode = false;
-                        self.enter_zoom(&key, person, window, cx);
+                        self.enter_fit(&key, person, window, cx);
                     } else if let Some(path) = file {
                         // The keyboard opens a file as a tab; a double-click works in it on the canvas.
                         self.open_preview(json!({"path":path}), true, window, cx);
                         self.canvas_state.mode = false;
-                        self.enter_zoom(&key, person, window, cx);
+                        self.enter_fit(&key, person, window, cx);
                     } else {
                         self.enter_pane(&key, person, window, cx);
                     }
@@ -248,7 +254,7 @@ impl AppWindow {
             }
             "canvas.connect" => {
                 let Some(key) = selected.filter(|k| self.canvas_state.doc.panes.iter().any(|c| c.id == *k)) else { return self.fail("select a pane first"); };
-                if !self.canvas_state.mode { self.leave_zoom(window, cx); }
+                if !self.canvas_state.mode { self.leave_entered(window, cx); }
                 self.canvas_state.mode = true;
                 self.canvas_state.connecting = Some(key);
             }

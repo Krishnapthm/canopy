@@ -30,10 +30,6 @@ pub enum Intent {
     /// Pinch or a modified wheel: zoom to `zoom` with screen point `anchor` held still, kept
     /// inside `range`.
     ZoomAt { zoom: f32, anchor: Point, range: [f32; 2] },
-    /// Center a pane at 100% when the person enters it and zoom-on-enter is enabled.
-    EnterZoom { id: String, enabled: bool },
-    /// Restore the saved camera only if it still matches the entry zoom.
-    LeaveZoom { before: Camera, fitted: Camera },
     /// Put the camera exactly here: one frame of an ease, a restore, or a computed fit.
     Camera(Camera),
     /// Show another place: a space, or Home for None. Each place keeps its own camera.
@@ -74,8 +70,7 @@ impl Intent {
             Intent::Place(rects) => rects.iter().any(|(id, _)| in_row(id)),
             Intent::TerminalSize { id, .. } | Intent::Adopt { id, .. }
             | Intent::Undock { id, .. } | Intent::Pin { id, .. } => in_row(id),
-            Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_)
-            | Intent::ViewportChanged { .. } => false,
+            Intent::Camera(_) | Intent::ViewportChanged { .. } => false,
         }
     }
 
@@ -84,7 +79,7 @@ impl Intent {
     pub fn by_hand(&self) -> bool {
         match self {
             Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Move { .. } | Intent::Resize { .. } => true,
-            Intent::EnterZoom { .. } | Intent::LeaveZoom { .. } | Intent::Camera(_) | Intent::Go(_)
+            Intent::Camera(_) | Intent::Go(_)
             | Intent::Place(_) | Intent::Restore(_)
             | Intent::TerminalSize { .. } | Intent::Adopt { .. } | Intent::Undock { .. }
             | Intent::Pin { .. } | Intent::ViewportChanged { .. } => false,
@@ -108,18 +103,12 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     ring::record(&intent);
     let before = doc.camera;
     let mut panes = false;
+    // Law 14: what closed or left its grid since the last step is out before this one reads it.
+    doc.seat_grids();
     // 1. apply, with the size law where the intent changes a size.
     match &intent {
         Intent::Pan(d) => doc.camera.pan(*d),
         Intent::ZoomAt { zoom, anchor, range } => doc.camera.zoom_at(zoom.clamp(range[0], range[1]), *anchor),
-        Intent::EnterZoom { id, enabled } if *enabled => {
-            if let Some(pane) = doc.panes.iter().find(|p| &p.id == id && p.pinned.is_none() && doc.shown(p)) {
-                if let Some(camera) = super::camera::reveal(doc.camera, pane.rect, view.open, 1.) { doc.camera = camera; }
-            }
-        }
-        Intent::EnterZoom { .. } => {}
-        Intent::LeaveZoom { before, fitted } if doc.camera == *fitted => doc.camera = *before,
-        Intent::LeaveZoom { .. } => {}
         Intent::Camera(camera) => doc.camera = *camera,
         Intent::Go(room) => doc.go(room.clone()),
         Intent::Move { ids, world, screen } => {
@@ -131,6 +120,8 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
                 panes = true;
             }
         }
+        // Law 14: a cell of a kept grid has the size its splits give it.
+        Intent::Resize { id, .. } if doc.grid_of(id).is_some() => {}
         Intent::Resize { id, zone, world, screen } => {
             if let Some(p) = doc.panes.iter_mut().find(|p| &p.id == id) {
                 let min = traits(&p.kind).min.into();
@@ -174,6 +165,16 @@ pub fn step(doc: &mut Document, intent: Intent, view: &Viewport) -> Effects {
     // Size law: a resized or unpinned pane is at least its kind's minimum on both axes (an
     // unpinned pane's world size was its screen size over the zoom, which can be smaller).
     if let Intent::Resize { id, .. } | Intent::Pin { id, screen: None } = &intent { at_least_min(doc, id); }
+    // Law 14: a kept grid goes where its pane was put, whole.
+    match &intent {
+        Intent::Move { ids, .. } => doc.carry_grids(|id| ids.iter().any(|k| k == id)),
+        Intent::Place(rects) => doc.carry_grids(|id| rects.iter().any(|(k, _)| k == id)),
+        Intent::Restore(rest) => doc.carry_grids(|id| rest.holds(id)),
+        Intent::Adopt { id: placed, .. } => doc.carry_grids(|id| id == placed),
+        Intent::Pan(_) | Intent::ZoomAt { .. } | Intent::Camera(_) | Intent::Go(_) | Intent::Resize { .. }
+        | Intent::TerminalSize { .. } | Intent::Undock { .. } | Intent::Pin { .. } | Intent::ViewportChanged { .. } => {}
+    }
+    doc.seat_grids();
     // 2. camera laws: the zoom never leaves `ZOOMS`.
     doc.camera = doc.camera.clamped();
     let camera = doc.camera != before;

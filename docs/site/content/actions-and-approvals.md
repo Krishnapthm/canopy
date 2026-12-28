@@ -60,7 +60,7 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 
 Some commands decide something for you or destroy something that does not come back, so agents cannot run them just because they can reach canopy:
 
-- Only you: approve a plan or ask for changes to it.
+- Only you: approve a plan, ask for changes to it, or open its grid.
 - Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
 - Also an agent wired to the pane: close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.
 

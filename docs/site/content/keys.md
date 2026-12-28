@@ -12,19 +12,23 @@ Press `?` in canvas mode for the full list, or hold `Cmd` to see each button's k
 | `Cmd+Esc` or `Cmd+J` | Leave the pane you are typing in |
 | `Cmd+K` or `Cmd+P` | Go to a space, terminal or file |
 | `Cmd+Shift+P` | Command palette |
-| `Cmd+Shift+O` | Show or hide the orchestrator |
+| `Cmd+B` | Show or hide the files and spaces on the left |
+| `Cmd+Option+B` or `Cmd+Shift+O` | Show or hide the orchestrator on the right |
 | `Cmd+,` | Settings |
 | `Cmd+N` | New space |
-| `Cmd+1` to `Cmd+9` | Go to a space |
+| `Cmd+1` to `Cmd+9` | Go to a tab, `Cmd+1` is the canvas |
+| `Cmd+Option+1` to `Cmd+Option+9` | Go to a space |
 | `Cmd+Shift+H` | Home |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Switch panes |
 | `Cmd+T` | New terminal, or another page next to a selected browser |
 | `Cmd+Shift+T` | New terminal like the selected one |
 | `Cmd+D` / `Cmd+Shift+D` | Split right / down |
+| `Cmd+W` | Close the open tab, or on the canvas the selected pane |
 | `Cmd+Shift+W` | Close the selected pane |
 | `Cmd+Shift+F` | Fit the selection |
 | `Cmd+Shift+G` | Tile view |
 | `Cmd+Shift+Enter` | Zoom one split |
+| `Cmd+Option+=` | Split a grid evenly |
 | `Cmd+Option` + arrows | Focus the pane in that direction |
 | `Cmd+Shift+A` / `Cmd+Z` | Arrange / undo layout |
 | `Cmd+=` / `Cmd+-` / `Cmd+0` | Zoom in / out / 100% |

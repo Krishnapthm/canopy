@@ -18,6 +18,8 @@ pub(super) struct Fit {
     camera: canophy::Camera,
     /// The `canvas.fit_padding` it was last placed with.
     pub padding: f32,
+    /// Whether entering a pane began it (law 5): leaving the pane then ends it.
+    entered: bool,
 }
 
 /// One pane's own place and open size.
@@ -114,6 +116,8 @@ impl AppWindow {
     fn row_holds(&self, pane: &canvas::Pane) -> bool {
         let state = &self.canvas_state;
         state.doc.shown(pane) && pane.pinned.is_none() && !state.popped.contains_key(&pane.id) && !self.browser_popped(&pane.id)
+            // A kept grid stands on its own; stepping to it opens it.
+            && state.doc.grid_of(&pane.id).is_none()
             && (pane.terminal().is_none() || canvas::view_allows(&state.doc.view,
                 self.live.get(&pane.id).is_some_and(canvas_agent) || self.paused_agent(pane).is_some()))
     }
@@ -122,7 +126,7 @@ impl AppWindow {
     /// camera that puts `id` between the sides. Every pane takes the fitted box; only the
     /// fitted terminal's grid follows it (`sync_panes`). `shift` is None for a new row, which
     /// keeps the center of `id`.
-    fn lay_row(&mut self, id: &str, canvas: canophy::Point, shift: Option<canophy::Point>, back: canophy::Camera) -> Option<canophy::Camera> {
+    fn lay_row(&mut self, id: &str, canvas: canophy::Point, shift: Option<canophy::Point>, back: canophy::Camera, entered: bool) -> Option<canophy::Camera> {
         let mut panes: Vec<_> = self.canvas_state.doc.panes.iter().filter(|p| self.row_holds(p)).collect();
         panes.sort_by_cached_key(|p| (self.pane_number(&p.id).unwrap_or_default(), p.id.clone()));
         let at = panes.iter().position(|p| p.id == id)?;
@@ -141,26 +145,22 @@ impl AppWindow {
             }
         }
         canophy::step(&mut state.doc, canophy::Intent::Place(places), &state.viewport);
-        state.fit = Some(Fit { id: id.to_owned(), row, shift, camera: back, padding: self.person.canvas_fit_padding });
+        state.fit = Some(Fit { id: id.to_owned(), row, shift, camera: back, padding: self.person.canvas_fit_padding, entered });
         // Screen is world less the camera. The first slot is centered between the sides, so the
         // camera moves on by how far along the row the fitted one stands.
         let along = x + w / 2. - (rects[0][0] + rects[0][2] / 2.);
         Some(canophy::Camera::new(shift[0] + along, shift[1], 1.))
     }
 
-    /// Selects pane `id` and fits it. A pane that floats on its own (pinned, popped out) is only
+    /// Selects pane `id` and fits it, or opens the grid it stands in. A pane that floats on its own (pinned, popped out) is only
     /// brought into view.
     pub(super) fn fit_pane(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.uncover_orchestrator(window, cx);
         self.show_canvas(window, cx);
         if self.canvas_behind() { return; }
-        if self.canvas_state.locked() { self.tile_canvas(true, window, cx); }
+        self.leave_tile(self.person.tile_zoom_out, window, cx);
+        if self.open_grid(id, window, cx) { return; }
         if !self.canvas_state.doc.panes.iter().any(|p| p.id == id && self.canvas_state.doc.shown(p)) { return; }
-        // What is on screen now, to ease from. Fitting from one pane to the next keeps the
-        // row where it is and the camera from before the first.
-        let state = &self.canvas_state;
-        let (from, shown) = (state.doc.camera, state.doc.clone());
-        let held = state.fit.as_ref().map(|fit| (fit.camera, fit.shift));
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
         let floats = pane.pinned.is_some() || self.canvas_state.popped.contains_key(id) || self.browser_popped(id);
         self.canvas_state.selected = vec![id.to_owned()];
@@ -171,15 +171,45 @@ impl AppWindow {
             return cx.notify();
         }
         if self.fitted() == Some(id) { return cx.notify(); }
+        self.stand_fit(id, false, window, cx);
+    }
+
+    /// Entering a pane on the canvas fits it (law 5), whatever its kind. A pane that floats on its
+    /// own stays where it is, and one in a kept grid opens the grid.
+    pub(super) fn enter_fit(&mut self, id: &str, person: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if person && self.open_grid(id, window, cx) { self.canvas_state.mode = false; return; }
+        if self.canvas_state.popped.contains_key(id) || self.fitted() == Some(id) { return; }
+        if self.canvas_state.tile.is_some() || self.canvas_behind() { return; }
+        if person && self.person.zoom_on_enter { self.stand_fit(id, true, window, cx); } else { self.canvas_state.unfit(); }
+    }
+
+    /// Leaving the pane puts back the view from before entering it. A fit that was there first
+    /// stays, and a pan or a zoom has already ended it.
+    pub(super) fn leave_entered(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.canvas_state.fit.as_ref().is_some_and(|fit| fit.entered) { self.leave_fit(window, cx); }
+    }
+
+    /// Stands the row up around pane `id` and eases to it. From one fitted pane to the next the
+    /// row stays where it is, and so do the camera from before the first and what ends the fit.
+    fn stand_fit(&mut self, id: &str, entered: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.canvas_state.doc.panes.iter().any(|p| p.id == id && self.row_holds(p)) {
+            self.canvas_state.unfit();
+            return;
+        }
+        // What is on screen now, to ease from.
+        let state = &self.canvas_state;
+        let (from, shown) = (state.doc.camera, state.doc.clone());
+        let held = state.fit.as_ref().map(|fit| (fit.camera, fit.shift, fit.entered));
+        let entered = held.map_or(entered, |(.., entered)| entered);
         self.end_canvas_drag(cx);
         self.number_panes();
         let canvas = self.canvas_size(window);
         let state = &mut self.canvas_state;
         state.unfit();
-        let back = held.map_or_else(|| state.motion.camera.target().unwrap_or(from), |(back, _)| back);
+        let back = held.map_or_else(|| state.motion.camera.target().unwrap_or(from), |(back, ..)| back);
         let top = state.doc.panes.iter().map(|p| p.z).max().unwrap_or(0).saturating_add(1);
         if let Some(pane) = state.doc.panes.iter_mut().find(|p| p.id == id && p.z + 1 < top) { pane.z = top; }
-        let Some(to) = self.lay_row(id, canvas, held.map(|(_, shift)| shift), back) else { return };
+        let Some(to) = self.lay_row(id, canvas, held.map(|(_, shift, _)| shift), back, entered) else { return };
         self.ease_fit(shown, from, to, window, cx);
     }
 
@@ -219,7 +249,7 @@ impl AppWindow {
     /// The sides moved, the window changed or the row did: it follows in this same frame, with
     /// no ease, so the fitted pane's two paddings never differ.
     pub(super) fn refit(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some((id, shift, back)) = self.canvas_state.fit.as_ref().map(|f| (f.id.clone(), f.shift, f.camera)) else { return };
+        let Some((id, shift, back, entered)) = self.canvas_state.fit.as_ref().map(|f| (f.id.clone(), f.shift, f.camera, f.entered)) else { return };
         // A fitted pane that is gone is `drop_lost_fit`'s to end.
         if !self.canvas_state.doc.panes.iter().any(|p| p.id == id && self.row_holds(p)) { return; }
         let canvas = self.canvas_size(window);
@@ -230,7 +260,7 @@ impl AppWindow {
         // row; the next layout solve after the fit sorts out an overlap.
         state.take_fit();
         state.motion.camera = canophy::Motion::Rested;
-        let Some(camera) = self.lay_row(&id, canvas, Some(shift), back) else { return };
+        let Some(camera) = self.lay_row(&id, canvas, Some(shift), back, entered) else { return };
         let state = &mut self.canvas_state;
         let resized = size(&state.doc) != now;
         state.step(canophy::Intent::Camera(camera));

@@ -606,6 +606,8 @@ pub struct AppWindow {
     chat_view: Option<chat_pane::ChatSlot>,
     /// The orchestrator's surface at the window's edge (window/canvas_view/surface.rs).
     surface: canvas_view::Surface,
+    /// Each agent's plan limits as last read, for the spaces strip's meters (`read_usage`).
+    usage: Vec<crate::usage::Reading>,
     /// Where the shell's regions go this frame.
     shell: canvas_view::Regions,
     sides: canvas_view::Sides,
@@ -752,6 +754,7 @@ impl AppWindow {
             toast_clock: None,
             chat: crate::chat::Chat::new(crate::thread::Store::new(crate::thread::default_root()), true),
             chat_view: None,
+            usage: Vec::new(),
             surface: canvas_view::Surface::new(cx),
             shell: Default::default(),
             sides: Default::default(),
@@ -1849,7 +1852,7 @@ impl AppWindow {
             self.terms.insert(id, Term { view, address, focus, _sub: sub });
         }
         // A terminal opened while tiled (Cmd+D) reads at the tiles' size from its first frame.
-        if self.canvas_state.locked() { self.sync_tile_text(cx); }
+        if self.canvas_state.locked() || !self.canvas_state.doc.grids.is_empty() { self.sync_tile_text(cx); }
         let gone: Vec<String> = self.terms.keys().filter(|id| !want_terms.contains(*id)).cloned().collect();
         for id in gone {
             if let Some(t) = self.terms.remove(&id) {
@@ -1910,10 +1913,11 @@ impl AppWindow {
         let tab_shown = self.shows_tab();
         let revealed = tab_shown && !self.tab_shown;
         self.tab_shown = tab_shown;
+        // On the canvas only from nobody or another terminal: a text field (the chat, a browser
+        // address, a rename) keeps the keyboard, whatever an agent opens, and releasing Cmd after a
+        // paste does not pull it out mid-edit.
+        let free = window.focused(cx).is_none_or(|f| self.terms.values().any(|term| term.focus == f));
         if self.has_canvas() && !self.canvas_state.mode && let Some(t) = self.focused_cell() {
-            // Only from nobody or another terminal: a text field (a browser address, a rename)
-            // keeps the keyboard, or releasing Cmd after a paste would pull it out mid-edit.
-            let free = window.focused(cx).is_none_or(|f| self.terms.values().any(|term| term.focus == f));
             if no_dialog && free { t.focus.focus(window, cx); }
         } else if terminal_block(&self.chrome, focused.as_deref()).is_some() {
             if pane_changed && no_dialog && let Some(f) = focused.as_deref().and_then(|p| self.pane_focus(p, cx)) {
@@ -1932,7 +1936,7 @@ impl AppWindow {
             self.agent = None;
             // A mod pane takes the keyboard on a click; until then the window holds
             // it, so another tab's terminal can't keep it (and pull its tab back).
-            if no_dialog {
+            if no_dialog && (free || !self.has_canvas()) {
                 focused.and_then(|p| self.pane_focus(&p, cx)).unwrap_or_else(|| self.focus.clone()).focus(window, cx);
             }
         } else if revealed {
@@ -2595,6 +2599,7 @@ impl AppWindow {
             changed |= self.model.set_turn(addr, turn, label.max(self.written_seen.get(addr).copied()));
         }
         self.written_seen.retain(|a, _| self.live.contains_key(a));
+        if !self.listed_once || !turned.is_empty() { self.read_usage(cx); }
         if !turned.is_empty() {
             // Harnesses without hooks: what the agent drew this turn opens now.
             self.visuals_changed(turned.clone(), window, cx);
@@ -3658,13 +3663,19 @@ impl AppWindow {
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
-            "panel.close" if !person && self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) => {
+            "panel.close" | "canvas.tab" if !person && self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) => {
                 return self.fail("Save or discard the open Source draft first.");
             }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
-            "canvas.tile" => self.tile_canvas(true, window, cx),
+            "canvas.tab" => {
+                let n = a["index"].as_u64().unwrap_or(0) as usize;
+                // A number key without a tab does nothing; an agent hears about it.
+                if !self.show_tab(n, window, cx) && !person { return self.fail(format!("no tab {n}")); }
+            }
+            "canvas.tile" => self.group_panes(window, cx),
+            "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
@@ -3701,6 +3712,7 @@ impl AppWindow {
                 self.pane_command("canvas.pane_new", &args, person, window, cx);
             }
             "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self.pane_command(name, a, person, window, cx),
+            "plan.show" => self.plan_show(a, person, window, cx),
             "plan.decide" => self.plan_decide(a, person, window, cx),
             "quote.send" => self.quote_send(a, person, window, cx),
             "canvas.browser_annotate" | "canvas.sim_annotate" | "canvas.annotate_send" | "canvas.annotate_action" => self.annotation_command(name, a, window, cx),
@@ -4668,7 +4680,7 @@ impl AppWindow {
             _ => above.unwrap_or(self.pointer),
         };
         let top = (spec.get("at").and_then(Value::as_str) == Some("top")).then(|| num("offset", 0.0));
-        let fit = layout.is_none() && (matches!(kind, OverlayKind::Popup | OverlayKind::Toast) || (matches!(kind, OverlayKind::Dialog | OverlayKind::Window) && spec.get("height").is_none()));
+        let fit = layout.is_none() && spec.get("fit") != Some(&Value::Bool(false)) && (matches!(kind, OverlayKind::Popup | OverlayKind::Toast) || (matches!(kind, OverlayKind::Dialog | OverlayKind::Window) && spec.get("height").is_none()));
         if kind == OverlayKind::Window && place.is_none() && spec.get("at").is_some_and(|v| v.get("x").is_some()) {
             place = Some(at);
         }
@@ -4679,7 +4691,7 @@ impl AppWindow {
         let slot = format!("overlay:{id}");
         // The frame takes the keyboard first, so a mod that focuses itself while loading wins.
         let focus = cx.focus_handle();
-        if kind.modal_keys() {
+        if kind.modal_keys() && spec["focus"] != false {
             focus.focus(window, cx);
         }
         if layout.is_none() {
@@ -4813,6 +4825,10 @@ impl AppWindow {
             self.bounds.borrow_mut().remove(&o.slot);
             self.bounds.borrow_mut().remove(&format!("cover:overlay:{}", o.id));
             gpui_shell::forget_menu_covers(&format!("canopy-menu-cover:{}:", o.id));
+            // A card that only opened under the pointer never had the keyboard.
+            let tool = canvas_view::is_tool(&o.id);
+            let had_keys = !tool || o.focus.contains_focused(window, cx);
+            if tool { self.tool_closed(&o.id, window); }
             self.remove_copy(&o.slot, window, cx);
             if o.layout.is_some() {
                 self.sync(window, cx);
@@ -4823,7 +4839,7 @@ impl AppWindow {
             // else the pane, else the window (where the app's keys work). A
             // window in the background had none to give back (one that had it:
             // `restore_focus` runs on its own when its focus goes).
-            if o.kind.modal_keys() {
+            if o.kind.modal_keys() && had_keys {
                 self.restore_focus(window, cx);
             }
             cx.notify();
@@ -4894,7 +4910,9 @@ impl AppWindow {
                 cx.notify();
             }
             Request::PlanAnswered(session) => {
+                let path = self.plan_reviews.iter().find(|(_, review)| review.request.session_id == session).map(|(path, _)| path.clone());
                 self.end_session_review(&session);
+                if let Some(path) = path { self.close_plan_grid(&path, window, cx); }
                 self.sync(window, cx);
                 cx.notify();
             }
@@ -5638,6 +5656,22 @@ impl AppWindow {
                         .child(body.focus_trap(SharedString::from(format!("trap-{}", o.id)), &o.focus))
                         .into_any_element(),
                 ),
+                // Stands on the foot of the spaces strip, always as tall. Opened by a click it takes
+                // every click until it closes: one on its own button closes it, and none reaches the
+                // files under it. Opened by the pointer resting there, it goes when the pointer does.
+                OverlayKind::Popup if canvas_view::is_tool(&o.id) && o.above => {
+                    let drawn = self.bounds.borrow().get(&format!("cover:overlay:{}", o.id)).map(|_| Bounds::new(o.at, Size::default()));
+                    let passes = self.tool_passes(&o.id);
+                    let body = div().absolute().left(o.at.x).bottom(viewport.height - o.at.y).child(body
+                        .on_hover(cx.listener(|this, over: &bool, window, cx| this.hover_card(*over, window, cx)))
+                        .capture_any_mouse_down(cx.listener(|this, _, window, cx| this.keep_tool(window, cx))));
+                    let close = cx.listener(move |this, _: &MouseDownEvent, w, cx| this.close_overlay(&id, w, cx));
+                    out.push(
+                        div().id("tool-backdrop").absolute().inset_0().when(!passes, |d| d.occlude().on_any_mouse_down(close))
+                            .child(canvas_view::pop(&o.id, drawn, body, window, cx))
+                            .into_any_element(),
+                    );
+                }
                 OverlayKind::Popup => {
                     let at = match o.top {
                         // Centered, hanging from `offset` px below the top (a drop-down from a bar).
@@ -8020,7 +8054,7 @@ export default class Probe extends View {
         cx.run_until_parked();
         assert_eq!(crate::mods::shared("probe.activeSpace"), Some(json!("sp1")));
 
-        let key = |n| if cfg!(target_os = "macos") { format!("cmd-{n}") } else { format!("ctrl-{n}") };
+        let key = |n| if cfg!(target_os = "macos") { format!("cmd-alt-{n}") } else { format!("ctrl-alt-{n}") };
         cx.simulate_keystrokes(&key(2));
         cx.update(|window, cx| view.update(cx, |this, cx| {
             assert!(this.canvas_state.file.is_none(), "a new space opens on its canvas");

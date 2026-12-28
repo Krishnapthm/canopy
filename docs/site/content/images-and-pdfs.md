@@ -5,7 +5,7 @@ description: Point an agent at one corner of a mock or one line of a spec.
 
 Drop a screenshot, a design mock or a spec onto the canvas, then show your agent the exact part you mean.
 
-Choose **Open file** in the tab row's **+** menu, press `Cmd+O` in [canvas mode](canvas), or drag the file in. PNG, JPEG, GIF, WebP, BMP, TIFF and PDF all work.
+Choose **Open file** in the tab row's **+** menu, press `Cmd+O` in [canvas mode](canvas), or drag the file in. A picture or PDF open as a tab has **Move to canvas** in its header, and **Open as tab** on the pane takes it back. PNG, JPEG, GIF, WebP, BMP, TIFF and PDF all work.
 
 ## images
 
@@ -21,7 +21,7 @@ Double-click the PDF to enter it, then scroll. Press `Esc` or click outside to l
 
 ![A PDF pane with a highlighted passage, wired to an agent](shots/pdf)
 
-Press `/` to find text, and `[` or `]` to change pages.
+A PDF opens with its whole page in view, and `Cmd+0` comes back to that. Press `/` to find text, and `[` or `]` to change pages.
 
 ## quotes
 

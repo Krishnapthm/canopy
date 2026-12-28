@@ -486,16 +486,22 @@ person_settings! {
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
     canvas_animate_layout: bool = true, "canvas" => "Glide panes to their new places (tile view, splits, expanding) instead of jumping.";
     canvas_corner_radius: Option<f32> = None, "canvas" => "Pane corner radius on the free canvas in px (0..32); unset follows the layout.";
+    window_drag_strip: bool = true, "window" => "In a layout with floating panels, hold anywhere along the top of the window to move it, canvas included. Off: only the bare parts of the panels do.";
+    bar_panes: BarPanes = BarPanes::Agents, "bar" => "What the list at the bottom shows: agents, or all (every pane). Switching panes with the keyboard always goes through all of them.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
     tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
     tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
+    tile_zoom_out: TileZoomOut = TileZoomOut::Keep, "tile" => "What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid, and its panes go back to their places).";
+    tile_open_on: TileOpenOn = TileOpenOn::Click, "tile" => "What opens a grid that was left on the canvas: a click on any of its panes, or a double_click.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
-    tile_focus_border_color: Option<String> = None, "tile" => "Line around the selected tiled pane, as a theme token or #rrggbb[aa]; unset draws none.";
+    tile_focus_border_color: String = "#3b82f6".into(), "tile" => "Ring around the selected tiled pane, as a theme token or #rrggbb[aa].";
+    tile_focus_border_width: f32 = 2., "tile" => "Width of that ring in px (0..8); 0 draws none.";
+    tile_text_zoom: f32 = 0.85, "tile" => "Text zoom of the tiles when tile view opens (0.5..4, 1 is full size). Cmd+= and Cmd+- change it until you leave, Cmd+0 comes back to it.";
     tile_animate_drop: bool = true, "tile" => "Slide the drop preview from one target to the next instead of jumping.";
-    tile_drop_color: String = "#3b82f6".into(), "tile" => "Preview color while dragging a pane over another, as a theme token or #rrggbb[aa].";
+    tile_drop_color: String = "#3b82f6".into(), "tile" => "Color of the preview while dragging a pane over another, or a tab along its row, as a theme token or #rrggbb[aa].";
     tile_dim_inactive: f32 = 1., "tile" => "Opacity of unselected tiled panes (0.3..1).";
     tile_min_pane: f32 = 80., "tile" => "Minimum split size when resizing in px (1..1024).";
     tile_split_ratio: f32 = 0.5, "tile" => "Share given to a new split pane (0.05..0.95).";
@@ -505,12 +511,17 @@ person_settings! {
     tile_gap: f32 = 0., "tile" => "Gap between cells in tile view in world pixels (0..1024).";
     tile_focus_grows: bool = false, "tile" => "Give the selected pane more room when entering tile view with the grid arrangement.";
     #[serde(skip_serializing_if = "is_true")]
-    zoom_on_enter: bool = true, "canvas" => "Zoom the canvas to a pane when you enter it, then restore the previous view when you leave.";
+    zoom_on_enter: bool = true, "canvas" => "Fit a pane between the sides when you enter it, then restore the previous view when you leave.";
     canvas_push: CanvasPush = CanvasPush::Live, "canvas" => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
     #[serde(skip_serializing_if = "KeepCookies::is_until_quit")]
     browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
     browser_open_links: OpenLinks = OpenLinks::BuiltIn, "browser" => "Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser).";
+    spaces_width: f32 = 60., "spaces" => "Width of the closed spaces strip in px (52..160).";
+    spaces_text_size: f32 = 11., "spaces" => "Size of the space names in the closed strip in px (9..16).";
+    spaces_tools: Vec<SpacesTool> = vec![SpacesTool::Usage, SpacesTool::QuickCommands], "spaces" => "The tools at the foot of the spaces strip, top to bottom: usage (the percent used, per agent) and quick_commands. One left out moves to the tab row's menu.";
+    spaces_tools_open: ToolsOpen = ToolsOpen::Hover, "spaces" => "What opens a tool's card: hover (resting the pointer on it, or a click) or click. A click keeps the card open until you click elsewhere.";
+    browser_show_comments: bool = true, "browser" => "Keep your comments drawn on a page after annotating stops. The comments button beside Annotate writes it.";
     visuals_version_on: VisualVersionOn = VisualVersionOn::Turn, "visuals" => "When a visual's working file (index.svg, .png, .html and so on) is kept as a new version: turn (when an agent's turn ends, and before a restore) or save (on every saved change Canopy sees).";
     visuals_keep: u32 = 50, "visuals" => "Versions kept per visual; the oldest are deleted after each new one (0 keeps all).";
     visuals_gitignore: bool = true, "visuals" => "Write .canopy/visuals/.gitignore when Canopy first opens a project's visuals, so they stay out of git. An existing one is left alone.";
@@ -518,6 +529,7 @@ person_settings! {
     visuals_new_version_toast: VersionToast = VersionToast::Away, "visuals" => "Toast a visual's new version: away (only when its pane is not on screen), always or off.";
     open_plans_in_canopy: bool = true, "agents" as "open_plans" => "Open supported agents' plan reviews in Canopy.";
     plan_approve: PlanApprove = PlanApprove::Auto, "agents" => "Mode Claude continues in after Approve or Approve with comments in a Canopy plan review: auto, accept_edits or manual. Codex keeps its own chooser.";
+    agents_plan_view: PlanView = PlanView::Grid, "agents" => "Where a session's plan opens: grid (on the canvas, beside its session, both filling the space between the sides) or tab. While you work in something else a toast opens the grid.";
     agents_plan_revision: PlanRevision = PlanRevision::Show, "agents" => "When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text).";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
@@ -530,7 +542,7 @@ person_settings! {
     run_in_background: bool = false, "app" => "On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open.";
     quick_commands_menu_bar: QuickMenu = QuickMenu::Auto, "quick_commands" => "macOS menu bar list of global commands: auto (a section up to submenu_after commands, a submenu above), section, submenu or off.";
     quick_commands_submenu_after: u8 = 2, "quick_commands" => "With menu_bar auto, the most commands listed directly in the menu before they move into a submenu (0..20).";
-    quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the tab row's button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
+    quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the spaces strip's button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
     orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set.";
@@ -832,6 +844,15 @@ pub enum PlanApprove {
     Auto,
 }
 
+/// Where a session's plan opens (`[agents] plan_view`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanView {
+    #[default]
+    Grid,
+    Tab,
+}
+
 /// What happens when an agent rewrites an open plan (`[agents] plan_revision`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -910,6 +931,24 @@ pub enum TileToolbar {
     Shown,
 }
 
+/// What zooming out of an open grid does (`[tile] zoom_out`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileZoomOut {
+    #[default]
+    Keep,
+    Ungroup,
+}
+
+/// The press that opens a grid left on the canvas (`[tile] open_on`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileOpenOn {
+    #[default]
+    Click,
+    DoubleClick,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SplitCwd {
@@ -929,6 +968,23 @@ pub enum QuickMenu {
     Off,
 }
 
+/// What opens the card of a tool at the foot of the spaces strip (`[spaces] tools_open`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolsOpen {
+    #[default]
+    Hover,
+    Click,
+}
+
+/// A tool at the foot of the spaces strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpacesTool {
+    Usage,
+    QuickCommands,
+}
+
 /// Where the "a quick command is running" dot shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -941,7 +997,7 @@ pub enum RunningDot {
 }
 
 impl RunningDot {
-    /// On the quick commands button in the tab row.
+    /// On the quick commands button in the spaces strip.
     pub fn top_bar(self) -> bool {
         match self { Self::Both | Self::TopBar => true, Self::MenuBar | Self::Off => false }
     }
@@ -974,6 +1030,15 @@ impl KeepCookies {
     fn is_until_quit(&self) -> bool {
         *self == Self::UntilQuit
     }
+}
+
+/// `bar.panes`: what the pane list at the bottom shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BarPanes {
+    #[default]
+    Agents,
+    All,
 }
 
 /// `canvas.pane_color`: how a free pane shows its color.
@@ -1417,7 +1482,11 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0.05..=0.95).contains(&person.tile_split_ratio), "tile.split_ratio must be in 0.05..0.95"),
         ((1.0..=1024.0).contains(&person.tile_resize_step), "tile.resize_step must be in 1..1024"),
         (valid_color(&person.tile_divider_color), "tile.divider_color must be a theme token or #rrggbb[aa]"),
-        (person.tile_focus_border_color.as_deref().is_none_or(valid_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
+        ((0.0..=8.0).contains(&person.tile_focus_border_width), "tile.focus_border_width must be in 0..8"),
+        ((0.5..=4.0).contains(&person.tile_text_zoom), "tile.text_zoom must be in 0.5..4"),
+        ((52.0..=160.0).contains(&person.spaces_width), "spaces.width must be in 52..160"),
+        ((9.0..=16.0).contains(&person.spaces_text_size), "spaces.text_size must be in 9..16"),
+        (valid_color(&person.tile_focus_border_color), "tile.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.tile_drop_color), "tile.drop_color must be a theme token or #rrggbb[aa]"),
         (person.canvas_focus_border_color.as_deref().is_none_or(valid_color), "canvas.focus_border_color must be a theme token or #rrggbb[aa]"),
         (valid_color(&person.terminal_cursor_color), "terminal.cursor_color must be a theme token or #rrggbb[aa]"),
