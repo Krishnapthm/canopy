@@ -38,6 +38,6 @@ document.addEventListener('click', (e) => {
 const off = new IntersectionObserver((list) => { for (const { target, isIntersecting } of list) target.classList.toggle('off', !isIntersecting); }, { rootMargin: '20%' });
 for (const el of document.querySelectorAll('main > section')) off.observe(el);
 
-document.querySelectorAll('.t-display, .t-body, .faq details p').forEach(glue);
+document.querySelectorAll('.t-display, .faq details p').forEach(glue);
 run(lenis);
 sections();

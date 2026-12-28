@@ -9,9 +9,9 @@ import * as P from './parts.js';
 
 // id: [mess x, mess y, width, height]
 const PANES = {
-  release: [-870, -480, 578, 540], search: [-230, -620, 578, 540], eta: [10, -1360, 544, 430], web: [-990, -1240, 920, 640],
-  slide: [-1620, -1340, 544, 470], phone: [-2080, -1250, 380, 762], plan: [600, -1350, 544, 580], page: [1200, -1420, 578, 762], compose: [400, -610, 600, 390], next: [990, -640, 460, 330], tests: [1010, -250, 460, 300],
-  worker: [1500, -590, 600, 674], pdf: [-2300, -400, 527, 762], resume: [-1470, -560, 544, 430],
+  release: [-870, -480, 578, 540], search: [-230, -620, 578, 540], eta: [10, -1360, 640, 430], web: [-990, -1240, 920, 640],
+  slide: [-1680, -1340, 640, 470], phone: [-2120, -1250, 380, 762], plan: [720, -1350, 640, 580], page: [1420, -1420, 578, 762], compose: [400, -610, 680, 390], next: [1130, -640, 460, 330], tests: [1150, -250, 460, 300],
+  worker: [1660, -590, 600, 674], pdf: [-2420, -400, 640, 762], resume: [-1560, -560, 640, 430],
 };
 // Left to right. An array inside a group is a column, stacked top to bottom (not on a narrow screen). 'text' is
 // where the group's words stand: a column of their own, or on top of the column they share.
@@ -26,7 +26,8 @@ const WORDS = [
   ['open and preview files on the same canvas', 'highlight a line in a PDF and say what to change, and the agent edits the file and updates the page next to it'],
 ];
 const GAP = 64; // between the columns of a group, and between its words and the pane under them
-const TEXT = 300; // the width on screen of words that have a column to themselves
+const TALL = 762; // the height every column takes in a group whose words stand on a pane
+const own = (W) => Math.min(420, W * .26); // the width on screen of words that have a column to themselves
 const WIRES = [['release', 'search'], ['web', 'eta'], ['phone', 'slide'], ['compose', 'worker'], ['next', 'worker'], ['tests', 'worker'], ['pdf', 'resume'], ['page', 'plan']];
 const BODY = {
   release: { agent: 'claude', sub: 'release 2.4', st: 'work' }, search: { agent: 'codex', sub: 'review' }, eta: { agent: 'claude', sub: 'late badge' }, slide: { agent: 'claude', sub: 'confirm button' },
@@ -36,7 +37,7 @@ const BODY = {
   compose: { icon: 'i-docker', title: 'docker compose', sub: '4 services', st: 'work', body: P.logBody('compose') }, next: { icon: 'i-term', title: 'next dev', sub: ':3000', st: 'work', body: P.logBody('next') }, tests: { icon: 'i-term', title: 'pnpm test', sub: 'watching', st: 'done', body: P.logBody('tests') },
   pdf: { icon: 'f-pdf', title: 'resume.pdf', sub: 'page 1 of 1', body: P.resume }, page: { icon: 'f-md', title: 'partial-refunds.md', sub: 'plan', body: P.plan },
 };
-const ids = Object.keys(PANES), CLUSTER_BOX = [-990, -1360, 1544, 1420]; // around web, eta, release and search
+const ids = Object.keys(PANES), CLUSTER_BOX = [-990, -1360, 1640, 1420]; // around web, eta, release and search
 const inOut = (p) => p * p * p * (p * (p * 6 - 15) + 10);
 
 // The window on the first screen: its left edge, width and height. The orchestrator's picture matches it.
@@ -52,19 +53,19 @@ function lineUp(at, words, small, z, W) {
   let right = 0;
   GROUPS.forEach((g, k) => {
     const cols = small ? ['text', ...g.flat().filter((id) => id !== 'text')].map((id) => [id]) : g.map((col) => [col].flat());
-    const from = right, full = Math.max(...cols.filter((c) => !c.includes('text')).map((c) => c.reduce((sum, id) => sum + PANES[id][3] + 44, -44)));
+    const from = right, shared = !small && !g.includes('text');
     let tall = 0;
     for (const stack of cols) {
       const ids = stack.filter((id) => id !== 'text'), worded = ids.length < stack.length;
-      const own = small ? W - 40 : TEXT, width = ids.length ? Math.max(...ids.map((id) => at[id].w)) : own / z;
+      const alone = small ? W - 40 : own(W), width = ids.length ? Math.max(...ids.map((id) => at[id].w)) : alone / z, sum = ids.reduce((n, id) => n + PANES[id][3], 0);
       let y = 0;
       if (worded) {
-        words[k].style.width = `${ids.length ? width * z : own}px`;
+        words[k].style.width = `${ids.length ? width * z : alone}px`;
         text[k] = { x: right, h: words[k].offsetHeight / z };
       }
       for (const id of [...ids].reverse()) {
-        // A pane under words is as tall as they leave it, so the column ends level with its neighbours.
-        const h = worded && !small ? Math.max(340, full - text[k].h - GAP) : PANES[id][3];
+        // A pane under words is as tall as they leave it and the others share the height, so every column ends level.
+        const h = !shared ? PANES[id][3] : worded ? Math.max(340, TALL - text[k].h - GAP) : (TALL - 44 * (ids.length - 1)) * PANES[id][3] / sum;
         row[id] = [right, y - h, h]; y -= h + 44; order.push(id);
       }
       if (worded) y -= text[k].h + (ids.length ? GAP - 44 : 0) + 44;
@@ -90,7 +91,7 @@ export function run(lenis) {
   const canvas = new Canvas(root, at, WIRES), mess = Object.fromEntries(ids.map((id) => [id, [PANES[id][0], PANES[id][1]]]));
   const words = WORDS.map(([what, more]) => {
     const block = pin.appendChild(document.createElement('p'));
-    block.className = 'cap t-body';
+    block.className = 'cap t-display';
     block.innerHTML = `${what} <span class="quiet">${more}</span>`;
     P.glue(block);
     return block;
@@ -102,8 +103,8 @@ export function run(lenis) {
     W = innerWidth; V = pin.clientHeight; small = W < 900;
     // Small enough that every group fits, words and all.
     const widths = GROUPS.map((g) => {
-      const cols = g.filter((col) => col !== 'text'), own = cols.length < g.length ? TEXT : 0;
-      return (W - 64 - own) / (cols.reduce((sum, col) => sum + Math.max(...[col].flat().map((id) => PANES[id]?.[2] ?? 0)) + GAP, own ? 0 : -GAP));
+      const cols = g.filter((col) => col !== 'text'), words = cols.length < g.length ? own(W) : 0;
+      return (W - 64 - words) / (cols.reduce((sum, col) => sum + Math.max(...[col].flat().map((id) => PANES[id]?.[2] ?? 0)) + GAP, words ? 0 : -GAP));
     });
     z = small ? Math.min((V - 210) / 762, (W - 40) / 578) : Math.min(1.12, (V - 130) / 790, ...widths);
     ({ row, order, stops, text, right } = lineUp(at, words, small, z, W));
