@@ -1,6 +1,6 @@
 // The sections under the long canvas. Each plate is a small canvas with its own agents, playing only on screen.
 import { Canvas, lerp, mixCam } from './canvas.js';
-import { play, sizePane } from './scenes.js';
+import { play, sizePane, spot } from './scenes.js';
 import { REMARKS } from './content.js';
 import { calm } from './tui.js';
 import * as P from './parts.js';
@@ -29,6 +29,8 @@ function plate(root, { panes, wires = [], view, tall, ...rest }) {
 }
 // The close-ups are drawn in app pixels and scaled so that `base` of them fill the plate's width.
 const macro = (el, base) => { const set = () => el.parentElement.style.setProperty('--macro', el.parentElement.clientWidth / base); set(); addEventListener('resize', set); };
+// Gives a pointer the shape for what is under it: '' an arrow, 'beam' over text, 'link' over a button.
+const shaper = (ptr) => (kind) => { ptr.classList.toggle('beam', kind === 'beam'); ptr.classList.toggle('link', kind === 'link'); };
 const web = (page = '3000/dispatch') => ({ icon: 'i-globe', title: 'Dispatch', sub: `localhost:${page}`, acts: P.webActs, body: `<div class="web">${P.dispatch}</div>` });
 const phone = (k) => ({ icon: 'i-phone', title: 'iPhone 17 Pro', sub: 'iOS 27', body: `<div class="sim" style="--k:${k}">${P.driver()}</div>` });
 
@@ -89,7 +91,7 @@ function orchestrator() {
   // Nearly as tall as the screen and most of the first window's width, with the prompts beside it. Drawn at
   // 1:1 where it fits, so it stays sharp.
   const size = () => {
-    const f = frame(), small = innerWidth <= 900, w = small ? f.w : f.w * .7, s = small ? Math.max(w / 1280, .56) : Math.min(1, w / 1040), h = small ? 760 * s : Math.min(f.h, innerHeight * .84);
+    const f = frame(), small = innerWidth <= 900, w = small ? f.w : f.w * .66, s = small ? Math.max(w / 1280, .56) : Math.min(1, w / 1040), h = small ? 760 * s : Math.min(f.h, innerHeight * .84);
     Object.assign(box.style, { width: `${w}px`, height: `${h}px`, marginLeft: small ? `${f.x - parseFloat(getComputedStyle(box.parentElement).paddingLeft)}px` : 0 });
     box.parentElement.style.setProperty('--shot', `${h}px`); // the words beside it are sized to fit its height
     Object.assign(desk.style, { width: `${w / s}px`, height: `${h / s}px` });
@@ -155,13 +157,13 @@ function status() {
   const at = chip.parentElement.offsetLeft + chip.offsetLeft + chip.offsetWidth / 2, y = chip.parentElement.offsetTop + chip.offsetTop + chip.offsetHeight / 2, left = Math.max(208, at - 44);
   // The box keeps inside the picture, the snout keeps on the number.
   tip.style.left = `${left}px`; tip.style.setProperty('--at', `${at - left}px`);
-  const need = (on) => { chip.classList.toggle('need', on); chip.classList.toggle('work', !on); }, over = (on) => chip.classList.toggle('over', on);
-  if (calm) { need(true); over(true); gsap.set(ptr, { x: at + 1, y: y + 5, opacity: 1 }); return gsap.set(tip, { opacity: 1 }); }
+  const need = (on) => { chip.classList.toggle('need', on); chip.classList.toggle('work', !on); }, over = (on) => chip.classList.toggle('over', on), shape = shaper(ptr);
+  if (calm) { need(true); over(true); shape('link'); gsap.set(ptr, { x: at + 1, y: y + 5, opacity: 1 }); return gsap.set(tip, { opacity: 1 }); }
   whileSeen(box, gsap.timeline({ repeat: -1 })
-    .call(() => { need(false); over(false); }, null, 0).set(ptr, { x: at + 210, y: y - 150, opacity: 0 }, 0).set(tip, { opacity: 0, y: 6, scale: .97 }, 0)
+    .call(() => { need(false); over(false); }, null, 0).set(ptr, { x: at + 210, y: y - 150, opacity: 0 }, 0).call(shape, ['beam'], 0).set(tip, { opacity: 0, y: 6, scale: .97 }, 0)
     .call(need, [true], 1).to(ptr, { opacity: 1, duration: .25 }, 1.3).to(ptr, { x: at + 1, y: y + 5, duration: .9, ease: 'power3.inOut' }, 1.4)
-    .call(over, [true], 2.15).to(tip, { opacity: 1, y: 0, scale: 1, duration: .25, ease: 'power3.out' }, 2.35)
-    .to(ptr, { x: at + 170, y: y - 190, duration: .9, ease: 'power3.inOut' }, 6.2).call(over, [false], 6.45).to(tip, { opacity: 0, y: 6, duration: .18 }, 6.5)
+    .call(shape, [''], 1.95).call(over, [true], 2.15).call(shape, ['link'], 2.15).to(tip, { opacity: 1, y: 0, scale: 1, duration: .25, ease: 'power3.out' }, 2.35)
+    .to(ptr, { x: at + 170, y: y - 190, duration: .9, ease: 'power3.inOut' }, 6.2).call(over, [false], 6.45).call(shape, [''], 6.45).call(shape, ['beam'], 6.65).to(tip, { opacity: 0, y: 6, duration: .18 }, 6.5)
     .to(ptr, { opacity: 0, duration: .25 }, 6.95).call(need, [false], 7.4).set({}, {}, 8.4));
 }
 
@@ -181,8 +183,13 @@ function changes() {
   const claude = P.icon('i-claude', 'mark');
   const count = (n) => { bar.innerHTML = `<span><b>${n}</b> comment${n > 1 ? 's' : ''}</span><span class="btn solid">${claude}Send to Claude Code</span>`; };
   const answer = (on) => { late.style.height = on ? '' : 0; lines[0].children[3].innerHTML = on ? P.code(REMARKS[0][2]) : first; for (const l of [lines[0], late]) l.classList.toggle('fixed', on); };
+  if (!calm) box.insertAdjacentHTML('beforeend', P.pointer);
   const tl = gsap.timeline({ repeat: -1, repeatDelay: .4 }), pins = lines.map((l) => $('.pin-no', l));
   tl.call(() => { count(1); answer(false); }, null, 0).set(bar, { opacity: 0, x: 16 }, 0).set(holds, { height: 0 }, 0).set(pins, { scale: 0 }, 0);
+  // The mouse picks each line, adds the comment and sends them both.
+  const ptr = $('.ptr', box), shape = shaper(ptr || bar), mid = (el, k = .5) => () => { const r = spot(el, box); return [r.x + r.w * k, r.y + r.h / 2]; };
+  const go = (find, t, kind, d = .6) => tl.to(ptr, { x: () => find()[0], y: () => find()[1], duration: d, ease: 'power3.inOut' }, t).call(shape, ['beam'], t + d * .2).call(shape, [kind], t + d * .8); // it crosses code and the comment's field on the way
+  if (ptr) tl.set(ptr, { x: () => box.clientWidth * .8, y: () => box.clientHeight * .85, opacity: 0 }, 0).call(shape, ['beam'], 0).to(ptr, { opacity: 1, duration: .2 }, .05);
   REMARKS.forEach(([, said], i) => {
     const t = .7 + i * 4.3, words = $('span', holds[i]);
     tl.to(lines[i], { '--hit': 1, duration: .25 }, t).to(holds[i], { height: 'auto', duration: .45, ease: 'power3.out' }, t + .15)
@@ -190,8 +197,10 @@ function changes() {
       .to($('[data-save]', holds[i]), { scale: .94, duration: .1, repeat: 1, yoyo: true }, t + 2.6)
       .to(holds[i], { height: 0, duration: .4, ease: 'power3.inOut' }, t + 2.85).to(pins[i], { scale: 1, duration: .35, ease: 'back.out(2)' }, t + 3).to(lines[i], { '--hit': 0, duration: .3 }, t + 3)
       .call(count, [i + 1], t + 3.1);
+    if (ptr) { go(mid(lines[i].lastElementChild.previousElementSibling, .35), t - .6, 'beam'); go(mid($('[data-save]', holds[i])), t + 1.95, 'link'); }
     if (!i) tl.to(bar, { opacity: 1, x: 0, duration: .4, ease: 'power3.out' }, t + 3.15);
   });
+  if (ptr) { go(() => mid(bar.lastChild)(), 8.9, 'link'); tl.to(ptr, { opacity: 0, duration: .25 }, 10.1); }
   tl.call(() => gsap.fromTo(bar.lastChild, { scale: 1 }, { scale: .95, duration: .1, repeat: 1, yoyo: true }), null, 9.7)
     .call(() => { bar.innerHTML = '<span class="st work"></span><span>Claude Code is on both</span>'; }, null, 10)
     .call(() => { answer(true); bar.innerHTML = `${claude}<span>Both fixed</span>`; }, null, 12.6).to(pins, { scale: 0, duration: .25 }, 12.6)

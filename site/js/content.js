@@ -155,7 +155,7 @@ $ pnpm export:nightly --date yesterday [6s]
 * 1.2 million rows in 41 seconds, and the worker never went over 94 MB.` },
 
   // The line it writes first is what the person asked for. Then they ask for more.
-  resume: { kind: 'claude', cwd: '~/resume', age: 188, tokens: 61000, script: `> Update my resume. Add wren, and keep it on one page.
+  resume: { kind: 'claude', hold: 11, cwd: '~/resume', age: 188, tokens: 61000, script: `> Update my resume. Add wren, and keep it on one page.
 read resume.typ
 read ~/wren/README.md
 edit resume.typ
@@ -165,7 +165,7 @@ $ typst compile resume.typ
 * Wren is on the page and it all still fits.
 done
 here
-wait 5
+wait 9
 ^ @resume.pdf page 1\\n> Worked on the backend and helped with the API migration.\\n\\nI moved 178 endpoints from Flask to FastAPI in three weeks. Write that here.
 edit resume.typ [0.7s]
   - Worked on the backend and helped with the API migration.
@@ -177,8 +177,9 @@ wait 1.6
 > you're not larping enough. larp more [1.3s]
 edit resume.typ [0.8s]
   - Moved 178 endpoints from Flask to FastAPI in three weeks.
-  + Architected a zero-downtime, AI-native transformation of
-  + 178 mission-critical endpoints, unlocking 10x engineering velocity at scale.
+  + Architected a zero-downtime, AI-native transformation
+  + of 178 mission-critical endpoints, unlocking 10x
+  + engineering velocity at scale.
 $ typst compile resume.typ --pages 1 [0.6s]
 * Done. You no longer move endpoints, you transform them.` },
 

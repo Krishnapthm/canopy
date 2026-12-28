@@ -196,7 +196,11 @@
 .pdf { position: absolute; inset: 0; background: rgb(var(--f) / .13); padding: 14px 18px 0; } .paper { width: 720px; aspect-ratio: 210 / 297; zoom: .682; padding: 34px 46px; background: #fff; color: #1a1a1a; font: 400 12.7px/1.42 Arial, Helvetica, sans-serif; letter-spacing: 0; box-shadow: 0 2px 8px rgb(0 0 0 / .18); overflow: hidden; }
 .paper h3 { font-size: 21px; font-weight: 700; line-height: 1.2; text-align: center; } .contact { padding: 9px 0 3px !important; text-align: center; } .paper u { color: #1c4587; text-underline-offset: 1.5px; } .paper h5 { margin: 8px 0 4px; padding-bottom: 1px; border-bottom: 1px solid #b9b9b9; font-size: 12.8px; font-weight: 700; text-transform: uppercase; } .stack { color: #555; font-style: italic; }
 .job { display: flex; justify-content: space-between; } .paper ul { margin: 1px 0 5px 24px; list-style: disc; } .paper li { margin-bottom: 1px; }
-.paper mark { background: linear-gradient(#ffe48a, #ffe48a) 0 0 / var(--m, 0%) 100% no-repeat; color: inherit; } .paper :is(.v1, .v2), .paper[data-v="1"] .v0, .paper[data-v="2"] .v0 { display: none; } .paper[data-v="1"] .v1, .paper[data-v="2"] .v2 { display: inline; }
+.paper mark { background: linear-gradient(#ffe48a, #ffe48a) 0 0 / var(--m, 0%) 100% no-repeat; color: inherit; } .paper :is(.v1, .v2), .paper[data-v="1"] .v0, .paper[data-v="2"] .v0 { display: none; } .paper[data-v="1"] .v1, .paper[data-v="2"] .v2 { display: inline; } .paper:is([data-v="1"], [data-v="2"]) mark { background: none; }
+/* What an agent just changed blinks green and stays marked. */
+.paper { --new: #9fe6b4; margin: 0 auto; transform-origin: 50% 8%; } .paper :is(.v1, .v2) { padding: 1px 0; background: var(--new); -webkit-box-decoration-break: clone; box-decoration-break: clone; animation: changed 1.5s; }
+@keyframes changed { 0%, 40%, 80% { background-color: var(--new); } 20%, 60% { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .paper :is(.v1, .v2), .md .late { animation: none; } }
 .issues { padding: 0 8px 8px; } .on-it { display: flex; align-items: center; gap: 5px; opacity: 0; translate: 6px; transition: opacity .3s, translate .3s; color: var(--t2); font-size: 12px; } .on-it .i { width: 13px; height: 13px; } .agents .on-it { opacity: 1; translate: 0; }
 .issues h5 { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 8px; background: var(--hov); font: inherit; }
 .issues h5 i { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); } .issues h5 .s1 { background: var(--done); } .issues h5 .s2 { background: rgb(var(--f) / .25); }
@@ -207,9 +211,12 @@
 .hover { position: absolute; z-index: 4; border: 2px solid #3b82f6; border-radius: 6px; background: rgb(59 130 246 / .16); opacity: 0; pointer-events: none; }
 .hover b { position: absolute; left: -2px; bottom: 100%; padding: 2px 8px; border-radius: 5px 5px 0 0; background: #3b82f6; color: #fff; font: 400 13px/18px "JetBrains Mono", ui-monospace, monospace; white-space: nowrap; }
 .cm { position: absolute; z-index: 5; width: 270px; opacity: 0; font-size: 13.5px; } .cm .i.mark { width: 14px; }
-.ptr { position: absolute; z-index: 9; left: 0; top: 0; width: 30px; height: 30px; opacity: 0; pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / .35)); }
-.ptr path { fill: #111; stroke: #fff; stroke-width: 1.4; } .ptr .ibeam { display: none; fill: none; stroke-width: 4; stroke-linecap: round; } .ptr .in { stroke: #111; stroke-width: 1.7; }
-.ptr.beam .ibeam { display: inline; } .ptr.beam .arrow { display: none; }
+/* The margins put each shape's own point where the pointer is. */
+.ptr { position: absolute; z-index: 9; left: 0; top: 0; width: 30px; height: 30px; margin: -4px 0 0 -6px; opacity: 0; pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / .35)); }
+.ptr path { fill: #111; stroke: #fff; stroke-width: 1.4; } .ptr .ibeam { fill: none; stroke-width: 4; stroke-linecap: round; } .ptr .in { stroke: #111; stroke-width: 1.7; }
+.ptr .point path { fill: #fff; stroke: #111; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .ptr .point .line { fill: none; }
+.ptr :is(.ibeam, .point), .ptr:is(.beam, .link) .arrow { display: none; } .ptr.beam .ibeam, .ptr.link .point { display: inline; }
+.ptr.beam { margin: -15px 0 0 -15px; } .ptr.link { margin: -3px 0 0 -10px; }
 
 @keyframes spin { to { transform: rotate(1turn); } } @keyframes blink { 50% { opacity: 0; } } @keyframes blinker { 50% { opacity: .3; } }
 @keyframes drive { from { offset-distance: 0; } to { offset-distance: 100%; } }

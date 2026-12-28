@@ -9,14 +9,17 @@ export const step = (t, a, b) => { const p = clamp((t - a) / (b - a)); return p 
 const mix = (a, b, p) => a + (b - a) * p;
 
 // Where `el` sits inside `root`, in root's own pixels, whatever the zoom.
-const spot = (el, root) => {
+export const spot = (el, root) => {
   const a = el.getBoundingClientRect(), b = root.getBoundingClientRect(), k = root.offsetWidth / b.width;
   return { x: (a.left - b.left) * k, y: (a.top - b.top) * k, w: a.width * k, h: a.height * k };
 };
 
-/* A person marks `target` in one pane, says what is wrong and sends it down the wire while the agent finishes what
-   it was doing. The agent has it at 6 s after `lead`, which is counted back from the prompt that carries it. */
-function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, sent, tour = [] }) {
+const inside = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
+/* The user marks `target` in one pane, says what is wrong and sends it down the wire while the agent finishes what
+   it was doing. `drag` is how they mark it: along the 'text', or a 'box' from corner to corner; otherwise a click.
+   The agent has it at 6 s after `lead`, which is counted back from the prompt that carries it. */
+function point(self, canvas, { from, to, target, drag, text, agent, mark, fixed, on, sent, tour = [] }) {
   const body = canvas.panes[from].el.querySelector('.body');
   body.insertAdjacentHTML('beforeend', comment(text, agent) + pointer + (tour.length ? '<i class="hover"><b></b></i>' : ''));
   const card = body.querySelector('.cm'), words = card.querySelector('p'), send = card.querySelector('[data-send]'), ptr = body.querySelector('.ptr');
@@ -24,27 +27,35 @@ function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, s
   // Before it marks anything the pointer rests on each `tour` element in turn, which lights up with its name, as an inspector does.
   const hover = body.querySelector('.hover'), dwell = .9, first = .4 - tour.length * dwell;
   const lead = self.when(sent) - 6.6;
-  let at, go, stops;
+  let at, go, field, lines, stops;
   return (now) => {
     const t = now - lead;
-    if (!at && body.getBoundingClientRect().width) {
-      at = spot(body.querySelector(target), body);
+    on(body, now > self.when(fixed, true));
+    // Measured once the page has settled where the user reads it.
+    if (!at && (tour.length || t > .3) && body.getBoundingClientRect().width) {
+      const el = body.querySelector(target);
+      at = spot(el, body);
       const w = body.offsetWidth, below = at.y + at.h + 150 < body.offsetHeight;
       card.style.left = `${clamp(at.x + at.w - 250, 10, w - 280)}px`;
       card.style.top = `${below ? at.y + at.h + 12 : at.y - 112}px`;
+      words.firstChild.textContent = text; // the button is where the whole comment leaves it
       go = spot(send, body);
+      field = spot(words, body);
+      lines = drag === 'text' ? [...body.querySelectorAll(':is(.md, .paper) :is(h1, h2, h3, h5, p, li, td, .job)')].map((l) => spot(l, body)) : [];
       stops = [...tour, target].map((q) => { const el = body.querySelector(q); return { ...spot(el, body), name: [el.localName, ...el.classList].slice(0, 2).join('.') }; });
     }
     if (!at) return;
-    const shown = step(t, 2.3, 2.6) * (1 - step(t, 5.5, 5.8)), aim = step(t, .4, 1.1), press = step(t, 4.7, 5.2);
-    mark(body, step(t, 1.4, 2.2), at, t);
+    const shown = step(t, 2.3, 2.6) * (1 - step(t, 5.6, 5.9)), aim = step(t, .4, 1.1), p = step(t, 1.2, 2.2), press = step(t, 4.6, 5.2);
+    mark(body, p, at, t);
     card.style.opacity = shown;
     card.style.transform = `translateY(${(1 - shown) * 8}px)`;
-    words.firstChild.textContent = text.slice(0, Math.round(text.length * clamp((t - 2.6) / 2)));
+    words.firstChild.textContent = text.slice(0, Math.round(text.length * clamp((t - 2.6) / 1.9)));
+    send.style.scale = 1 - .08 * step(t, 5.25, 5.33) * (1 - step(t, 5.38, 5.5));
     const appear = tour.length ? first : .2;
-    ptr.style.opacity = step(t, appear, appear + .4) * (1 - step(t, 5.6, 6));
+    ptr.style.opacity = step(t, appear, appear + .3) * (1 - step(t, 5.7, 6));
     const rest = (q) => [q.x + q.w * .62, q.y + q.h * .6];
-    let [x0, y0] = [body.offsetWidth * .7, body.offsetHeight * .8], [tx, ty] = rest(stops.at(-1));
+    let [x0, y0] = [body.offsetWidth * .7, body.offsetHeight * .8];
+    const [a, b] = drag === 'text' ? [[at.x, at.y + at.h / 2], [at.x + at.w, at.y + at.h / 2]] : drag === 'box' ? [[at.x - 6, at.y - 6], [at.x + at.w + 6, at.y + at.h + 6]] : [rest(at), rest(at)];
     if (hover) {
       const i = Math.floor(clamp((t - first) / dwell, 0, tour.length)), q = stops[i], move = step(t, first + i * dwell, first + i * dwell + .45);
       const [ax, ay] = i ? rest(stops[i - 1]) : [x0, y0];
@@ -54,9 +65,13 @@ function point(self, canvas, { from, to, target, text, agent, mark, fixed, on, s
       hover.style.opacity = seen && t < 2.3 ? 1 : 0;
       if (seen) { Object.assign(hover.style, { left: `${seen.x}px`, top: `${seen.y}px`, width: `${seen.w}px`, height: `${seen.h}px` }); hover.firstChild.textContent = seen.name; }
     }
-    ptr.style.transform = `translate(${mix(mix(x0, tx, aim), go.x + go.w * .6, press)}px,${mix(mix(y0, ty, aim), go.y + go.h * .5, press)}px)`;
-    canvas.send(`${from}-${to}`, t > 5.35 && t < 6.3 ? step(t, 5.35, 6.3) : null);
-    on(body, now > self.when(fixed, true));
+    const [x, y] = [0, 1].map((i) => mix(mix(mix([x0, y0][i], a[i], aim), b[i], p), [go.x + go.w * .6, go.y + go.h * .5][i], press));
+    ptr.style.transform = `translate(${x}px,${y}px)`;
+    // Its shape follows what is under it: a button, the comment's field, the text of the page.
+    const open = t > 2.4, covered = open && x > field.x - 14 && x < field.x + field.w + 14 && y > field.y - 12 && y < go.y + go.h + 12;
+    ptr.classList.toggle('link', open && inside(go, x, y));
+    ptr.classList.toggle('beam', covered ? inside(field, x, y) : lines.some((l) => inside(l, x, y)));
+    canvas.send(`${from}-${to}`, t > 5.45 && t < 6.4 ? step(t, 5.45, 6.4) : null);
   };
 }
 
@@ -82,7 +97,7 @@ const HOOKS = {
     body.insertAdjacentHTML('beforeend', '<i class="box"></i>');
     const box = body.lastChild, move = slider(body), scr = body.querySelector('.screen'), dot = body.querySelector('.tap'), note = body.querySelector('[data-note]'), old = note.textContent, said = 'left with neighbour';
     const swipe = self.when(/pane swipe/), tap = self.when(/pane tap/), type = self.when(/pane type/), seen = self.when(/pane type/, true), fixed = self.when(/note.tsx/, true);
-    const run = point(self, canvas, { from: 'phone', to: 'slide', target: '.slide', agent: 'claude', text: 'Too easy to hit by accident. Make it a slide.', sent: /Annotated screenshot/, fixed: /apps\/driver\/stop.tsx/,
+    const run = point(self, canvas, { from: 'phone', to: 'slide', target: '.slide', drag: 'box', agent: 'claude', text: 'Too easy to hit by accident. Make it a slide.', sent: /Annotated screenshot/, fixed: /apps\/driver\/stop.tsx/,
       mark: (b, p, at, t) => { Object.assign(box.style, { opacity: p ? 1 - step(t, 6, 6.5) : 0, left: `${at.x - 6}px`, top: `${at.y - 6}px`, width: `${(at.w + 12) * p}px`, height: `${(at.h + 12) * p}px` }); },
       on: (b, done) => b.classList.toggle('slid', done && self.now > swipe - .4) });
     // After the fix it goes through the stop like a driver: every tap lands where its command says, in device points.
@@ -103,7 +118,7 @@ const HOOKS = {
   // The plan opens as a pane beside its agent, takes a comment on one line and comes back with a step more.
   plan: (self, canvas) => {
     const { el } = canvas.panes.page, wire = canvas.wires['page-plan'].g, m = el.querySelector('[data-mark]'), open = self.when(/partial-refunds\.md/) + .4;
-    const run = point(self, canvas, { from: 'page', to: 'plan', target: '[data-mark]', agent: 'claude', text: 'Also refuse it after 90 days.', sent: /after 90 days/, fixed: /orders\.ts/,
+    const run = point(self, canvas, { from: 'page', to: 'plan', target: '[data-mark]', drag: 'text', agent: 'claude', text: 'Also refuse it after 90 days.', sent: /after 90 days/, fixed: /orders\.ts/,
       mark: (b, p, at, t) => m.style.setProperty('--m', `${p * (1 - step(t, 7, 7.6)) * 100}%`),
       on: (b, done) => b.classList.toggle('revised', done) });
     return (t) => {
@@ -115,10 +130,12 @@ const HOOKS = {
   },
   resume: (self, canvas) => {
     const page = canvas.panes.pdf.el.querySelector('.paper'), m = page.querySelector('mark'), first = self.when(/compile resume\.typ$/, true), more = self.when(/--pages/, true);
-    const run = point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line]', agent: 'claude', text: 'I moved 178 endpoints from Flask to FastAPI in three weeks. Write that here.', sent: /page 1/, fixed: /compile resume\.typ$/,
-      mark: (b, p, at, t) => m.style.setProperty('--m', `${p * (1 - step(t, 7, 7.6)) * 100}%`),
+    const run = point(self, canvas, { from: 'pdf', to: 'resume', target: '[data-line] mark', drag: 'text', agent: 'claude', text: 'I moved 178 endpoints from Flask to FastAPI in three weeks. Write that here.', sent: /page 1/, fixed: /compile resume\.typ$/,
+      mark: (b, p, at, t) => m.style.setProperty('--m', `${p * 100}%`),
       on: () => { page.dataset.v = self.now > more ? 2 : self.now > first ? 1 : 0; } });
-    return (t) => { self.now = t; run(t); };
+    // Zoomed in on the line, so what changes in it can be read.
+    const zoom = self.when(/page 1/) - 7.5;
+    return (t) => { self.now = t; page.style.scale = 1 + .4 * (calm ? 1 : step(t, zoom, zoom + 1)); run(t); };
   },
   worker: (self, canvas) => { const a = self.when(/pane read/); return (t) => canvas.send('compose-worker', t > a && t < a + 1.3 ? step(t, a, a + 1.3) : null); },
 
