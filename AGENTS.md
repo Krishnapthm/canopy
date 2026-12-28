@@ -54,9 +54,11 @@ Read AGENTS.local.md too when present.
   See Changelog below. Preserve LICENSE and THIRD-PARTY-NOTICES.
 - Docs travel with the change. Whoever touches a feature updates its page in
   docs/site/content/ (and docs/site/content/meta.json when adding one) and the
-  doc comments in the same change. Keep it short and plain: what it is, how to
-  use it, then stop. The docs cover macOS only until Linux is tested. Follow
-  docs/canopy/doc-style.md and put each fact on the page
+  doc comments in the same change. Every feature gets the same treatment: the
+  problem it solves, how to use it, the reason it was built that way woven into
+  the text, and a picture drawn from the site's parts (docs/site/scenes) when
+  words can't show it. The docs cover macOS only until Linux is tested. Follow
+  docs/canopy/doc-style.md, which holds the vision and the voice, and put each fact on the page
   docs/canopy/doc-owners.md names. The site is published from main to
   https://krishnapthm.github.io/canopy/docs/. The orchestrator reviews docs for
   accuracy and clarity before a phase is done and fixes what falls short.
@@ -64,7 +66,7 @@ Read AGENTS.local.md too when present.
 - All documentation lives on that site. Nothing goes to the GitHub wiki.
 - Docs are for people and for any AI. A page must make sense when copied alone
   into an LLM, and a newcomer must learn the idea behind an agent feature from
-  its short `## how it works`. The site serves every page as Markdown and lists
+  the text itself, never from a separate "how it works" section. The site serves every page as Markdown and lists
   them in `/llms.txt`; doc-style.md has the rules.
 
 ## Changelog

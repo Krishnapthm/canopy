@@ -22,6 +22,11 @@ test("flags filler and markup problems with lines", () => {
   expect(errors[0]).toMatch(/^docs\/site\/content\/p\.md:6: /);
 });
 
+test("a page has one callout at most", () => {
+  expect(lint(page("> **Tip:** one.\n\n> a plain quote"))).toEqual([]);
+  expect(lint(page("> **Tip:** one.\n\n> **Careful:** two."))).toEqual([`${file}:8: second callout: at most one per page`]);
+});
+
 test("links and images must resolve", () => {
   expect(lint(page("[a](nope) [b](panes#nope) [c](#nope) [d](panes.md) ![e](images/e.png)"))).toEqual([
     `${file}:6: link target "nope": no page "nope"`,

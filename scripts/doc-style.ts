@@ -49,7 +49,7 @@ export function lintStyle(file: string, source: string, pages: Pages): string[] 
   const own = anchors(source);
   // Comments are allowed; blank them out but keep the line numbers.
   const visible = source.replace(/<!--[\s\S]*?-->/g, c => c.replace(/[^\n]/g, "")).split("\n");
-  let fence = false;
+  let fence = false, callouts = 0;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].includes("\u2014")) at(i, "em dash: use a plain dash or two sentences");
     if (fenceRe.test(visible[i])) { fence = !fence; continue; }
@@ -58,7 +58,8 @@ export function lintStyle(file: string, source: string, pages: Pages): string[] 
     if (i > end && /^#\s/.test(text)) at(i, "h1 in the body: the title comes from the frontmatter");
     if (/^#{3,}\s/.test(text)) at(i, "heading too deep: use ##");
     if (text.includes("[[")) at(i, "wiki [[link]]: use [text](slug)");
-    if (/^\s*>\s*\[!/.test(text)) at(i, "GitHub alert: use > **Careful:** ...");
+    if (/^\s*>\s*\[!/.test(text)) at(i, "GitHub alert: use > **Note:**, **Tip:** or **Careful:** ...");
+    if (/^>\s*\*\*(Note|Tip|Careful):\*\*/.test(text) && ++callouts > 1) at(i, "second callout: at most one per page");
     if (/<\/?[a-zA-Z][^>]*>/.test(text)) at(i, "raw HTML: use Markdown");
     if (/!\[\]\(/.test(text)) at(i, "image without alt text");
     for (const [, image, target] of text.matchAll(/(!\[[^\]]*)?\]\(\s*([^)\s]+)/g)) {

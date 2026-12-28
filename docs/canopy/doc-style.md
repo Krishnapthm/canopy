@@ -8,18 +8,45 @@ checks the mechanical rules. Review checks the rest.
 canopy is an agentic development environment (ADE) where anything can go on the
 canvas, and it is open source. State what panes exist today, never one that does not.
 
-A developer who has never seen canopy. Say what the thing is in one line, then
-how to use it, then stop.
+A developer who has never seen canopy and may be new to running agents. After a page
+they can use the feature, and they know one more thing about working with agents.
+
+## The vision
+
+Every page serves this, and none of them recites it. It is told once, on the vision page.
+
+- Writing code is no longer the hard part. What is left for a person is owning what the
+  agents do: setting up where they work, saying what is wanted, and knowing the result is right.
+- That needs one place to see everything: agents, the app they build, its files, a
+  browser, a simulator. Not a tab for each. canopy is that place, an open canvas.
+- canopy builds on what people already have: their own agent and its subscription, the
+  terminal, the voice engine in their Mac. Say so where a feature does it.
+- It is an early version made in the open, and feedback shapes it. Say it plainly, never as an excuse.
+- Plans (Android, 3D, several monitors) appear on the vision page only, marked as plans.
+
+## Teach as you go
+
+The docs also teach harness engineering: shaping what surrounds a model (its tools, context,
+checks and limits) so its work can be trusted. The lesson lives inside the explanation.
+
+- Open with the problem the reader has, in their words. Then the feature, as the answer to it.
+- Give the reason in the sentence that states the fact: "`canopy send` types into the terminal,
+  and it's why any agent can take part". Never a heading like "how it works" or "why we built it".
+- One or two ideas per page, each one the reader can use outside canopy too. Put the idea where
+  it explains something on the page, or leave it out.
+- Take reasons from the code, its comments, docs/canopy or the maintainer. Never invent one.
+- Say what a choice costs as well as what it gives.
+- An outside link backs up a claim, two per page at most. Use first-party engineering writing
+  from the last year or so (Anthropic, OpenAI, Cursor and Grok Build, Cognition, Lauren Tan,
+  Birgitta Böckeler). Read the original before you link it.
 
 - Warm, plain, short. "You" and active verbs. One idea per sentence. Most
   sections are 1 to 4 sentences or a short list.
-- Short, digestible pieces in a warm tone. No long paragraphs: three sentences
-  at most, then a break, a list or an example.
-- A feature an agent takes part in has a `## how it works` of 1 to 3 sentences:
-  the idea behind it, for someone new to agents. Other pages need none.
-- Cut history, internals, rare edge cases and source paths. Keep limits that would surprise someone, in half a sentence, where
+- Short, digestible pieces in a warm tone. Four or five sentences at most, then a
+  break, a list, a picture or an example.
+- Cut history, rare edge cases and source paths. Keep limits that would surprise someone, in half a sentence, where
   they bite.
-- Most pages are 120 to 350 words, 500 at most, without the settings tables.
+- A page is as long as its subject needs. Every sentence teaches or helps someone do something.
   Reference pages are tables.
 - No em dashes, filler (simply, easily, seamless, powerful, robust, leverage,
   utilize, "note that"), "will", "soon", "for now", emoji or exclamation marks.
@@ -39,7 +66,7 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - `description` is the page's line in the index. Say what the reader learns.
 - Write facts for a reader. Never write instructions to an AI in a page.
 - Check facts about other tools on the web or against the installed CLI, not from
-  memory. Link an outside site only after the maintainer approves that link.
+  memory. Link an outside site only as "Teach as you go" allows, or after the maintainer approves it.
 
 ## Format
 
@@ -57,11 +84,23 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - UI labels in **bold** as the app draws them. Commands, keys, paths and
   settings in `code`. macOS keys only.
 - Links: `[text](slug)` or `[text](slug#heading)`, or a full URL.
-- Tables only for reference data. A warning is `> **Careful:** ...`, at most one
-  per page. No raw HTML, JSX or `> [!NOTE]`.
-- Pictures: `![what it shows](shots/<name>)` on their own line, at most 2 per page.
-  `<name>-dark` beside it is what the dark theme shows. The site is dark only for now.
-  A picture that shows the top left corner of the window shows the traffic lights.
+- Tables only for reference data. No raw HTML, JSX or `> [!NOTE]`.
+- Callouts: `> **Note:** ...` (blue, a fact that would trip someone up), `> **Tip:** ...`
+  (green, a clearly better way) and `> **Careful:** ...` (amber, lost work or a security risk).
+  Only when a reader would lose work, get stuck or miss something important without it, and at
+  most one per page. If the sentence works in the paragraph, leave it there.
+
+## Pictures
+
+- `![what it shows](shots/<name>)` on its own line. Show what words can't: a gesture, a
+  layout, two agents taking turns. The words in brackets tell the whole story for someone who can't see it.
+- A picture is drawn live from the landing page's parts, never a screenshot. It is a file in
+  `docs/site/scenes/` with a line in its `index.ts`. `kit.js` has the docked window, the close-up,
+  the agents and the clock. A part the site lacks goes in `site/js/parts.js`, drawn from the app.
+- Full windows use the docked layout, with the traffic lights. Anything smaller is a close-up.
+- It shows only what the app does. Check colors, labels and motion against the app's code.
+- Loops are slow enough to read and rest on their last frame. Pictures can't be selected, dragged or clicked.
+- Files in `public/shots` are the old pictures. Draw a page's pictures when you touch it, then delete its files.
 - Something missing or unclear: leave `<!-- gap: what is missing -->`.
 
 `bun scripts/docs.ts check` runs every `canopy` example against the binary, so
