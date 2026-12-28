@@ -18,7 +18,7 @@ const PANES = {
 const GROUPS = [['text', 'release', 'search'], [['text', 'eta'], 'web'], [['text', 'slide'], 'phone'], [['text', 'plan'], 'page'], [['next', 'tests'], 'worker', ['text', 'compose']], ['pdf', ['text', 'resume']]];
 // The words for each group: [opener, more about it].
 const WORDS = [
-  ['you can put any CLI on the canvas and draw a wire between them', 'they can talk to each other, figure things out together and work on the parts they both touch'],
+  ['you can put any CLI on the canvas and draw a wire between them', 'they can talk, figure things out and split up the work'],
   ['preview your app in a browser pane', 'click anything that looks wrong and write what you want changed. your agent gets the exact element and file, fixes it, and the page updates'],
   ['spawn iOS simulators on macOS', 'connect an agent to one and it can control and debug your app. you can also annotate the changes you want right on the screen'],
   ['read your agent\'s plan in a pane right next to it', 'canopy renders the plan as a page, so it is easier to read. select any line, leave a comment and send it back to the agent'],
@@ -27,7 +27,7 @@ const WORDS = [
 ];
 const GAP = 64; // between the columns of a group, and between its words and the pane under them
 const TALL = 762; // the height every column takes in a group whose words stand on a pane
-const own = (W) => Math.min(420, W * .26); // the width on screen of words that have a column to themselves
+const own = (W) => Math.min(420, W * .28); // the width on screen of words that have a column to themselves
 const WIRES = [['release', 'search'], ['web', 'eta'], ['phone', 'slide'], ['compose', 'worker'], ['next', 'worker'], ['tests', 'worker'], ['pdf', 'resume'], ['page', 'plan']];
 const BODY = {
   release: { agent: 'claude', sub: 'release 2.4', st: 'work' }, search: { agent: 'codex', sub: 'review' }, eta: { agent: 'claude', sub: 'late badge' }, slide: { agent: 'claude', sub: 'confirm button' },
@@ -147,10 +147,10 @@ export function run(lenis) {
     const title = step(grow, .8, 1) * (1 - step(line, 0, .3));
     head.style.opacity = title;
     head.style.transform = `translateY(${(1 - title) * 20}px)`;
-    const show = step(line, .82, 1);
+    const show = step(line, .5, .72); // in with the first panes to land
     words.forEach((block, k) => {
       const x = (text[k].x - canvas.cam.x) * canvas.cam.z + W / 2, y = (text[k].y - canvas.cam.y) * canvas.cam.z + V / 2;
-      const on = show && x > -500 && x < W && (small || (x >= 0 && x + block.offsetWidth <= W)); // never half a sentence
+      const on = show && x > -block.offsetWidth && x < W; // the words slide in and out with their panes
       block.style.visibility = on ? '' : 'hidden';
       if (on) Object.assign(block.style, { opacity: show, transform: `translate(${x}px,${y}px)` });
     });
