@@ -3,7 +3,7 @@ title: teach agents
 description: Your agents already know the canvas. Ask in plain words.
 ---
 
-Canopy gives Claude Code and Codex a `canopy` skill that explains how to use the canvas. It loads by itself in Canopy's terminals. Your `AGENTS.md` and `CLAUDE.md` are never touched.
+canopy gives Claude Code and Codex a `canopy` skill that explains how to use the canvas. It loads by itself in canopy's terminals. Your `AGENTS.md` and `CLAUDE.md` are never touched.
 
 ## ask
 
@@ -21,7 +21,7 @@ What an agent reads from a pane is marked as untrusted text, so a web page canno
 
 ## Codex hooks
 
-Start Codex from the **Agent** menu, run `/hooks` once and trust the Canopy entries. This enables plan review and wire updates. A `codex` you type yourself gets the skill only.
+Start Codex from the **Agent** menu, run `/hooks` once and trust the canopy entries. This enables plan review and wire updates. A `codex` you type yourself gets the skill only.
 
 ## other agents
 

@@ -7,7 +7,7 @@ Watch your agent tap through your app, and take over with the mouse whenever you
 
 ## open
 
-Click **+** in the tab row, choose **Simulator** and pick a device. Canopy boots it for you. It opens as a tab, and **Add to canvas** puts it with your other panes.
+Click **+** in the tab row, choose **Simulator** and pick a device. canopy boots it for you. It opens as a tab, and **Add to canvas** puts it with your other panes.
 
 ## use
 

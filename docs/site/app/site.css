@@ -1,5 +1,5 @@
-/* Fumadocs' stock layout in the landing page's type and colours (site/claude.css). One weight and one kind
-   of heading: full black, with its text right below. */
+/* Fumadocs' notebook layout in the landing page's type and colours (site/site.css). One weight and one kind
+   of heading: full strength, with its text right below. */
 @font-face {
   font-family: Inter;
   src: url("./fonts/inter-latin.woff2") format("woff2");
@@ -9,70 +9,64 @@
 
 :root {
   color-scheme: light;
-  --ink: #1b1a17;
-  --quiet: #1b1a1799;
-  --quieter: #1b1a1766;
-  --line: #1b1a1721;
-  --stage: #eceae4;
+  --paper: #eff1f2;
+  --stage: #e1e4e6;
+  --ink: #14171a;
+  --quiet: #14171ab8;
+  --quieter: #14171aa3;
+  --line: #14171a21;
+  --key: #14171a12;
+  --code: #f7f8f9;
+  --head: #000;
+  --cobalt: #315bc5;
   --font: Inter, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --t-head: 1.5rem;
+  --round: 12px;
+  /* The page is 90rem at most, and everything at the left starts on this one edge. */
+  --gutter: max(1.25rem, 3vw, (100vw - 90rem) / 2);
   /* Fumadocs' own names */
-  --color-fd-background: #f6f5f1;
+  --color-fd-background: var(--paper);
   --color-fd-foreground: var(--ink);
   --color-fd-muted: var(--stage);
   --color-fd-muted-foreground: var(--quiet);
-  --color-fd-popover: #f6f5f1;
+  --color-fd-popover: var(--code);
   --color-fd-popover-foreground: var(--ink);
-  --color-fd-card: #f6f5f1;
+  --color-fd-card: var(--paper);
   --color-fd-card-foreground: var(--ink);
   --color-fd-border: var(--line);
   --color-fd-primary: var(--ink);
-  --color-fd-primary-foreground: #f6f5f1;
+  --color-fd-primary-foreground: var(--paper);
   --color-fd-secondary: var(--stage);
   --color-fd-secondary-foreground: var(--ink);
-  --color-fd-accent: #1b1a1714;
+  --color-fd-accent: var(--key);
   --color-fd-accent-foreground: var(--ink);
-  --color-fd-ring: #2265d1;
-  --head: #000;
-  --code: #fff;
-  --key: #1b1a1712;
-  --round: 12px;
+  --color-fd-ring: var(--cobalt);
 }
 .dark {
   color-scheme: dark;
-  --ink: #edebe4;
-  --quiet: #edebe4a3;
-  --quieter: #edebe475;
-  --line: #edebe421;
-  --stage: #23221f;
+  --paper: #0f1112;
+  --stage: #181b1d;
+  --ink: #e8ebed;
+  --quiet: #e8ebedb0;
+  --quieter: #e8ebed8a;
+  --line: #e8ebed1f;
+  --key: #e8ebed1a;
+  --code: #181b1d;
   --head: #fff;
-  --code: #1e1d1a;
-  --key: #edebe41f;
-  --color-fd-background: #161513;
-  --color-fd-popover: #1e1d1a;
-  --color-fd-card: #161513;
-  --color-fd-primary-foreground: #161513;
-  --color-fd-accent: #edebe41a;
-  --color-fd-ring: #74aefa;
+  --cobalt: #5482e7;
 }
-/* Fumadocs greys these again inside its dark sidebar. */
-.dark #nd-sidebar { --color-fd-muted: var(--stage); --color-fd-secondary: var(--stage); --color-fd-muted-foreground: var(--quiet); }
 .apple { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 
-html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+html { scroll-behavior: smooth; scroll-padding-top: 8rem; background: var(--paper); }
 body {
   font: 450 1rem/1.6 var(--font);
   letter-spacing: -0.006em;
   font-feature-settings: "cv11", "ss03";
   -webkit-font-smoothing: antialiased;
-  /* Lowercase like the landing page. What a person has to match exactly keeps its case. */
-  text-transform: lowercase;
 }
-button { text-transform: inherit; }
-:is(code, pre, kbd, strong, input) { text-transform: none; }
-::selection { background: #c9d8ff; color: #0b2a7a; }
-.dark ::selection { background: #243b58; color: #fff; }
+::selection { background: color-mix(in srgb, var(--cobalt) 35%, transparent); }
+:focus-visible { outline: 2px solid var(--cobalt); outline-offset: 3px; border-radius: 4px; }
 .mark { fill: currentColor; }
 .quiet { color: var(--quiet); }
 .link {
@@ -80,29 +74,56 @@ button { text-transform: inherit; }
   text-underline-offset: 0.22em;
   transition: text-decoration-color 150ms ease;
 }
-/* The stock sidebar sets a few words heavier; the site has one weight. */
-#nd-sidebar *, #nd-subnav * { font-weight: 450; }
+/* The stock layout sets a few words heavier; the site has one weight. */
+:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc, [data-toc-popover]) * { font-weight: 450; }
 
-/* A section's row opens its first page, and its chevron only folds it. Its pages sit in from it, buttons and all, with no line or tick beside them. */
-:is(#nd-sidebar, #nd-sidebar-mobile) {
-  & a[data-active] { padding-block: 0.3rem; }
-  & a[data-active].mb-4 { margin-bottom: 0.25rem; }
-  & a[data-active]::before, & a + div[id]::before { display: none; }
-  & a:has(> [data-icon]) { color: var(--ink); }
-  & a:has(> [data-icon]):has(+ div [data-active="true"]) { background: none; }
-  /* Room to hit the chevron without hitting the link. */
-  & a > [data-icon] { box-sizing: content-box; margin: -0.3rem -0.3rem -0.3rem auto; padding: 0.3rem; border-radius: 0.4rem; }
-  & a + div[id] { padding-left: 1rem; }
-  /* Fumadocs sets this offset inline. */
-  & a + div[id] > a { padding-inline-start: 0.5rem !important; }
+/* The frame. The grid sits inside the gutters, and the bar reaches back out to the window's edges. */
+#nd-notebook-layout { --fd-layout-width: 100%; --fd-header-height: 3.5rem; padding-inline: var(--gutter); }
+.bar {
+  grid-area: header;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 3.5rem;
+  margin-inline: calc(-1 * var(--gutter));
+  padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
 }
+.brand { display: flex; align-items: center; margin-right: auto; font-size: 1.0625rem; letter-spacing: -0.02em; }
+.brand a { display: flex; align-items: center; height: 2.75rem; }
+/* The mark's own hit area reaches into the gutter, so it stays on the edge. */
+.brand a:first-child { margin-left: -0.9rem; padding-inline: 0.9rem 0.6rem; }
+.brand a + a { padding-right: 0.6rem; }
+.bar .icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border-radius: 8px; color: var(--quiet); transition: color 150ms ease; }
+.bar .icon svg { width: 18px; height: 18px; }
+.get { position: relative; display: flex; align-items: center; height: 2.125rem; margin-left: 0.4rem; padding-inline: 0.95rem; border-radius: 999px; background: var(--ink); color: var(--paper); font-size: 0.9375rem; white-space: nowrap; transition: opacity 150ms ease; }
 
-/* An icon, plain until the pointer or the keyboard is on it, then a button. The margin keeps its row as tall as the title. */
-.ghost { display: block; width: fit-content; margin: -0.375rem 0 -0.375rem auto; padding: 0.5rem; border-radius: 0.5rem; color: var(--quiet); transition: background-color 150ms ease, color 150ms ease; }
-.ghost:is(:active, :focus-visible) { background: var(--color-fd-accent); color: var(--ink); }
+.get::after { content: ""; position: absolute; inset: -5px 0; }
+
+/* The sidebar: one flat list. Its text starts on the logo's edge, and the mark of the current page hangs in the gutter. */
+:is(#nd-sidebar, #nd-sidebar-mobile) {
+  & > div:has(> .find) { padding: 1.75rem 0 0.5rem; }
+  & > :has(> [data-id$="-viewport"]) { width: calc(100% + 0.875rem); margin-left: -0.875rem; }
+  & [data-id$="-viewport"] { padding: 1.25rem 0.4rem 3rem 0.875rem; mask-image: linear-gradient(transparent, #000 1.25rem, #000 calc(100% - 3rem), transparent); }
+  & a[data-active] { padding: 0.3rem 0 !important; border-radius: 4px; background: none; color: color-mix(in srgb, var(--ink) 78%, var(--paper)); line-height: 1.4; }
+  & a[data-active="true"] { color: var(--ink); }
+  & a[data-active="true"]::before { content: ""; position: absolute; left: -0.875rem; width: 3px; height: 1.05em; border-radius: 1px; background: var(--cobalt); }
+  & p { margin: 1.75rem 0 0.3rem; padding: 0 !important; color: var(--quieter); }
+}
+.find { width: 100%; height: 2.25rem; padding-inline: 0.7rem !important; border-color: var(--line) !important; background: var(--stage) !important; cursor: pointer; }
+.find kbd { padding: 0; border: 0; background: none; font: inherit; }
+
+/* The field is all there is to focus in a dialog that just opened. */
+[data-fd-search-dialog-input]:focus-visible { outline: none; }
 
 /* The page */
-.doc { width: 100%; max-width: 44rem; }
+#nd-page { padding: 2.5rem 0 5rem; }
+/* Text keeps a 40rem measure; pictures, tables and code may run wider. */
+.doc { width: 100%; max-width: 48rem; }
 .doc > :is(p, ul, ol, blockquote, h1, h2) { max-width: 40rem; }
 .doc :is(h1, h2) { color: var(--head); font-size: var(--t-head); font-weight: 450; line-height: 1.25; letter-spacing: -0.022em; }
 .doc > * + * { margin-top: 1rem; }
@@ -116,7 +137,7 @@ button { text-transform: inherit; }
 .doc li + li { margin-top: 0.4rem; }
 .doc li > :is(ul, ol, figure) { margin-top: 0.4rem; }
 .doc li::marker { color: var(--quieter); }
-.doc blockquote { padding: 0.9rem 1.15rem; border-radius: var(--round); background: var(--stage); }
+.doc blockquote { padding: 0.9rem 1.15rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--stage); }
 .doc :not(pre) > code { padding: 0.12em 0.36em; border-radius: 5px; background: var(--key); font: 0.875em var(--mono); overflow-wrap: anywhere; }
 .doc :is(h1, h2) code { padding: 0; background: none; font: inherit; }
 .doc kbd { display: inline-flex; gap: 2px; font: inherit; font-size: 0.8125em; vertical-align: 0.08em; white-space: nowrap; }
@@ -129,7 +150,7 @@ button { text-transform: inherit; }
 
 .table { display: block; overflow-x: auto; scrollbar-width: none; }
 .table table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.45; }
-.table th { font-weight: inherit; color: var(--quieter); }
+.table th { font-weight: inherit; color: var(--quieter); white-space: nowrap; }
 .table :is(th, td) { padding: 0.55rem 1.5rem 0.55rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .table :is(th, td):last-child { padding-right: 0; }
 
@@ -142,26 +163,88 @@ button { text-transform: inherit; }
 .shot { margin-block: 1.75rem !important; }
 .shot img { width: 100%; height: auto; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; }
 
-.end { max-width: 40rem; text-align: right; font-size: 0.9375rem; }
-.head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; max-width: 40rem; }
-.doc > .head + * { margin-top: 0.6rem; }
-.doc .copy { flex: none; padding: 0.3rem 0.6rem; border-radius: 0.5rem; color: var(--quiet); font-size: 0.875rem; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
-.doc .copy:is(:hover, :focus-visible) { background: var(--color-fd-accent); color: var(--ink); }
-.doc > .end { margin-top: 5rem; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.doc > .head + * { margin-top: 0.9rem; }
+.copy { flex: none; height: 2.125rem; padding-inline: 0.8rem; border: 1px solid var(--line); border-radius: 8px; color: var(--quiet); font-size: 0.875rem; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.copy:focus-visible { color: var(--ink); }
 
-/* The page's headings, along one straight line. */
-.tree { display: none; }
-.tree ul { box-shadow: inset 1px 0 var(--line); }
-.tree a { display: block; padding: 0.24rem 0 0.24rem 1rem; color: var(--quiet); font-size: 0.875rem; line-height: 1.4; text-wrap: balance; transition: color 150ms ease; }
-.tree a[aria-current] { color: var(--ink); box-shadow: inset 1px 0 var(--ink); }
-@media (min-width: 1200px) {
-  #nd-docs-layout:has(.tree) { --fd-toc-width: 15rem; }
-  .tree { display: block; grid-area: toc; position: sticky; top: 0; height: 100dvh; overflow-y: auto; padding: 3.25rem 1.5rem 3rem 0; scrollbar-width: none; }
+/* The pages before and after this one. */
+.doc > .end { display: flex; justify-content: space-between; gap: 2rem; margin-top: 5rem; border-top: 1px solid var(--line); }
+.end a { display: grid; gap: 0.1rem; padding-block: 1.1rem; }
+.end .next { margin-left: auto; text-align: right; }
+.end .quiet { font-size: 0.875rem; }
+
+/* The changelog: a row per release, its version and date beside what changed. */
+.release { display: grid; gap: 0.75rem; padding-block: 2.25rem; border-top: 1px solid var(--line); }
+.doc > * + .release { margin-top: 2rem; }
+.doc > .release + .release { margin-top: 0; }
+.release .when { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; align-self: start; font-size: 0.875rem; }
+.release h2 { margin: 0; font-size: inherit; line-height: inherit; letter-spacing: 0; }
+.release h2 a { display: block; padding: 0.1rem 0.55rem; border-radius: 5px; background: var(--key); color: var(--head); }
+.release .group + .group { margin-top: 1.5rem; }
+.release .group > * + * { margin-top: 0.5rem; }
+.release details { padding: 0.55rem 0.9rem; border: 1px solid var(--line); border-radius: var(--round); }
+.release summary { color: var(--quiet); font-size: 0.875rem; cursor: pointer; }
+.release details[open] summary { margin-bottom: 0.5rem; }
+@media (min-width: 640px) {
+  .release { grid-template-columns: 10rem minmax(0, 1fr); gap: 1.5rem; }
+  .release .when { position: sticky; top: calc(var(--fd-docs-row-3) + 1.25rem); }
+}
+
+/* "On this page": a rail at the right with the part on screen lit, and a row under the bar where there is no room for it. */
+:is(#nd-toc, [data-toc-popover]) {
+  --color-fd-primary: var(--cobalt);
+  & a { color: var(--quiet); font-size: 0.875rem; line-height: 1.4; }
+  & a[data-active="true"] { color: var(--ink); }
+}
+#nd-toc { padding: 2.75rem 0 2rem; }
+#toc-title { margin-bottom: 0.5rem; color: var(--quieter); }
+#toc-title svg { display: none; }
+/* The rail is drawn 8px into its list; this puts it under the title's edge. */
+#toc-title + *, [data-toc-popover-content] > div > * { margin-left: -8px; }
+[data-toc-popover] {
+  margin-inline: calc(-1 * var(--gutter));
+  & > header { background: var(--paper); }
+  /* Until a section is on screen the row repeats the page's title, which is right below it. */
+  & [data-toc-popover-trigger] span > span:first-child { font-size: 0; }
+  & [data-toc-popover-trigger] span > span:first-child::before { content: "on this page"; font-size: 0.875rem; }
+  & [data-toc-popover-trigger] { height: 2.75rem; padding-inline: var(--gutter); }
+  & [data-toc-popover-content] > div { padding-inline: var(--gutter); }
+}
+@media (max-width: 1279.98px) { #nd-notebook-layout:has([data-toc-popover]) { --fd-toc-popover-height: 2.75rem; } }
+
+@media (max-width: 767.98px) {
+  #nd-sidebar-mobile { padding-inline: 1.25rem; font-size: 1rem; }
+  #nd-sidebar-mobile .find { display: none; }
+  #nd-sidebar-mobile > div:has(> .find) { padding: 0.375rem 0 0; }
+  #nd-sidebar-mobile > div > button { width: 2.75rem; height: 2.75rem; margin-right: -0.75rem; }
+  #nd-sidebar-mobile a[data-active] { min-height: 2.75rem; }
+  .copy { height: 2.75rem; }
+  .bar .icon:last-child { margin-right: -0.8rem; }
+  [data-toc-popover] a { padding-block: 0.75rem; }
+  /* A setting reads as its key and default on one line, with the meaning below. */
+  .settings thead { display: none; }
+  .settings tr { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; padding-block: 0.8rem; border-bottom: 1px solid var(--line); }
+  .settings td { padding: 0; border: 0; }
+  .settings td:last-child { flex-basis: 100%; min-width: 0; }
+  .settings td:not(:last-child) { white-space: normal; }
+}
+@media (min-width: 768px) {
+  .bar .narrow { display: none; }
+  #nd-notebook-layout { --fd-sidebar-width: 14.5rem; }
+  #nd-page { padding: 2.5rem 0 6rem 3rem; }
+  [data-toc-popover] { margin-left: 3rem; }
+  [data-toc-popover] :is([data-toc-popover-trigger], [data-toc-popover-content] > div) { padding-left: 0; }
+}
+@media (min-width: 1280px) {
+  html { scroll-padding-top: 5.5rem; }
+  #nd-notebook-layout { --fd-toc-width: 14rem; }
+  #nd-page { padding-left: 4rem; }
 }
 @media (hover: hover) {
-  .tree a:hover { color: var(--ink); }
-  :is(#nd-sidebar, #nd-sidebar-mobile) a > [data-icon]:hover { background: var(--color-fd-accent); }
-  .ghost:hover { background: var(--color-fd-accent); color: var(--ink); }
-  .link:hover { text-decoration-color: currentColor; }
+  :is(.bar .icon, .copy, #nd-toc a, [data-toc-popover] a, #nd-sidebar a, #nd-sidebar-mobile a):hover { color: var(--ink); }
+  .copy:hover { background: var(--stage); }
+  .get:hover { opacity: 0.85; }
+  .link:hover, .end a:hover { text-decoration-color: currentColor; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }

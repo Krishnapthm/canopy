@@ -3,7 +3,7 @@ title: panes
 description: Everything on the canvas is a pane, and they all work alike.
 ---
 
-Panes move, select, wire and close the same way. The kinds are [terminal](terminals), [agent](agents), [file and note](files), [image and PDF](images-and-pdfs), [browser](browser), [simulator](simulator) (needs Xcode) and [visual](visuals). [Mods](layouts-and-mods) can add more.
+Panes move, select, wire and close the same way. The kinds are [terminal](terminals), [agent](agents), [file and note](files), [image and PDF](images-and-pdfs), [browser](browser), [simulator](simulator) (needs Xcode) and [visual](visuals). [Mods](layouts-and-mods#your-own-pane) can add more.
 
 ## open
 
@@ -50,7 +50,7 @@ Terminals and agents ask first, because closing stops what is running. Notes wit
 
 ## memory
 
-Canopy saves each pane's place, size, color and space, plus things like note text and PDF highlights. Terminals and agents live in [herdr-core](concepts#herdr-core), so they are still running when you reopen the window.
+canopy saves each pane's place, size, color and space, plus things like note text and PDF highlights. Terminals and agents live in [herdr-core](concepts#herdr-core), so they are still running when you reopen the window.
 
 ## config
 

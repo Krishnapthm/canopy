@@ -1,6 +1,6 @@
 ---
 title: performance
-description: How fast Canopy is, how we measured it, and what we didn't.
+description: How fast canopy is, how we measured it, and what we didn't.
 ---
 
 About 4 ms from render to paint per draw, on a busy canvas. A 120 Hz frame is 8.3 ms.
@@ -22,6 +22,18 @@ Release builds on a MacBook Air (Apple silicon), macOS 27.2.1, window 2560x1640.
 
 Memory counts the app, its helpers and herdr-core together. It is 30 to 59% lower than the build before it. Adding the orchestrator left idle CPU unchanged.
 
+## compared
+
+Memory with an empty window open, on the same Mac.
+
+| App | Result |
+| --- | --- |
+| canopy | 53 to 56 MB |
+| VS Code 1.148 | 665 MB |
+| Cursor 3.34 | 1,531 MB |
+
+VS Code and Cursor ran with a new profile, no extensions added and no folder open, one run each, read 35 seconds after launch. Both numbers add up the physical footprint of every process the app started, as canopy's does. These are editors, and they do things canopy does not, so read this as the cost of keeping each one open.
+
 ## why
 
 - The app is native Rust, drawn on the GPU.
@@ -32,7 +44,7 @@ Memory counts the app, its helpers and herdr-core together. It is 30 to 59% lowe
 
 ## not measured
 
-Linux, frame pacing at 120 Hz, and other apps. These numbers say nothing about how Canopy compares with anything else. Programs you run inside terminals are not counted in memory.
+Linux, frame pacing at 120 Hz, and other apps while they work. The comparison covers memory with an empty window only. Programs you run inside terminals are not counted in memory.
 
 ## run it
 

@@ -3,7 +3,7 @@ title: actions and approvals
 description: What the orchestrator can do, and when it stops to ask.
 ---
 
-Canopy's orchestrator, the AI chat beside the canvas, acts on your behalf and asks before risky steps. It has two tools: one looks, one acts. Several actions travel together, so "open a terminal, start a helper and tile" is one step.
+canopy's orchestrator, the AI chat beside the canvas, acts on your behalf and asks before risky steps. It has two tools: one looks, one acts. Several actions travel together, so "open a terminal, start a helper and tile" is one step.
 
 ## actions
 
@@ -18,7 +18,7 @@ Canopy's orchestrator, the AI chat beside the canvas, acts on your behalf and as
 | Type and write | [Sync input](canvas#sync-typing) on or off, add to a note or replace its text |
 | Adjust | Settings, [memory](memory), and your [rules and instructions](instructions) |
 
-**Interrupt** cancels the turn (one round of work) an agent is on and keeps the agent. **Stop** ends the agent and closes its pane. Interrupting needs an agent that reports it is working, and Canopy says so if it cannot confirm that the turn stopped.
+**Interrupt** cancels the turn (one round of work) an agent is on and keeps the agent. **Stop** ends the agent and closes its pane. Interrupting needs an agent that reports it is working, and canopy says so if it cannot confirm that the turn stopped.
 
 A message to several agents goes to each in turn. If one cannot be reached the others still get it, and you are told who did and who did not.
 
@@ -42,7 +42,7 @@ After you [dictate](voice) a message, anything destructive and any message to 3 
 
 ## how it works
 
-An agent is a program that an AI model drives, so it can misread a request or pick the wrong pane. The orchestrator can only do what is in its fixed list of actions, and Canopy, not the model, decides which of them wait for your click. The more an action could lose, the more likely it is to ask.
+An agent is a program that an AI model drives, so it can misread a request or pick the wrong pane. The orchestrator can only do what is in its fixed list of actions, and canopy, not the model, decides which of them wait for your click. The more an action could lose, the more likely it is to ask.
 
 ## reports
 
@@ -58,10 +58,10 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 | An agent, over wired panes | Message, read, group, close |
 | Any agent | List panes |
 
-Some commands decide something for you or destroy something that does not come back, so agents cannot run them just because they can reach Canopy:
+Some commands decide something for you or destroy something that does not come back, so agents cannot run them just because they can reach canopy:
 
 - Only you: approve a plan, ask for changes to it, or open its grid.
-- Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through Canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
+- Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
 - Also an agent wired to the pane: close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.
 
 An agent that opens a tab, split or space can only start a plain shell or an installed agent there.

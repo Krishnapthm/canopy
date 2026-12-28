@@ -30,4 +30,4 @@ An API brain gets the whole conversation with every message. So 24 MB is also th
 
 ## after a restart
 
-The thread remembers where each file is, not what was in it. After you restart Canopy or [switch model](models#switch), attach a file again if the model still needs it.
+The thread remembers where each file is, not what was in it. After you restart canopy or [switch model](models#switch), attach a file again if the model still needs it.

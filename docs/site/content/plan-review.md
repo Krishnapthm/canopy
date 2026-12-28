@@ -3,13 +3,13 @@ title: plan review
 description: Read the plan, fix it, then let the agent start.
 ---
 
-When Claude Code or Codex proposes a plan, Canopy opens it on the canvas beside its session, so you can read it properly before any code gets written.
+When Claude Code or Codex proposes a plan, canopy opens it on the canvas beside its session, so you can read it properly before any code gets written.
 
 ![A plan open for review with a comment and the approval buttons](shots/plan-review)
 
 ## review
 
-Start your agent from the toolbar's **Agent** menu. Claude Code plans appear when it asks for approval. For Codex, first trust the Canopy Stop hook in `/hooks`.
+Start your agent from the toolbar's **Agent** menu. Claude Code plans appear when it asks for approval. For Codex, first trust the canopy Stop hook in `/hooks`.
 
 The session and its plan fill the space between the two sides as a [grid](canvas#tile-view). If you are working in something else, nothing moves. A **Plan ready** toast opens the grid when you are.
 
@@ -18,7 +18,7 @@ Then use the button at the top right of the plan. Its arrow opens the other choi
 - **Approve** lets Claude start.
 - **Approve with comments** lets Claude start and hands it your comments with the plan. Once you've commented, it takes the place of **Approve**.
 - **Request changes** sends your comments and saved edits back.
-- **Continue in Codex** hands you Codex's own chooser. Codex can't be approved from Canopy, so it has no **Approve with comments**.
+- **Continue in Codex** hands you Codex's own chooser. Codex can't be approved from canopy, so it has no **Approve with comments**.
 
 Approving takes you back to the view you had, and the plan stays on your canvas as a pane. **Request changes** keeps the grid open for the next version.
 
@@ -32,7 +32,7 @@ Right-click the plan and choose **Edit plan**. It opens in a tab, where you chan
 
 ## revisions
 
-When the agent rewrites the plan, Canopy marks what changed in blue and scrolls to it. The marks pulse when you first see them, then stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown.
+When the agent rewrites the plan, canopy marks what changed in blue and scrolls to it. The marks pulse when you first see them, then stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown.
 
 ## approve
 
@@ -47,4 +47,4 @@ Closing a plan under review hands the decision back to the agent's terminal. If 
 
 ## how it works
 
-A mistake is cheapest to fix before any code exists. Canopy catches the plan with a hook, a small command the agent runs at set moments, and sends your answer back the same way.
+A mistake is cheapest to fix before any code exists. canopy catches the plan with a hook, a small command the agent runs at set moments, and sends your answer back the same way.

@@ -3,7 +3,7 @@ title: orchestrator
 description: One conversation per project that runs the canvas for you.
 ---
 
-Canopy's orchestrator is an AI chat beside your canvas, the space where your terminals and agents sit. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
+canopy's orchestrator is an AI chat beside your canvas, the space where your terminals and agents sit. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
 
 ![The orchestrator chat beside a canvas of agent panes](shots/orchestrator)
 

@@ -15,6 +15,8 @@ Click a space in the strip on the left. Widen the strip to see full names and ho
 
 **Home** shows every space as a card, with a bell when an agent needs you. Double-click a card to go in, or press `Cmd+Shift+H` to come back.
 
+![Home with a card for each space, showing how many terminals are working](shots/home)
+
 - `Cmd+Option+1` to `Cmd+Option+9` jump to a space, in the strip's order.
 - `Cmd+K` opens **Go to**, where you type a name.
 
@@ -44,7 +46,7 @@ Two agents editing one checkout trip over each other. A worktree space gives eac
 1. Right-click the space in the strip and choose **New worktree**.
 2. Type a branch name and press `Enter`.
 
-Canopy creates the branch if needed, puts the checkout under `~/.canopy/worktrees` and opens it. **Open worktree** on the same menu reopens an existing one. These appear only for Git repositories.
+canopy creates the branch if needed, puts the checkout under `~/.canopy/worktrees` and opens it. **Open worktree** on the same menu reopens an existing one. These appear only for Git repositories.
 
 When you're done, choose **Remove worktree**. The branch stays, but the checkout folder and its terminals go, along with any uncommitted changes.
 

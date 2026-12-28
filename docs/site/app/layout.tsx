@@ -1,7 +1,8 @@
-import { DocsLayout } from "fumadocs-ui/layouts/docs";
+import { DocsLayout } from "fumadocs-ui/layouts/notebook";
+import { FullSearchTrigger } from "fumadocs-ui/layouts/shared/slots/search-trigger";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { GitHub, Mark } from "@/components/mark";
+import { Header } from "@/components/header";
 import { Providers } from "@/components/providers";
 import { tree } from "@/lib/source";
 import "fumadocs-ui/style.css";
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
   title: { default: "canopy docs", template: "%s · canopy docs" },
   icons: "/canopy/docs/canopy-mark.svg",
 };
-export const viewport: Viewport = { themeColor: "#161513" };
+export const viewport: Viewport = { themeColor: "#0f1112" };
 
 // Apple devices set type in the system font, like the landing page; every other one gets the self-hosted Inter.
 const apple = `if(/^(mac|iphone|ipad|ipod)/i.test(navigator.userAgentData?.platform||navigator.platform))document.documentElement.classList.add("apple")`;
@@ -25,7 +26,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <link rel="describedby" type="text/markdown" href="/canopy/docs/llms.txt" />
         <script dangerouslySetInnerHTML={{ __html: apple }} />
         <Providers>
-          <DocsLayout tree={tree()} nav={{ title: <><Mark />docs</>, children: <a className="ghost" href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener" aria-label="Canopy on GitHub"><GitHub /></a> }} links={[{ text: "home", url: "https://krishnapthm.github.io/canopy/" }]} themeSwitch={{ enabled: false }} sidebar={{ collapsible: false }}>
+          <DocsLayout tree={tree()} tabs={false} nav={{ mode: "top" }} slots={{ header: Header }} themeSwitch={{ enabled: false }} sidebar={{ collapsible: false, banner: <FullSearchTrigger className="find" /> }}>
             {children}
           </DocsLayout>
         </Providers>

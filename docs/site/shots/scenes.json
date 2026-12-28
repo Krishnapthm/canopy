@@ -4,6 +4,33 @@
   "size": [
    1120,
    700
+  ],
+  "files": {
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n"
+  },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
   ]
  },
  {
@@ -54,6 +81,11 @@
    1300,
    640
   ],
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
+  ],
   "panes": [
    {
     "id": "t1",
@@ -61,15 +93,15 @@
     "props": {
      "size": [
       560,
-      380
+      470
      ],
      "view": "open"
     },
     "rect": [
-     60,
-     70,
+     0,
+     0,
      560,
-     380
+     470
     ],
     "z": 1
    },
@@ -78,16 +110,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      520,
-      330
+      540,
+      440
      ],
      "view": "open"
     },
     "rect": [
-     720,
-     190,
-     520,
-     330
+     660,
+     90,
+     540,
+     440
     ],
     "z": 2
    }
@@ -108,7 +140,7 @@
      "app": "claude-code"
     },
     "title": "writer",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n  \u001b[2m⎿  7 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -119,7 +151,7 @@
      "app": "codex"
     },
     "title": "reviewer",
-    "output": "\u001b[1m› review the diff and tell the writer what to change\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/settings.css\u001b[0m\r\n\r\n• The row wraps now. One thing: the label\r\n  still has a fixed width at 320 px.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+    "output": "\u001b[1m› review the diff and tell the writer what to change\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ git diff src/canophy\u001b[0m\r\n  \u001b[2m  Read src/canophy/camera.rs\u001b[0m\r\n\r\n• The camera now fits the room between the sides.\r\n  One thing: fitting still centers on the window\r\n  when only the orchestrator is open.\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ canopy send t1 \"fit ignores the right side\"\u001b[0m\r\n  \u001b[2m  sent\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
    }
   },
   "panel": {
@@ -140,6 +172,33 @@
    1300,
    760
   ],
+  "files": {
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n"
+  },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
+  ],
   "panes": [
    {
     "id": "t1",
@@ -147,15 +206,15 @@
     "props": {
      "size": [
       560,
-      380
+      420
      ],
      "view": "open"
     },
     "rect": [
-     60,
-     70,
+     0,
+     0,
      560,
-     380
+     420
     ],
     "z": 1
    },
@@ -164,16 +223,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      520,
-      330
+      560,
+      420
      ],
      "view": "open"
     },
     "rect": [
-     720,
-     70,
-     520,
-     330
+     600,
+     0,
+     560,
+     420
     ],
     "z": 2
    },
@@ -183,15 +242,15 @@
     "props": {
      "size": [
       560,
-      240
+      340
      ],
      "view": "open"
     },
     "rect": [
-     60,
-     480,
+     0,
+     460,
      560,
-     240
+     340
     ],
     "z": 1
    },
@@ -200,16 +259,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      520,
-      240
+      560,
+      340
      ],
      "view": "open"
     },
     "rect": [
-     720,
-     430,
-     520,
-     240
+     600,
+     460,
+     560,
+     340
     ],
     "z": 1
    }
@@ -223,8 +282,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n  \u001b[2m⎿  7 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -234,20 +293,20 @@
      "state": "working",
      "app": "codex"
     },
-    "title": "review",
-    "output": "\u001b[1m› review the diff and tell the writer what to change\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/settings.css\u001b[0m\r\n\r\n• The row wraps now. One thing: the label\r\n  still has a fixed width at 320 px.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+    "title": "grid tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
    },
    "t3": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\u001b[32m✓\u001b[0m a_fitted_row_never_overlaps\r\n\u001b[32m✓\u001b[0m a_grid_of_two_to_nine_panes_has_no_empty_cell\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
    },
    "t4": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+    "output": "\u001b[2m~/canopy/docs/site\u001b[0m \u001b[32m❯\u001b[0m bun run dev\r\n\r\n  \u001b[1m▲ Next.js\u001b[0m\r\n  - Local:    \u001b[36mhttp://localhost:3000\u001b[0m\r\n\r\n \u001b[32m✓\u001b[0m Ready in 1.2s\r\n \u001b[32m✓\u001b[0m Compiled /docs/wiring in 640ms\r\n \u001b[2mGET /canopy/docs/wiring/ 200 in 88ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/canvas/ 200 in 71ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/panes/ 200 in 64ms\u001b[0m"
    }
   },
   "steps": [
@@ -265,22 +324,27 @@
    1300,
    760
   ],
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
+  ],
   "panes": [
    {
     "id": "t1",
     "kind": "terminal",
     "props": {
      "size": [
-      500,
-      400
+      520,
+      500
      ],
      "view": "open"
     },
     "rect": [
-     50,
-     170,
-     500,
-     400
+     0,
+     70,
+     520,
+     500
     ],
     "z": 1
    },
@@ -289,16 +353,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      430,
-      185
+      470,
+      200
      ],
      "view": "open"
     },
     "rect": [
-     720,
-     50,
-     430,
-     185
+     660,
+     0,
+     470,
+     200
     ],
     "z": 1
    },
@@ -307,16 +371,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      430,
-      185
+      470,
+      200
      ],
      "view": "open"
     },
     "rect": [
-     720,
-     255,
-     430,
-     185
+     660,
+     220,
+     470,
+     200
     ],
     "z": 1
    },
@@ -325,16 +389,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      430,
-      185
+      470,
+      200
      ],
      "view": "open"
     },
     "rect": [
-     720,
-     460,
-     430,
-     185
+     660,
+     440,
+     470,
+     200
     ],
     "z": 1
    }
@@ -363,7 +427,7 @@
      "app": "claude-code"
     },
     "title": "lead",
-    "output": "\u001b[1m❯ start three helpers, one per package\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name api)\r\n  \u001b[2m⎿  t2 started\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name web)\r\n  \u001b[2m⎿  t3 started\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name cli)\r\n  \u001b[2m⎿  t4 started\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "output": "\u001b[1m❯ start three helpers, one per area: canvas,\u001b[0m\r\n\u001b[1m  window and docs. each fixes its failing tests.\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name canophy)\r\n  \u001b[2m⎿  t2 started\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name window)\r\n  \u001b[2m⎿  t3 started\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(canopy spawn claude --name docs)\r\n  \u001b[2m⎿  t4 started\u001b[0m\r\n\r\n⏺ Three helpers are running. Each reports back\r\n  when its tests pass, then I run the full suite.\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -373,8 +437,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "api",
-    "output": "\u001b[1m❯ fix the failing tests in packages/api\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test api)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
+    "title": "canophy",
+    "output": "\u001b[1m❯ fix the failing tests in src/canophy\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/split.rs)\r\n  \u001b[2m⎿  316 lines\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
     "parent": "t1"
    },
    "t3": {
@@ -385,8 +449,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "web",
-    "output": "\u001b[1m❯ fix the failing tests in packages/web\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test web)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
+    "title": "window",
+    "output": "\u001b[1m❯ fix the failing tests in src/window\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test window)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/window/titlebar.rs)\r\n  \u001b[2m⎿  142 lines\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
     "parent": "t1"
    },
    "t4": {
@@ -397,8 +461,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "cli",
-    "output": "\u001b[1m❯ fix the failing tests in packages/cli\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test cli)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
+    "title": "docs",
+    "output": "\u001b[1m❯ fix the failing tests in docs/site\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test docs)\r\n  \u001b[2m⎿  running\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(docs/site/lib/source.ts)\r\n  \u001b[2m⎿  58 lines\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\u001b[?25l",
     "parent": "t1"
    }
   },
@@ -420,6 +484,11 @@
    1120,
    560
   ],
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
+  ],
   "panes": [
    {
     "id": "t1",
@@ -427,15 +496,15 @@
     "props": {
      "size": [
       560,
-      380
+      440
      ],
      "view": "open"
     },
     "rect": [
-     60,
-     50,
+     0,
+     0,
      560,
-     380
+     440
     ],
     "z": 1
    }
@@ -449,8 +518,8 @@
      "state": "blocked",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n\r\n  Do you want to run this?\r\n  ❯ 1. Yes\r\n    2. No, and say what to do instead\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n\r\n  Do you want to run this?\r\n  ❯ 1. Yes\r\n    2. No, and say what to do instead\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    }
   },
   "panel": {
@@ -472,15 +541,33 @@
    760
   ],
   "files": {
-   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
-   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
-   "src/lib/cart.ts": "export {}\n",
-   "src/lib/time.ts": "export {}\n",
-   "src/routes/bag.tsx": "export {}\n",
-   "src/routes/checkout.tsx": "export {}\n",
-   "ios/Harbor.swift": "\n",
-   "package.json": "{}\n"
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n"
   },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools"
+  ],
   "panes": [
    {
     "id": "t1",
@@ -510,8 +597,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  96 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(bun test settings)\r\n  \u001b[2m⎿  7 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    }
   },
   "steps": [
@@ -519,7 +606,7 @@
     "run": [
      "preview.open",
      {
-      "path": "$DIR/README.md"
+      "path": "$DIR/docs/canopy/canophy.md"
      }
     ]
    }
@@ -532,15 +619,33 @@
    700
   ],
   "files": {
-   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
-   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
-   "src/lib/cart.ts": "export {}\n",
-   "src/lib/time.ts": "export {}\n",
-   "src/routes/bag.tsx": "export {}\n",
-   "src/routes/checkout.tsx": "export {}\n",
-   "ios/Harbor.swift": "\n",
-   "package.json": "{}\n"
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n"
   },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools"
+  ],
   "panes": [
    {
     "id": "t1",
@@ -561,7 +666,6 @@
     "z": 1
    }
   ],
-  "wires": [],
   "terminals": {
    "t1": {
     "argv": [
@@ -571,8 +675,8 @@
      "state": "idle",
      "app": "claude-code"
     },
-    "title": "promo",
-    "output": "\u001b[1m❯ tidy up the readme\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(README.md)\r\n  \u001b[2m⎿  Added 9 lines, removed 21 lines\u001b[0m\r\n⏺ Shorter now. Tell me what to change.\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ explain fit_zoom\u001b[0m\r\n\r\n⏺ It picks the zoom that fits a rect in view.\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    }
   },
   "steps": [
@@ -580,24 +684,24 @@
     "run": [
      "preview.open",
      {
-      "path": "$DIR/src/lib/promo.ts"
+      "path": "$DIR/src/canophy/camera.rs"
      }
     ]
    },
    {
     "hover": [
      600,
-     243
+     212
     ]
    },
    {
     "click": [
      350,
-     243
+     212
     ]
    },
    {
-    "keys": "s a y space w h y"
+    "keys": "s u b t r a c t space t h e space s i d e s"
    }
   ]
  },
@@ -608,14 +712,19 @@
    760
   ],
   "copy": {
-   "docs/promo-codes.pdf": "spec.pdf"
+   "docs/phone-spec.pdf": "spec.pdf"
   },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
+  ],
   "panes": [
    {
     "id": "p1",
     "kind": "pdf",
     "props": {
-     "path": "$DIR/docs/promo-codes.pdf"
+     "path": "$DIR/docs/phone-spec.pdf"
     },
     "rect": [
      560,
@@ -631,7 +740,7 @@
     "props": {
      "size": [
       460,
-      360
+      440
      ],
      "view": "open"
     },
@@ -639,7 +748,7 @@
      40,
      90,
      460,
-     360
+     440
     ],
     "z": 1
    }
@@ -659,8 +768,8 @@
      "state": "idle",
      "app": "claude-code"
     },
-    "title": "promo",
-    "output": "\u001b[1m❯ build promo codes from docs/promo-codes.pdf\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(docs/promo-codes.pdf)\r\n  \u001b[2m⎿  1 page\u001b[0m\r\n⏺ Read it. I'll start with matching.\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "docs on phones",
+    "output": "\u001b[1m❯ make the docs match docs/phone-spec.pdf\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(docs/phone-spec.pdf)\r\n  \u001b[2m⎿  1 page\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(docs/site/app/global.css)\r\n  \u001b[2m⎿  212 lines\u001b[0m\r\n⏺ Read it. The sidebar already folds away, so\r\n  I'll start with the pictures.\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    }
   },
   "steps": [
@@ -683,8 +792,8 @@
       471
      ],
      [
-      1090,
-      495
+      1045,
+      486
      ]
     ]
    },
@@ -710,8 +819,13 @@
    720
   ],
   "copy": {
-   ".canopy/visuals/billing/index.svg": "billing.svg"
+   ".canopy/visuals/home/index.svg": "home.svg"
   },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
+  ],
   "panes": [
    {
     "id": "t1",
@@ -719,15 +833,15 @@
     "props": {
      "size": [
       480,
-      400
+      480
      ],
      "view": "open"
     },
     "rect": [
-     50,
-     100,
+     0,
+     40,
      480,
-     400
+     480
     ],
     "z": 1
    },
@@ -735,11 +849,11 @@
     "id": "v1",
     "kind": "visual",
     "props": {
-     "path": "$DIR/.canopy/visuals/billing/index.svg"
+     "path": "$DIR/.canopy/visuals/home/index.svg"
     },
     "rect": [
-     620,
-     60,
+     570,
+     0,
      620,
      560
     ],
@@ -761,8 +875,8 @@
      "state": "idle",
      "app": "claude-code"
     },
-    "title": "billing",
-    "output": "\u001b[1m❯ mock up the billing screen with a failed payment\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mWrite\u001b[0m(.canopy/visuals/billing/index.svg)\r\n  \u001b[2m⎿  84 lines\u001b[0m\r\n⏺ Here it is. Drag a box over anything\r\n  you want to change.\r\n\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "home mockup",
+    "output": "\u001b[1m❯ mock up Home with a space that needs me\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/window/canvas_view/shell.rs)\r\n  \u001b[2m⎿  690 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mWrite\u001b[0m(.canopy/visuals/home/index.svg)\r\n  \u001b[2m⎿  84 lines\u001b[0m\r\n⏺ Here it is. The docs-site card has the amber\r\n  bell. Drag a box over anything you want\r\n  to change.\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    }
   },
   "panel": {
@@ -784,7 +898,7 @@
    700
   ],
   "files": {
-   ".canopy/commands.json": "{\"commands\": [{\"id\": \"dev\", \"name\": \"Dev server\", \"run\": \"bun dev\"}, {\"id\": \"test\", \"name\": \"Tests\", \"run\": \"bun test\"}, {\"id\": \"lint\", \"name\": \"Lint\", \"run\": \"bun lint\"}]}"
+   ".canopy/commands.json": "{\"commands\": [{\"id\": \"dev\", \"name\": \"Dev window\", \"run\": \"scripts/dev\"}, {\"id\": \"test\", \"name\": \"Tests\", \"run\": \"just test\"}, {\"id\": \"docs\", \"name\": \"Docs site\", \"run\": \"cd docs/site && bun run dev\"}]}"
   },
   "steps": [
    {
@@ -825,6 +939,34 @@
    1120,
    760
   ],
+  "files": {
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n"
+  },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools"
+  ],
   "steps": [
    {
     "run": [
@@ -842,22 +984,30 @@
    1400,
    800
   ],
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools",
+   "field-notes",
+   "playground"
+  ],
   "panes": [
    {
     "id": "t1",
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      290
+      500,
+      440
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     55,
-     450,
-     290
+     0,
+     0,
+     500,
+     440
     ],
     "z": 1
    },
@@ -866,16 +1016,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      290
+      500,
+      440
      ],
      "view": "open"
     },
     "rect": [
-     510,
-     55,
-     440,
-     290
+     550,
+     0,
+     500,
+     440
     ],
     "z": 2
    },
@@ -884,16 +1034,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      240
+      500,
+      320
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     375,
-     450,
-     240
+     0,
+     490,
+     500,
+     320
     ],
     "z": 3
    },
@@ -902,16 +1052,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      240
+      500,
+      320
      ],
      "view": "open"
     },
     "rect": [
-     510,
-     375,
-     440,
-     240
+     550,
+     490,
+     500,
+     320
     ],
     "z": 4
    }
@@ -931,8 +1081,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -942,20 +1092,20 @@
      "state": "working",
      "app": "codex"
     },
-    "title": "promo-fix",
-    "output": "\u001b[1m› promo codes are rejected, fix it\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/lib/promo.ts\u001b[0m\r\n\r\n• Codes were compared before they were\r\n  uppercased. Fixed, and 9 tests pass.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+    "title": "grid tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
    },
    "t3": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
    },
    "t4": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+    "output": "\u001b[2m~/canopy/docs/site\u001b[0m \u001b[32m❯\u001b[0m bun run dev\r\n\r\n  \u001b[1m▲ Next.js\u001b[0m\r\n  - Local:    \u001b[36mhttp://localhost:3000\u001b[0m\r\n\r\n \u001b[32m✓\u001b[0m Ready in 1.2s\r\n \u001b[32m✓\u001b[0m Compiled /docs/wiring in 640ms\r\n \u001b[2mGET /canopy/docs/wiring/ 200 in 88ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/canvas/ 200 in 71ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/panes/ 200 in 64ms\u001b[0m"
    }
   },
   "chat": {
@@ -963,20 +1113,20 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Fix the promo code bug. Get Codex on it and tile everything."
+     "text": "Fix the canvas jump, get Codex on the tests, and wire them up."
     },
     {
      "kind": "act",
      "id": "x1",
-     "line": "Started Codex on promo-fix, tiled 4 panes"
+     "line": "Started Codex, wired 1 to 2"
     },
     {
      "kind": "assistant",
-     "text": "Codex is on it. I'll tell you when it reports."
+     "text": "Claude Code is on the fix and Codex is writing the grid tests. I'll tell you when they report."
     },
     {
      "kind": "report",
-     "line": "promo-fix finished: lowercase codes work, 9 tests pass."
+     "line": "Codex finished: grid tests for 2 to 9 panes pass."
     }
    ],
    "undo": "x1"
@@ -1010,12 +1160,12 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Fix the promo code bug. Get Codex on it and tile everything."
+     "text": "Fix the canvas jump, get Codex on the tests, and wire them up."
     },
     {
      "kind": "act",
      "id": "x1",
-     "line": "Started Codex on promo-fix, tiled 4 panes"
+     "line": "Started Codex, wired 1 to 2"
     }
    ],
    "undo": "x1"
@@ -1044,7 +1194,7 @@
      "kind": "approval",
      "id": "a1",
      "tool": "act",
-     "detail": "close terminal t3 (bun dev)\nclose terminal t5 (bun dev)",
+     "detail": "close terminal t3 (bun run dev)\nclose terminal t5 (scripts/dev)",
      "state": "pending"
     }
    ],
@@ -1068,26 +1218,26 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Check that sign-in works on a simulator and show me."
+     "text": "Check that the docs read well on a phone, and show me."
     },
     {
      "kind": "act",
      "id": "x2",
-     "line": "Started login-check on an iPhone 17 simulator"
+     "line": "Started docs-check on an iPhone 17 simulator"
     },
     {
      "kind": "verify",
-     "check": "Sign in with a valid account",
+     "check": "Docs pages fit a phone screen",
      "ok": true,
      "shots": [
-      "$SHOTS/sign-in.png",
-      "$SHOTS/bag.png"
+      "$SHOTS/docs-home.png",
+      "$SHOTS/docs-page.png"
      ],
-     "steps": "1. Opened Harbor\n2. Typed the test account and tapped Sign in\n3. Landed on Your bag"
+     "steps": "1. Opened the docs in Safari\n2. Read the overview\n3. Opened the wiring page"
     },
     {
      "kind": "assistant",
-     "text": "Sign-in works. It lands on the bag, with the two saved items."
+     "text": "They fit. Nothing scrolls sideways, and the pictures scale to the text."
     }
    ]
   }
@@ -1118,11 +1268,38 @@
    1300,
    760
   ],
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools"
+  ],
   "files": {
-   "../memory/profile.md": "# Profile\n\n- Prefers short answers\n- Reviews on the phone, so keep screenshots small\n- Deploys on Fridays, never on Mondays\n",
-   "../memory/projects/harbor.md": "# harbor\n\n- Web store and iPhone app in one repo\n- Tests run with bun\n",
-   "../memory/projects/canopy.md": "# canopy\n\n- Docs live in docs/site\n",
-   "../memory/notes/promo-codes.md": "# Promo codes\n\nCodes match whatever their case.\n"
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n",
+   "../memory/profile.md": "# Profile\n\n- Prefers short answers\n- Wants before and after numbers on every feature\n- Commits as type(scope): description\n",
+   "../memory/projects/canopy.md": "# canopy\n\n- Rust and GPUI, tests run with just test\n- Docs live in docs/site\n",
+   "../memory/projects/mod-kit.md": "# mod-kit\n\n- Mods are JavaScript, checked with canopy check\n",
+   "../memory/notes/canvas-fit.md": "# Canvas fit\n\nFit the room between the panels, not the window.\n",
+   "../memory/notes/docs-pictures.md": "# Docs pictures\n\nThe app's own renderer draws them from scenes.json.\n"
   },
   "steps": [
    {
@@ -1150,7 +1327,7 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Get someone to review the promo code change."
+     "text": "Get someone to review the canvas fix."
     },
     {
      "kind": "question",
@@ -1167,7 +1344,7 @@
         },
         {
          "label": "Claude Code",
-         "description": "It wrote the bag page last week"
+         "description": "It wrote the camera code last week"
         }
        ]
       }
@@ -1194,11 +1371,11 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Does the bag match the spec?\n\nAttached files:\n- `$SHOTS/spec.pdf`\n- `$SHOTS/bag.png`"
+     "text": "Does the docs page match the spec?\n\nAttached files:\n- `$SHOTS/spec.pdf`\n- `$SHOTS/docs-page.png`"
     },
     {
      "kind": "assistant",
-     "text": "Almost. The spec says a code comes off before shipping, and the bag has no field for one yet."
+     "text": "Almost. The text and pictures fit the width. The spec also wants copy prompt in reach, and on a phone it scrolls away with the title."
     }
    ]
   }
@@ -1211,14 +1388,26 @@
   ],
   "config": "[app]\nlayout = \"docked\"\n",
   "files": {
-   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
-   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
-   "src/lib/cart.ts": "export {}\n",
-   "src/lib/time.ts": "export {}\n",
-   "src/routes/bag.tsx": "export {}\n",
-   "src/routes/checkout.tsx": "export {}\n",
-   "ios/Harbor.swift": "\n",
-   "package.json": "{}\n"
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n"
   },
   "panes": [
    {
@@ -1226,16 +1415,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      290
+      460,
+      500
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     55,
-     450,
-     290
+     0,
+     0,
+     460,
+     500
     ],
     "z": 1
    },
@@ -1244,16 +1433,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      290
+      460,
+      440
      ],
      "view": "open"
     },
     "rect": [
      510,
-     55,
-     440,
-     290
+     0,
+     460,
+     440
     ],
     "z": 2
    },
@@ -1262,34 +1451,30 @@
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      240
-     ],
-     "view": "open"
-    },
-    "rect": [
-     30,
-     375,
-     450,
-     240
-    ],
-    "z": 3
-   },
-   {
-    "id": "t4",
-    "kind": "terminal",
-    "props": {
-     "size": [
-      440,
-      240
+      460,
+      440
      ],
      "view": "open"
     },
     "rect": [
      510,
-     375,
-     440,
-     240
+     480,
+     460,
+     440
+    ],
+    "z": 3
+   },
+   {
+    "id": "n1",
+    "kind": "mod:note",
+    "props": {
+     "text": "Before the next release\n\nPanes fit between the file tree and the orchestrator.\nSpaces switch from the left strip.\nNew pictures for every docs page.\n\nCheck by hand\n\n1. Open and close both sides with a pane fitted.\n2. Enter a long note and scroll. Only the note moves.\n3. Leave it and scroll again. The canvas pans."
+    },
+    "rect": [
+     0,
+     540,
+     460,
+     380
     ],
     "z": 4
    }
@@ -1298,6 +1483,10 @@
    [
     "t1",
     "t2"
+   ],
+   [
+    "t1",
+    "t3"
    ]
   ],
   "terminals": {
@@ -1309,8 +1498,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -1320,22 +1509,24 @@
      "state": "working",
      "app": "codex"
     },
-    "title": "promo-fix",
-    "output": "\u001b[1m› promo codes are rejected, fix it\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/lib/promo.ts\u001b[0m\r\n\r\n• Codes were compared before they were\r\n  uppercased. Fixed, and 9 tests pass.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+    "title": "grid tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
    },
    "t3": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
-   },
-   "t4": {
-    "argv": [
-     "zsh"
-    ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\u001b[32m✓\u001b[0m a_fitted_row_never_overlaps\r\n\u001b[32m✓\u001b[0m a_grid_of_two_to_nine_panes_has_no_empty_cell\r\n\u001b[32m✓\u001b[0m every_edge_and_corner_moves_only_its_own_sides\r\n\u001b[32m✓\u001b[0m resize_never_shrinks_a_pane_below_its_kind\r\n\u001b[32m✓\u001b[0m free_spot_skips_occupied\r\n\u001b[32m✓\u001b[0m offscreen_card_is_culled\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
    }
   },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools",
+   "field-notes",
+   "playground"
+  ],
   "steps": [
    {
     "run": [
@@ -1349,20 +1540,20 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Fix the promo code bug. Get Codex on it and tile everything."
+     "text": "Fix the canvas jump, get Codex on the tests, and wire them up."
     },
     {
      "kind": "act",
      "id": "x1",
-     "line": "Started Codex on promo-fix, tiled 4 panes"
+     "line": "Started Codex, wired 1 to 2"
     },
     {
      "kind": "assistant",
-     "text": "Codex is on it. I'll tell you when it reports."
+     "text": "Claude Code is on the fix and Codex is writing the grid tests. I'll tell you when they report."
     },
     {
      "kind": "report",
-     "line": "promo-fix finished: lowercase codes work, 9 tests pass."
+     "line": "Codex finished: grid tests for 2 to 9 panes pass."
     }
    ],
    "undo": "x1"
@@ -1376,14 +1567,26 @@
   ],
   "config": "[app]\nlayout = \"islands\"\n",
   "files": {
-   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
-   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
-   "src/lib/cart.ts": "export {}\n",
-   "src/lib/time.ts": "export {}\n",
-   "src/routes/bag.tsx": "export {}\n",
-   "src/routes/checkout.tsx": "export {}\n",
-   "ios/Harbor.swift": "\n",
-   "package.json": "{}\n"
+   ".github/dependabot.yml": "\n",
+   "assets/icons/canopy.svg": "\n",
+   "crates/ghostty-sys/Cargo.toml": "\n",
+   "defaults/themes/canopy-dark.json": "\n",
+   "defaults/themes/canopy-light.json": "\n",
+   "defaults/keys.json": "\n",
+   "docs/canopy/doc-style.md": "\n",
+   "scripts/dev": "\n",
+   "site/index.html": "\n",
+   "src/canophy/layout.rs": "\n",
+   "src/canophy/motion.rs": "\n",
+   "src/canophy/units.rs": "\n",
+   "src/canvas.rs": "\n",
+   "src/main.rs": "\n",
+   "Cargo.toml": "\n",
+   "justfile": "\n",
+   "LICENSE": "\n",
+   "README.md": "# canopy\n\n**the canvas your coding agents work on.**\n\ncanopy puts your coding agents, terminals, browser and an iOS simulator on a single canvas.\n\n## Everything is a pane\n\nA project gets a space, and a space is a canvas. Drag panes, pan and pinch to zoom, or fit everything with `F`.\n",
+   "docs/canopy/canophy.md": "# canophy\n\ncanophy (canopy + physics, always lowercase) is the one place that decides where panes are, how big they are, and how the canvas is looked at. It lives in `src/canophy/`.\n\n## Why it exists\n\nBefore canophy, about 90 places in the window code did their own zoom math. Each kind corrected for the header differently, and each fix broke another kind at another zoom.\n\ncanophy replaces those sites with three things:\n\n- each kind declares how it behaves once\n- every change goes through one function\n- everything draws from one layout\n\n## The laws\n\n**1. Zoom is a picture.** Everything inside a pane, header included, scales with the canvas.\n\n**2. A pane you open eases the camera to 100%.** Panes an agent creates never move the camera.\n",
+   "src/canophy/camera.rs": "/// Screen px kept clear around panes when fitting or zooming to a limit.\npub const FIT_PAD: f32 = 80.;\n\npub fn fit(&mut self, rects: &[Rect], viewport: Point) {\n    let Some(bounds) = union(rects) else { return };\n    self.zoom = step_down(fit_zoom(bounds, viewport));\n    self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;\n    self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;\n}\n\n/// The zoom at which `rect` just fits `viewport` with `FIT_PAD` around it.\nfn fit_zoom(rect: Rect, viewport: Point) -> f32 {\n    let width = (viewport[0] - FIT_PAD).max(1.) / rect[2].max(1.);\n    let height = (viewport[1] - FIT_PAD).max(1.) / rect[3].max(1.);\n    width.min(height)\n}\n\n/// The largest `ZOOMS` step at or below `z`.\nfn step_down(z: f32) -> f32 {\n    ZOOMS.into_iter().rev().find(|v| *v <= z).unwrap_or(ZOOMS[0])\n}\n"
   },
   "panes": [
    {
@@ -1391,16 +1594,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      290
+      460,
+      500
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     55,
-     450,
-     290
+     0,
+     0,
+     460,
+     500
     ],
     "z": 1
    },
@@ -1409,16 +1612,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      290
+      460,
+      440
      ],
      "view": "open"
     },
     "rect": [
      510,
-     55,
-     440,
-     290
+     0,
+     460,
+     440
     ],
     "z": 2
    },
@@ -1427,34 +1630,30 @@
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      240
-     ],
-     "view": "open"
-    },
-    "rect": [
-     30,
-     375,
-     450,
-     240
-    ],
-    "z": 3
-   },
-   {
-    "id": "t4",
-    "kind": "terminal",
-    "props": {
-     "size": [
-      440,
-      240
+      460,
+      440
      ],
      "view": "open"
     },
     "rect": [
      510,
-     375,
-     440,
-     240
+     480,
+     460,
+     440
+    ],
+    "z": 3
+   },
+   {
+    "id": "n1",
+    "kind": "mod:note",
+    "props": {
+     "text": "Before the next release\n\nPanes fit between the file tree and the orchestrator.\nSpaces switch from the left strip.\nNew pictures for every docs page.\n\nCheck by hand\n\n1. Open and close both sides with a pane fitted.\n2. Enter a long note and scroll. Only the note moves.\n3. Leave it and scroll again. The canvas pans."
+    },
+    "rect": [
+     0,
+     540,
+     460,
+     380
     ],
     "z": 4
    }
@@ -1463,6 +1662,10 @@
    [
     "t1",
     "t2"
+   ],
+   [
+    "t1",
+    "t3"
    ]
   ],
   "terminals": {
@@ -1474,8 +1677,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -1485,22 +1688,24 @@
      "state": "working",
      "app": "codex"
     },
-    "title": "promo-fix",
-    "output": "\u001b[1m› promo codes are rejected, fix it\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/lib/promo.ts\u001b[0m\r\n\r\n• Codes were compared before they were\r\n  uppercased. Fixed, and 9 tests pass.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+    "title": "grid tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
    },
    "t3": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
-   },
-   "t4": {
-    "argv": [
-     "zsh"
-    ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\u001b[32m✓\u001b[0m a_fitted_row_never_overlaps\r\n\u001b[32m✓\u001b[0m a_grid_of_two_to_nine_panes_has_no_empty_cell\r\n\u001b[32m✓\u001b[0m every_edge_and_corner_moves_only_its_own_sides\r\n\u001b[32m✓\u001b[0m resize_never_shrinks_a_pane_below_its_kind\r\n\u001b[32m✓\u001b[0m free_spot_skips_occupied\r\n\u001b[32m✓\u001b[0m offscreen_card_is_culled\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
    }
   },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools",
+   "field-notes",
+   "playground"
+  ],
   "steps": [
    {
     "run": [
@@ -1514,20 +1719,20 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Fix the promo code bug. Get Codex on it and tile everything."
+     "text": "Fix the canvas jump, get Codex on the tests, and wire them up."
     },
     {
      "kind": "act",
      "id": "x1",
-     "line": "Started Codex on promo-fix, tiled 4 panes"
+     "line": "Started Codex, wired 1 to 2"
     },
     {
      "kind": "assistant",
-     "text": "Codex is on it. I'll tell you when it reports."
+     "text": "Claude Code is on the fix and Codex is writing the grid tests. I'll tell you when they report."
     },
     {
      "kind": "report",
-     "line": "promo-fix finished: lowercase codes work, 9 tests pass."
+     "line": "Codex finished: grid tests for 2 to 9 panes pass."
     }
    ],
    "undo": "x1"
@@ -1540,32 +1745,30 @@
    900
   ],
   "config": "[app]\nlayout = \"islands\"\n",
-  "files": {
-   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
-   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
-   "src/lib/cart.ts": "export {}\n",
-   "src/lib/time.ts": "export {}\n",
-   "src/routes/bag.tsx": "export {}\n",
-   "src/routes/checkout.tsx": "export {}\n",
-   "ios/Harbor.swift": "\n",
-   "package.json": "{}\n"
-  },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools",
+   "field-notes",
+   "playground"
+  ],
   "panes": [
    {
     "id": "t1",
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      290
+      500,
+      640
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     55,
-     450,
-     290
+     0,
+     0,
+     500,
+     640
     ],
     "z": 1
    },
@@ -1574,16 +1777,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      290
+      500,
+      360
      ],
      "view": "open"
     },
     "rect": [
-     510,
-     55,
-     440,
-     290
+     550,
+     0,
+     500,
+     360
     ],
     "z": 2
    },
@@ -1592,42 +1795,78 @@
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      240
+      500,
+      380
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     375,
-     450,
-     240
+     550,
+     400,
+     500,
+     380
     ],
     "z": 3
+   },
+   {
+    "id": "n1",
+    "kind": "mod:note",
+    "props": {
+     "text": "Before the next release\n\nPanes fit between the file tree and the orchestrator.\nSpaces switch from the left strip.\nNew pictures for every docs page.\n\nCheck by hand\n\n1. Open and close both sides with a pane fitted.\n2. Enter a long note and scroll. Only the note moves.\n3. Leave it and scroll again. The canvas pans."
+    },
+    "rect": [
+     0,
+     680,
+     500,
+     300
+    ],
+    "z": 4
    },
    {
     "id": "t4",
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      240
+      500,
+      500
      ],
      "view": "open"
     },
     "rect": [
-     510,
-     375,
-     440,
-     240
+     1100,
+     0,
+     500,
+     500
     ],
-    "z": 4
+    "z": 1
+   },
+   {
+    "id": "t5",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      500,
+      340
+     ],
+     "view": "open"
+    },
+    "rect": [
+     1100,
+     540,
+     500,
+     340
+    ],
+    "z": 1
    }
   ],
   "wires": [
    [
     "t1",
     "t2"
+   ],
+   [
+    "t1",
+    "t3"
    ]
   ],
   "terminals": {
@@ -1639,8 +1878,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -1650,21 +1889,30 @@
      "state": "working",
      "app": "codex"
     },
-    "title": "promo-fix",
-    "output": "\u001b[1m› promo codes are rejected, fix it\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/lib/promo.ts\u001b[0m\r\n\r\n• Codes were compared before they were\r\n  uppercased. Fixed, and 9 tests pass.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+    "title": "grid tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
    },
    "t3": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\u001b[32m✓\u001b[0m a_fitted_row_never_overlaps\r\n\u001b[32m✓\u001b[0m a_grid_of_two_to_nine_panes_has_no_empty_cell\r\n\u001b[32m✓\u001b[0m every_edge_and_corner_moves_only_its_own_sides\r\n\u001b[32m✓\u001b[0m resize_never_shrinks_a_pane_below_its_kind\r\n\u001b[32m✓\u001b[0m free_spot_skips_occupied\r\n\u001b[32m✓\u001b[0m offscreen_card_is_culled\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
    },
    "t4": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+    "output": "\u001b[2m~/canopy/docs/site\u001b[0m \u001b[32m❯\u001b[0m bun run dev\r\n\r\n  \u001b[1m▲ Next.js\u001b[0m\r\n  - Local:    \u001b[36mhttp://localhost:3000\u001b[0m\r\n\r\n \u001b[32m✓\u001b[0m Ready in 1.2s\r\n \u001b[32m✓\u001b[0m Compiled /docs/wiring in 640ms\r\n \u001b[2mGET /canopy/docs/wiring/ 200 in 88ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/canvas/ 200 in 71ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/panes/ 200 in 64ms\u001b[0m"
+   },
+   "t5": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m git log --oneline -9 src/canophy\r\n\r\n\u001b[2m1172a770\u001b[0m feat(canvas)!: remove sub-agent pills\r\n\u001b[2m10800bd5\u001b[0m fix(canvas): stand every pane in one row\r\n\u001b[2m90cd14c4\u001b[0m fix(canvas): keep a fitted pane through a pan\r\n\u001b[2m6fa7cd6a\u001b[0m feat(canvas)!: draw grid mode as one sheet\r\n\u001b[2ma81d80e5\u001b[0m feat(canvas): draw a dot grid\r\n\u001b[2me48e664c\u001b[0m feat(canvas): fit one pane between sides\r\n\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
    }
+  },
+  "panel": {
+   "tree_hidden": true
   },
   "steps": [
    {
@@ -1673,10 +1921,7 @@
      {}
     ]
    }
-  ],
-  "panel": {
-   "tree_hidden": true
-  }
+  ]
  },
  {
   "name": "switcher",
@@ -1685,32 +1930,30 @@
    900
   ],
   "config": "[app]\nlayout = \"docked\"\n",
-  "files": {
-   "README.md": "# Harbor\n\nA small coffee shop: a web store and an iPhone app.\n\n## Run it\n\n```sh\nbun install\nbun dev\n```\n\n## Where things live\n\n- `src/routes` holds the pages\n- `src/lib` holds the cart and promo code logic\n- `ios` is the iPhone app\n\nBags ship on Monday from Portland.\n",
-   "src/lib/promo.ts": "import { today } from \"./time\";\n\nexport type Promo = { code: string; percent: number; ends: string };\n\n/** Finds a promo by code. Case and spaces don't matter. */\nexport function find(promos: Promo[], input: string) {\n  const code = input.trim().toUpperCase();\n  return promos.find((p) => p.code === code && p.ends >= today());\n}\n\nexport function apply(total: number, promo?: Promo) {\n  if (!promo) return total;\n  return Math.round(total * (1 - promo.percent / 100));\n}\n",
-   "src/lib/cart.ts": "export {}\n",
-   "src/lib/time.ts": "export {}\n",
-   "src/routes/bag.tsx": "export {}\n",
-   "src/routes/checkout.tsx": "export {}\n",
-   "ios/Harbor.swift": "\n",
-   "package.json": "{}\n"
-  },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit",
+   "release-tools",
+   "field-notes",
+   "playground"
+  ],
   "panes": [
    {
     "id": "t1",
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      290
+      500,
+      440
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     55,
-     450,
-     290
+     0,
+     0,
+     500,
+     440
     ],
     "z": 1
    },
@@ -1719,16 +1962,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      290
+      500,
+      440
      ],
      "view": "open"
     },
     "rect": [
-     510,
-     55,
-     440,
-     290
+     550,
+     0,
+     500,
+     440
     ],
     "z": 2
    },
@@ -1737,16 +1980,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      450,
-      240
+      500,
+      320
      ],
      "view": "open"
     },
     "rect": [
-     30,
-     375,
-     450,
-     240
+     0,
+     490,
+     500,
+     320
     ],
     "z": 3
    },
@@ -1755,16 +1998,16 @@
     "kind": "terminal",
     "props": {
      "size": [
-      440,
-      240
+      500,
+      320
      ],
      "view": "open"
     },
     "rect": [
-     510,
-     375,
-     440,
-     240
+     550,
+     490,
+     500,
+     320
     ],
     "z": 4
    }
@@ -1784,8 +2027,8 @@
      "state": "working",
      "app": "claude-code"
     },
-    "title": "settings",
-    "output": "\u001b[1m❯ the settings page breaks on small phones, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/settings.css)\r\n  \u001b[2m⎿  Added 2 lines, removed 1 line\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m────────────────────────────────────────────────\u001b[0m\u001b[?25l"
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
    },
    "t2": {
     "argv": [
@@ -1795,21 +2038,24 @@
      "state": "working",
      "app": "codex"
     },
-    "title": "promo-fix",
-    "output": "\u001b[1m› promo codes are rejected, fix it\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/lib/promo.ts\u001b[0m\r\n\r\n• Codes were compared before they were\r\n  uppercased. Fixed, and 9 tests pass.\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/harbor\u001b[0m\u001b[?25l"
+    "title": "grid tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
    },
    "t3": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun dev\r\n\r\n  \u001b[32m\u001b[1mVITE\u001b[0m\u001b[32m v7.1.2\u001b[0m  ready in 214 ms\r\n\r\n  \u001b[32m➜\u001b[0m  Local:   \u001b[36mhttp://localhost:5173/\u001b[0m"
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
    },
    "t4": {
     "argv": [
      "zsh"
     ],
-    "output": "\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m bun test\r\n\r\n \u001b[32m✓\u001b[0m settings wraps at 320 px\r\n \u001b[32m✓\u001b[0m settings keeps focus order\r\n \u001b[32m✓\u001b[0m login refuses an empty password\r\n\r\n \u001b[32m24 pass\u001b[0m  0 fail\r\n\u001b[2m~/harbor\u001b[0m \u001b[32m❯\u001b[0m "
+    "output": "\u001b[2m~/canopy/docs/site\u001b[0m \u001b[32m❯\u001b[0m bun run dev\r\n\r\n  \u001b[1m▲ Next.js\u001b[0m\r\n  - Local:    \u001b[36mhttp://localhost:3000\u001b[0m\r\n\r\n \u001b[32m✓\u001b[0m Ready in 1.2s\r\n \u001b[32m✓\u001b[0m Compiled /docs/wiring in 640ms\r\n \u001b[2mGET /canopy/docs/wiring/ 200 in 88ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/canvas/ 200 in 71ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/panes/ 200 in 64ms\u001b[0m"
    }
+  },
+  "panel": {
+   "tree_hidden": true
   },
   "steps": [
    {
@@ -1832,26 +2078,339 @@
    "entries": [
     {
      "kind": "user",
-     "text": "Fix the promo code bug. Get Codex on it and tile everything."
+     "text": "Fix the canvas jump, get Codex on the tests, and wire them up."
     },
     {
      "kind": "act",
      "id": "x1",
-     "line": "Started Codex on promo-fix, tiled 4 panes"
+     "line": "Started Codex, wired 1 to 2"
     },
     {
      "kind": "assistant",
-     "text": "Codex is on it. I'll tell you when it reports."
+     "text": "Claude Code is on the fix and Codex is writing the grid tests. I'll tell you when they report."
     },
     {
      "kind": "report",
-     "line": "promo-fix finished: lowercase codes work, 9 tests pass."
+     "line": "Codex finished: grid tests for 2 to 9 panes pass."
     }
    ],
    "undo": "x1"
+  }
+ },
+ {
+  "name": "home",
+  "size": [
+   1300,
+   760
+  ],
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      500
+     ],
+     "view": "open"
+    },
+    "rect": [
+     0,
+     0,
+     460,
+     500
+    ],
+    "z": 1
+   },
+   {
+    "id": "t2",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     510,
+     0,
+     460,
+     440
+    ],
+    "z": 2
+   },
+   {
+    "id": "t3",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     510,
+     480,
+     460,
+     440
+    ],
+    "z": 3
+   },
+   {
+    "id": "h00",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     0,
+     0,
+     460,
+     440
+    ],
+    "z": 1,
+    "space": "sp2"
+   },
+   {
+    "id": "h01",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     510,
+     0,
+     460,
+     440
+    ],
+    "z": 1,
+    "space": "sp2"
+   },
+   {
+    "id": "h10",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     0,
+     0,
+     460,
+     440
+    ],
+    "z": 1,
+    "space": "sp3"
+   },
+   {
+    "id": "h11",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     510,
+     0,
+     460,
+     440
+    ],
+    "z": 1,
+    "space": "sp3"
+   },
+   {
+    "id": "h20",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      460,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     0,
+     0,
+     460,
+     440
+    ],
+    "z": 1,
+    "space": "sp4"
+   }
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "canvas jump",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l"
+   },
+   "t2": {
+    "argv": [
+     "codex"
+    ],
+    "status": {
+     "state": "working",
+     "app": "codex"
+    },
+    "title": "grid tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l"
+   },
+   "t3": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\u001b[32m✓\u001b[0m a_fitted_row_never_overlaps\r\n\u001b[32m✓\u001b[0m a_grid_of_two_to_nine_panes_has_no_empty_cell\r\n\u001b[32m✓\u001b[0m every_edge_and_corner_moves_only_its_own_sides\r\n\u001b[32m✓\u001b[0m resize_never_shrinks_a_pane_below_its_kind\r\n\u001b[32m✓\u001b[0m free_spot_skips_occupied\r\n\u001b[32m✓\u001b[0m offscreen_card_is_culled\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
+   },
+   "h00": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "blocked",
+     "app": "claude-code"
+    },
+    "title": "docs",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l",
+    "labels": {
+     "herdr.space": "sp2"
+    }
+   },
+   "h01": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m git log --oneline -9 src/canophy\r\n\r\n\u001b[2m1172a770\u001b[0m feat(canvas)!: remove sub-agent pills\r\n\u001b[2m10800bd5\u001b[0m fix(canvas): stand every pane in one row\r\n\u001b[2m90cd14c4\u001b[0m fix(canvas): keep a fitted pane through a pan\r\n\u001b[2m6fa7cd6a\u001b[0m feat(canvas)!: draw grid mode as one sheet\r\n\u001b[2ma81d80e5\u001b[0m feat(canvas): draw a dot grid\r\n\u001b[2me48e664c\u001b[0m feat(canvas): fit one pane between sides\r\n\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l",
+    "labels": {
+     "herdr.space": "sp2"
+    }
+   },
+   "h10": {
+    "argv": [
+     "codex"
+    ],
+    "status": {
+     "state": "working",
+     "app": "codex"
+    },
+    "title": "tests",
+    "output": "\u001b[1m› write tests for grid mode with 2 to 9 panes\u001b[0m\r\n\r\n• \u001b[1mExplored\u001b[0m\r\n  \u001b[2m└ Read src/canophy/split.rs\u001b[0m\r\n  \u001b[2m  Read src/canophy/tests.rs\u001b[0m\r\n\r\n• A grid must never leave an empty cell, and two\r\n  panes stand side by side. Adding those cases.\r\n\r\n• \u001b[1mEdited\u001b[0m\r\n  \u001b[2m└ src/canophy/tests.rs (+38 -0)\u001b[0m\r\n\r\n• \u001b[1mRan\u001b[0m\r\n  \u001b[2m└ just test grid\u001b[0m\r\n  \u001b[2m  8 passed\u001b[0m\r\n\r\n• Working \u001b[2m(24s • esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m› Ask Codex to do anything\u001b[0m\r\n\r\n\u001b[2m  gpt-6.1-codex medium · ~/canopy\u001b[0m\u001b[?25l",
+    "labels": {
+     "herdr.space": "sp3"
+    }
+   },
+   "h11": {
+    "argv": [
+     "claude"
+    ],
+    "status": {
+     "state": "working",
+     "app": "claude-code"
+    },
+    "title": "docs",
+    "output": "\u001b[1m❯ why does the camera move when a pane is open?\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  147 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/rules.rs)\r\n  \u001b[2m⎿  264 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(git log --oneline src/canophy)\r\n  \u001b[2m⎿  12 commits\u001b[0m\r\n\r\n⏺ The camera fits the whole window, not the room\r\n  between the panels. Opening the file tree moves\r\n  the middle, so the pane jumps.\r\n\r\n\u001b[1m❯ the canvas jumps when the tree opens, fix it\u001b[0m\r\n\r\n\u001b[32m⏺\u001b[0m \u001b[1mRead\u001b[0m(src/canophy/layout.rs)\r\n  \u001b[2m⎿  118 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mUpdate\u001b[0m(src/canophy/camera.rs)\r\n  \u001b[2m⎿  Added 9 lines, removed 2 lines\u001b[0m\r\n\u001b[32m⏺\u001b[0m \u001b[1mBash\u001b[0m(just test canophy)\r\n  \u001b[2m⎿  41 passed\u001b[0m\r\n\r\n\u001b[38;5;173m✻\u001b[0m Working… \u001b[2m(12s · esc to interrupt)\u001b[0m\r\n\r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\r\n❯ \r\n\u001b[2m──────────────────────────────────────────────\u001b[0m\u001b[?25l",
+    "labels": {
+     "herdr.space": "sp3"
+    }
+   },
+   "h20": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/canopy/docs/site\u001b[0m \u001b[32m❯\u001b[0m bun run dev\r\n\r\n  \u001b[1m▲ Next.js\u001b[0m\r\n  - Local:    \u001b[36mhttp://localhost:3000\u001b[0m\r\n\r\n \u001b[32m✓\u001b[0m Ready in 1.2s\r\n \u001b[32m✓\u001b[0m Compiled /docs/wiring in 640ms\r\n \u001b[2mGET /canopy/docs/wiring/ 200 in 88ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/canvas/ 200 in 71ms\u001b[0m\r\n \u001b[2mGET /canopy/docs/panes/ 200 in 64ms\u001b[0m",
+    "labels": {
+     "herdr.space": "sp4"
+    }
+   }
+  },
+  "spaces": [
+   "docs-site",
+   "orchestrator",
+   "mod-kit"
+  ],
+  "panel": {
+   "tree_hidden": true
+  },
+  "steps": [
+   {
+    "run": [
+     "canvas.home",
+     {}
+    ]
+   }
+  ]
+ },
+ {
+  "name": "terminal",
+  "size": [
+   1000,
+   640
+  ],
+  "panes": [
+   {
+    "id": "t1",
+    "kind": "terminal",
+    "props": {
+     "size": [
+      640,
+      440
+     ],
+     "view": "open"
+    },
+    "rect": [
+     0,
+     0,
+     640,
+     440
+    ],
+    "z": 1
+   }
+  ],
+  "terminals": {
+   "t1": {
+    "argv": [
+     "zsh"
+    ],
+    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\u001b[32m✓\u001b[0m a_fitted_row_never_overlaps\r\n\u001b[32m✓\u001b[0m a_grid_of_two_to_nine_panes_has_no_empty_cell\r\n\u001b[32m✓\u001b[0m every_edge_and_corner_moves_only_its_own_sides\r\n\u001b[32m✓\u001b[0m resize_never_shrinks_a_pane_below_its_kind\r\n\u001b[32m✓\u001b[0m free_spot_skips_occupied\r\n\u001b[32m✓\u001b[0m offscreen_card_is_culled\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
+   }
   },
   "panel": {
    "tree_hidden": true
-  }
+  },
+  "steps": [
+   {
+    "run": [
+     "canvas.fit_all",
+     {}
+    ]
+   },
+   {
+    "run": [
+     "canvas.enter",
+     {}
+    ]
+   }
+  ]
  }
 ]

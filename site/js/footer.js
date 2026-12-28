@@ -1,28 +1,5 @@
-// Landing page behaviour: smooth scrolling and in-page links, the footer light that follows the
-// pointer, and the install copy button. Needs gsap and lenis.
-
-const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-// --- scrolling --------------------------------------------------------------------------------------
-// Lenis eases wheel scrolling on GSAP's frame clock, so scrolling and animation share one frame. Links
-// to a part of this page (#features, #install, #top) glide there instead of navigating. Reduced motion
-// keeps the browser's own scrolling and jumps.
-const lenis = calm ? null : new Lenis({ allowNestedScroll: true });
-if (lenis) {
-  gsap.ticker.add((time) => lenis.raf(time * 1000));
-  gsap.ticker.lagSmoothing(0);
-}
-document.addEventListener("click", (e) => {
-  const link = e.target.closest?.('a[href^="#"]');
-  if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const target = link.hash === "#top" ? 0 : document.getElementById(decodeURIComponent(link.hash.slice(1)));
-  if (target === null) return;
-  e.preventDefault();
-  history.pushState(null, "", link.hash);
-  if (lenis) lenis.scrollTo(target, { duration: 1.2, easing: (t) => 1 - (1 - t) ** 4 });
-  else if (target === 0) scrollTo(0, 0);
-  else target.scrollIntoView();
-});
+// The footer light and the install copy button.
+import { calm } from "./tui.js";
 
 // --- footer light ------------------------------------------------------------------------------------
 // The embossed icon and wordmark are lit by one distant light that turns to come from the pointer, and
@@ -72,12 +49,12 @@ function footerLight() {
   // Normals use the filter's Sobel kernel one device pixel apart, as the browser computes it.
   [gl.FRAGMENT_SHADER, `
     precision highp float;
-    uniform sampler2D map; uniform vec2 px; uniform vec3 L; uniform vec3 H; varying vec2 v;
+    uniform sampler2D map; uniform vec2 px; uniform vec3 L; uniform vec3 H; uniform float depth; varying vec2 v;
     float h(float x, float y) { vec4 c = texture2D(map, v + vec2(x, y) * px); return (c.r * 65280. + c.g * 255.) / 65535.; }
     void main() {
       float tl = h(-1., -1.), t = h(0., -1.), tr = h(1., -1.), l = h(-1., 0.), c = h(0., 0.), r = h(1., 0.), bl = h(-1., 1.), b = h(0., 1.), br = h(1., 1.);
-      vec3 n = normalize(vec3(-${SCALE} * .25 * ((tr + 2. * r + br) - (tl + 2. * l + bl)),
-                              -${SCALE} * .25 * ((bl + 2. * b + br) - (tl + 2. * t + tr)), 1.));
+      vec3 n = normalize(vec3(-depth * .25 * ((tr + 2. * r + br) - (tl + 2. * l + bl)),
+                              -depth * .25 * ((bl + 2. * b + br) - (tl + 2. * t + tr)), 1.));
       float lit = min(${DIFFUSE} * max(dot(n, L), 0.) + ${SPECULAR} * pow(max(dot(n, H), 0.), ${SHINE}.), 1.);
       float a = min(1., ${FALLOFF}. * c);
       gl_FragColor = vec4(vec3(lit) * a, a);
@@ -99,7 +76,7 @@ function footerLight() {
   for (const [key, value] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) {
     gl.texParameteri(gl.TEXTURE_2D, key, value);
   }
-  const uPx = gl.getUniformLocation(program, "px"), uL = gl.getUniformLocation(program, "L"), uH = gl.getUniformLocation(program, "H");
+  const uPx = gl.getUniformLocation(program, "px"), uL = gl.getUniformLocation(program, "L"), uH = gl.getUniformLocation(program, "H"), uDepth = gl.getUniformLocation(program, "depth");
 
   let ready = false;
   // The height map: the artwork's coverage, drawn where the page lays it out, then blurred as
@@ -125,7 +102,10 @@ function footerLight() {
     const pixels = ctx.getImageData(0, 0, w, h).data;
     const height = new Float32Array(w * h);
     for (let i = 0; i < height.length; i++) height[i] = pixels[i * 4 + 3] / 255;
-    gaussian(height, w, h, BLUR * dpr);
+    // The numbers are for large artwork; a phone's small one takes a bevel in proportion, at the same slope.
+    const small = Math.min(1, parseFloat(getComputedStyle(brand).fontSize) / 200);
+    gaussian(height, w, h, BLUR * small * dpr);
+    gl.uniform1f(uDepth, SCALE * small);
     const packed = new Uint8Array(w * h * 4);
     for (let i = 0; i < height.length; i++) {
       const q = Math.round(Math.min(1, height[i]) * 65535);

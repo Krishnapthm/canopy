@@ -11,6 +11,8 @@ Click **Terminal** on the toolbar, press `n` in canvas mode, or press `Cmd+T`. I
 
 A click selects a terminal so you can move it. Double-click it, or press `Enter`, to type. Press `Cmd+Esc` or click empty canvas to leave.
 
+![A terminal pane entered, running the canvas tests](shots/terminal)
+
 `Cmd+Shift+T` starts another copy of whatever the selected pane runs.
 
 ## copy
@@ -23,13 +25,13 @@ Drag any edge or corner of a terminal to resize it.
 
 For a second monitor, right-click and choose **Pop out**. **Bring back** returns it.
 
-`Cmd+=` and `Cmd+-` change the text size of the terminal you are in, until Canopy restarts.
+`Cmd+=` and `Cmd+-` change the text size of the terminal you are in, until canopy restarts.
 
 ## history
 
 A terminal keeps its last 10,000 lines, or fewer when long or heavily colored lines reach 10 MB first. Enter it and scroll up, or search it, to read them.
 
-Leave as many open as you like. Two seconds after one goes quiet, Canopy compresses the history you aren't looking at. Nothing is dropped.
+Leave as many open as you like. Two seconds after one goes quiet, canopy compresses the history you aren't looking at. Nothing is dropped.
 
 ## restart
 

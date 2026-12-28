@@ -5,7 +5,10 @@ checks the mechanical rules. Review checks the rest.
 
 ## Reader and voice
 
-A developer who has never seen Canopy. Say what the thing is in one line, then
+canopy is an agentic development environment (ADE) where anything can go on the
+canvas, and it is open source. State what panes exist today, never one that does not.
+
+A developer who has never seen canopy. Say what the thing is in one line, then
 how to use it, then stop.
 
 - Warm, plain, short. "You" and active verbs. One idea per sentence. Most
@@ -30,7 +33,7 @@ AI), and agents read the same text at
 `/md/<slug>.md`, listed in `/llms.txt` (all pages in one file: `/llms-full.txt`).
 The site makes these from the page, so there is nothing to keep in sync. In return:
 
-- A page makes sense alone. Name Canopy and the feature, define a term in half a
+- A page makes sense alone. Name canopy and the feature, define a term in half a
   sentence or link it, and never write "as above".
 - Say in words anything a picture shows.
 - `description` is the page's line in the index. Say what the reader learns.
@@ -43,8 +46,13 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - Start with frontmatter: `title` and a one-sentence `description` (under 100
   characters, for search results and link previews; the page does not show it, so the
   first line under the title must say what the page is about).
-- Titles and headings are lowercase and one or two words. The site shows body text in
-  lowercase too, except code, keys and **bold** button names, so write those exactly. No `#` in the body,
+- Titles and headings are one or two words, lowercase except names and acronyms (`CLI`, `PDFs`).
+- `canopy` is lowercase everywhere, even to open a sentence. `Canopy.app`, paths, code and
+  **bold** labels keep their exact case.
+- Write everything else in normal sentence case. The site lowercases it while building and keeps code,
+  keys, bold, acronyms, words with a capital inside (macOS) and the names in `docs/site/lib/lowercase.ts`.
+  A new brand with one capital goes in that list.
+- No `#` in the body,
   only `##`: one kind of heading, with its text right below. Usually 2 to 5 per page.
 - UI labels in **bold** as the app draws them. Commands, keys, paths and
   settings in `code`. macOS keys only.
@@ -53,6 +61,7 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
   per page. No raw HTML, JSX or `> [!NOTE]`.
 - Pictures: `![what it shows](shots/<name>)` on their own line, at most 2 per page.
   `<name>-dark` beside it is what the dark theme shows. The site is dark only for now.
+  A picture that shows the top left corner of the window shows the traffic lights.
 - Something missing or unclear: leave `<!-- gap: what is missing -->`.
 
 `bun scripts/docs.ts check` runs every `canopy` example against the binary, so

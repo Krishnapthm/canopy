@@ -37,6 +37,12 @@ Run `scripts/bench.py --bin <isolated-build> --seconds 20` with the window visib
 
 The Ghostty comparison is `scripts/bench_compare.py ghostty --root <artifact-directory>`. The Herdr comparison remains disabled until session ownership and config isolation can be verified against the installed CLI. Do not use the daily Herdr session for a benchmark.
 
+## Other apps, empty window
+
+2026-12-27, the same MacBook Air (M2, 16 GB, macOS 27.2.1). VS Code 1.148.0: 665 MB in 9 processes. Cursor 3.34.23: 1,531 MB in 10 processes. One run each, both at the same time, four readings a second apart after 35 seconds, steady to 3 MB.
+
+Each app's binary was started with an empty `HOME`, `--user-data-dir`, `--extensions-dir`, `--disable-telemetry`, `--disable-updates` and `--use-mock-keychain`. The number is the sum of `phys_footprint` from `footprint <pid>` over the process and all its descendants. An earlier run that kept the real `HOME` read 1,055 and 2,085 to 2,099 MB: Cursor also started the user's MCP servers there. It was discarded.
+
 ## Ten panes, one spinner
 
 Run `scripts/bench.py --bin <isolated-build> --set panes --seconds 20` with the window visible. It opens ten shells on the canvas, enters the space and fits them, measures them idle, then adds one more that is a free spinner (one character redrawn in place, no agent state) and measures again. Compare the `ten-shells-one-spinner` row before and after a change to how panes draw. A pane replays its last frame while nothing it shows changed, so only the pane with the spinner should paint: `bench::PANE_PAINTS` counts the panes whose children were painted, and the `panes_repaint_only_when_changed` test asserts it (an idle canvas paints 0 panes, one terminal's output paints 1, a selection change or a camera move paints all 5).

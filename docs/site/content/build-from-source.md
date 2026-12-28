@@ -1,9 +1,9 @@
 ---
 title: build from source
-description: Build Canopy on macOS and run it without touching your setup.
+description: Build canopy on macOS and run it without touching your setup.
 ---
 
-Build Canopy yourself to try a change or the newest code. You need:
+Build canopy yourself to try a change or the newest code. You need:
 
 - [Rust](https://rustup.rs) 1.95 or newer
 - Zig 0.16

@@ -31,4 +31,4 @@ Drag across some text and pick from the small bar:
 - **Quote to agent** (`q`) sends it straight to a wired agent, with the page number.
 - **Copy** (`Cmd+C`) copies it.
 
-Highlight as you read, then click **Send all** to send your notes together. Highlights stay in Canopy, so your PDF is never changed. Password-protected PDFs don't open.
+Highlight as you read, then click **Send all** to send your notes together. Highlights stay in canopy, so your PDF is never changed. Password-protected PDFs don't open.

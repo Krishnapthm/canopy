@@ -50,7 +50,8 @@ Read AGENTS.local.md too when present.
 - Preserve released data and APIs unless the task explicitly changes them.
 - Keep defaults/AGENTS.md and src/skill/ (SKILL.md and its references) current with agent-facing behavior.
   The generated .d.ts files describe the full mod API.
-- Do not edit CHANGELOG.md. Preserve LICENSE and THIRD-PARTY-NOTICES.
+- CHANGELOG.md is written at release prep only; feature PRs leave it alone.
+  See Changelog below. Preserve LICENSE and THIRD-PARTY-NOTICES.
 - Docs travel with the change. Whoever touches a feature updates its page in
   docs/site/content/ (and docs/site/content/meta.json when adding one) and the
   doc comments in the same change. Keep it short and plain: what it is, how to
@@ -65,6 +66,19 @@ Read AGENTS.local.md too when present.
   into an LLM, and a newcomer must learn the idea behind an agent feature from
   its short `## how it works`. The site serves every page as Markdown and lists
   them in `/llms.txt`; doc-style.md has the rules.
+
+## Changelog
+
+One entry per release, `## [x.y.z] - yyyy-mm-dd`, then `### new`, `### changed`,
+`### fixed`, `### performance` (only those with items). The release fails
+without it, and the docs page is built from it.
+
+- One short line per change, what a user notices, in plain words. No bold,
+  links, PR numbers or internals.
+- All lowercase; only names keep capitals (Canopy, Codex, PDF, `Cmd+D`).
+- Performance is high level ("uses about 20% less memory"), and only with a
+  number that is written down.
+- Leave out CI, tests, refactors, dependencies, the website, docs and release chores.
 
 ## Principles
 

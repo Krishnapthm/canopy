@@ -1,12 +1,12 @@
 {
   "pages": [
-    "---start---", "index", "install", "quick-start", "concepts", "tech-stack", "features",
-    "---canvas---", "canvas", "spaces", "terminals", "quick-commands", "keys",
-    "---panes---", "panes", "files", "images-and-pdfs", "browser", "simulator", "visuals",
-    "---agents---", "agents", "notifications", "wiring", "helpers", "quotes-and-comments", "plan-review", "teach-agents",
-    "---orchestrator---", "orchestrator", "voice", "actions-and-approvals", "instructions", "attachments", "models", "memory", "verification", "traces-and-evals",
-    "---settings---", "settings", "layouts-and-mods",
+    "index", "quick-start", "changelog", "---start---", "install", "concepts", "keys",
+    "---workspace---", "canvas", "spaces", "quick-commands",
+    "---on the canvas---", "panes", "terminals", "files", "images-and-pdfs", "browser", "simulator", "visuals",
+    "---teamwork---", "agents", "notifications", "wiring", "helpers", "quotes-and-comments", "plan-review", "teach-agents",
+    "---delegate---", "orchestrator", "actions-and-approvals", "models", "voice", "attachments", "instructions", "memory", "verification", "traces-and-evals",
+    "---make it yours---", "settings", "layouts-and-mods",
     "---reference---", "cli", "commands", "config-reference", "files-and-folders", "performance",
-    "---help---", "updating", "troubleshooting", "security-and-privacy", "build-from-source"
+    "---help---", "troubleshooting", "updating", "security-and-privacy", "build-from-source"
   ]
 }

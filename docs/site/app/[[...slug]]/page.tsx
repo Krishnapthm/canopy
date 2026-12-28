@@ -1,10 +1,10 @@
-import { DocsPage } from "fumadocs-ui/layouts/docs/page";
+import { DocsPage } from "fumadocs-ui/layouts/notebook/page";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CopyPrompt } from "@/components/copy-prompt";
 import { components } from "@/components/markdown";
-import { PageTree } from "@/components/page-tree";
+import { lowercase } from "@/lib/lowercase";
 import { groups, markdownUrl, site, source } from "@/lib/source";
 import { text } from "@/lib/text";
 
@@ -14,19 +14,24 @@ export default async function Page({ params }: Props) {
   const page = source.getPage((await params).slug);
   if (!page) notFound();
   const Body = page.data.body;
-  const order = groups().flatMap((g) => g.pages);
-  const next = order[order.findIndex((n) => n.url === page.url) + 1];
+  // The changelog is for looking things up, not a step in the reading order.
+  const order = groups().flatMap((g) => g.pages).filter((n) => n.url !== "/changelog");
+  const at = order.findIndex((n) => n.url === page.url);
+  const [previous, next] = at < 0 ? [] : [order[at - 1], order[at + 1]];
+  const toc = page.data.toc.map((h) => ({ ...h, title: text(h.title) }));
   return (
-    <>
-      <DocsPage breadcrumb={{ enabled: false }} footer={{ enabled: false }} tableOfContent={{ enabled: false }} tableOfContentPopover={{ enabled: false }}>
-        <article className="doc">
-          <header className="head"><h1>{page.data.title}</h1><CopyPrompt url={`/canopy/docs${markdownUrl(page)}`} /></header>
-          <Body components={components} />
-          {next && <footer className="end"><Link href={next.url}><span className="quiet">next</span> {next.data.title}</Link></footer>}
-        </article>
-      </DocsPage>
-      {page.data.toc.length > 1 && <PageTree headings={page.data.toc.map((h) => ({ title: text(h.title), url: h.url, depth: h.depth }))} />}
-    </>
+    <DocsPage toc={toc.length > 1 ? toc : []} breadcrumb={{ enabled: false }} footer={{ enabled: false }}>
+      <div className="doc">
+        <header className="head"><h1>{lowercase(page.data.title)}</h1><CopyPrompt url={`/canopy/docs${markdownUrl(page)}`} /></header>
+        <Body components={components} />
+        {(previous || next) && (
+          <nav className="end" aria-label="previous and next page">
+            {previous && <Link href={previous.url}><span className="quiet">previous</span>{lowercase(previous.data.title)}</Link>}
+            {next && <Link className="next" href={next.url}><span className="quiet">next</span>{lowercase(next.data.title)}</Link>}
+          </nav>
+        )}
+      </div>
+    </DocsPage>
   );
 }
 
@@ -36,5 +41,5 @@ export const generateStaticParams = () => source.generateParams();
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = source.getPage((await params).slug);
   if (!page) notFound();
-  return { title: page.url === "/" ? { absolute: "canopy docs" } : page.data.title, description: page.data.description, alternates: { types: { "text/markdown": site + markdownUrl(page) } } };
+  return { title: page.url === "/" ? { absolute: "canopy docs" } : lowercase(page.data.title), description: lowercase(page.data.description ?? ""), alternates: { types: { "text/markdown": site + markdownUrl(page) } } };
 }

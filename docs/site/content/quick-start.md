@@ -3,11 +3,19 @@ title: quick start
 description: From nothing to a small team of agents in about fifteen minutes.
 ---
 
-You end with two wired agents, then let the orchestrator add a third. You need a project folder and Claude Code or Codex, signed in.
+You end with two wired agents, then let the orchestrator add a third.
+
+## before you begin
+
+You need:
+
+- a Mac with Apple silicon
+- a project folder
+- Claude Code or Codex, installed and signed in
 
 ## install
 
-Run this in your terminal, then open Canopy from your apps.
+Run this in your terminal, then open canopy from your apps.
 
 ```sh
 curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh
@@ -20,7 +28,7 @@ You see **Welcome to Canopy**.
 1. Click **Open a space**. The folder picker opens.
 2. Pick your project's folder.
 
-If Canopy already knows some folders, it lists them first. Click one, or click **Add folder** for the picker.
+If canopy already knows some folders, it lists them first. Click one, or click **Add folder** for the picker.
 
 You get an empty canvas, with your space in the strip on the left and the toolbar at the bottom.
 
@@ -67,4 +75,10 @@ Start a helper to write tests for --verbose, then tile everything.
 
 A new agent appears and your panes snap into a grid. The chat shows one line of what it did, with **Undo**. The orchestrator asks before it ends an agent or closes a running terminal.
 
-That's the whole loop. [Concepts](concepts) explains the words you just met.
+## next steps
+
+That's the whole loop. Keep going:
+
+- [Concepts](concepts): the words you just met.
+- [Browser](browser): put your app beside the agent building it.
+- [Plan review](plan-review): check the plan before any code is written.

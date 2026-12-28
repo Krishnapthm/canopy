@@ -3,7 +3,7 @@ title: agents
 description: Run coding agents on your canvas and see which one needs you.
 ---
 
-An agent is a coding CLI, such as Claude Code or Codex, running in a terminal pane. It is the same CLI with your own login and settings. Canopy adds a way to see them all at once.
+An agent is a coding CLI, such as Claude Code or Codex, running in a terminal pane. It is the same CLI with your own login and settings. canopy adds a way to see them all at once.
 
 ![The Agent menu open on the toolbar, listing installed agent CLIs](shots/agent-menu)
 
@@ -14,7 +14,7 @@ An agent is a coding CLI, such as Claude Code or Codex, running in a terminal pa
 
 It starts in a new pane in your space's folder. Double-click the pane to type to it. For another of the same kind, press `Cmd+Shift+T`.
 
-The menu lists only the CLIs you have installed. Canopy knows Claude Code, Codex, Pi, OpenCode, Cursor, Copilot, Amp, Gemini and more. Claude Code and Codex get the most: Canopy teaches them [how to use the canvas](teach-agents) and can open their plans for [review](plan-review).
+The menu lists only the CLIs you have installed. canopy knows Claude Code, Codex, Pi, OpenCode, Cursor, Copilot, Amp, Gemini and more. Claude Code and Codex get the most: canopy teaches them [how to use the canvas](teach-agents) and can open their plans for [review](plan-review).
 
 ## status
 
@@ -38,8 +38,8 @@ The list at the bottom of the window shows the state of each agent. Press one to
 
 If a pane comes back paused after a restart, click **Resume**. Claude Code and Codex pick up their saved session.
 
-Next, let Canopy [tell you](notifications) when an agent needs you.
+Next, let canopy [tell you](notifications) when an agent needs you.
 
 ## how it works
 
-The CLI does the thinking and the tool calls. Canopy gives it a terminal and watches its status. Nothing you send to the model changes.
+The CLI does the thinking and the tool calls. canopy gives it a terminal and watches its status. Nothing you send to the model changes.
