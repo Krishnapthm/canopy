@@ -245,6 +245,7 @@ function plan() {
 let flip = () => {};
 function grid() {
   const box = $('#grid .plate'), key = $('.keycaps', box);
+  key.innerHTML = (MAC ? ['⌘', '⇧', 'G'] : ['ctrl', 'shift', 'G']).map((k) => `<kbd>${k}</kbd>`).join('');
   const panes = { images: { x: -30, y: 20, w: 544, h: 520, agent: 'claude', sub: 'photos' }, web: { x: 420, y: -60, w: 760, h: 560, ...web() }, phone: { x: 1290, y: 0, w: 340, h: 670, ...phone(.67) }, compose: { x: 1560, y: -80, w: 620, h: 330, icon: 'i-docker', title: 'docker compose', sub: '4 services', st: 'work', body: P.logBody('compose') },
     note: { x: 250, y: 610, w: 360, h: 380, icon: 'i-note', title: 'Release notes', body: P.noteBody }, copy: { x: 700, y: 560, w: 544, h: 480, agent: 'codex', sub: 'Portuguese' }, linear: { x: 1180, y: 740, w: 520, h: 420, icon: 'i-check', title: 'My issues', sub: 'Linear, your mod', body: P.issues }, file: { x: 1640, y: 330, w: 500, h: 470, icon: 'f-ts', title: 'search.ts', sub: 'services/api', body: P.file('search.ts') },
     tests: { x: 230, y: 1040, w: 440, h: 266, icon: 'i-term', title: 'pnpm test', sub: 'watching', st: 'done', body: P.logBody('tests') }, dark: { x: 1760, y: 850, w: 520, h: 460, agent: 'codex', sub: 'dark mode' } };
@@ -266,11 +267,20 @@ function grid() {
 }
 
 /* ---------- the keyboard ---------- */
-const ROWS = ['` 1 2 3 4 5 6 7 8 9 0 - = delete:1.5', 'tab:1.5 Q W E R T Y U I O P [ ] \\', 'caps:1.75 A S D F G H J K L ; \' return:1.75', 'shift:2.25 Z X C V B N M , . / shift:2.25', 'fn ⌃ ⌥ ⌘:1.25 space:5 ⌘:1.25 ⌥ ← ↕ →'];
-const CUTS = [['⌘ K', 'find anything'], ['⌘ shift G', 'put your panes in a grid'], ['⌘ shift F', 'fit everything in view'], ['⌘ shift O', 'open the orchestrator'], ['⌃ tab', 'go to the next pane'], ['⌘ shift space', 'dictate instead of typing'], ['⌘ D', 'split a terminal'], ['⌘ ,', 'open settings'], ['⌘ /', 'see every shortcut']];
-const FACE = { shift: '⇧', tab: '⇥', space: 'space', delete: '⌫', return: '⏎', caps: '⇪' };
+const MAC = document.documentElement.classList.contains('apple'), SUPER = /win/i.test(navigator.platform) ? 'win' : 'super';
+const LETTERS = ["tab:1.5 Q W E R T Y U I O P [ ]", "A S D F G H J K L ; '", 'Z X C V B N M , . /'];
+// Each row is as wide as the board: 14.5 keys on a MacBook, 15 on a regular keyboard.
+const ROWS = MAC
+  ? ['` 1 2 3 4 5 6 7 8 9 0 - = delete:1.5', `${LETTERS[0]} \\`, `caps:1.75 ${LETTERS[1]} return:1.75`, `shift:2.25 ${LETTERS[2]} shift:2.25`, 'fn ⌃ ⌥ ⌘:1.25 space:5 ⌘:1.25 ⌥ ← ↕ →']
+  : ['` 1 2 3 4 5 6 7 8 9 0 - = backspace:2', `${LETTERS[0]} \\:1.5`, `caps:1.75 ${LETTERS[1]} enter:2.25`, `shift:2.25 ${LETTERS[2]} shift:2.75`, `ctrl:1.25 ${SUPER}:1.25 alt:1.25 space:6.25 alt:1.25 ${SUPER}:1.25 menu:1.25 ctrl:1.25`];
+// The shipped shortcuts of each platform (defaults/keys.macos.json and defaults/keys.json).
+const CUTS = MAC
+  ? [['⌘ K', 'find anything'], ['⌘ shift G', 'put your panes in a grid'], ['⌘ shift F', 'fit everything in view'], ['⌘ shift O', 'open the orchestrator'], ['⌃ tab', 'go to the next pane'], ['⌘ shift space', 'dictate instead of typing'], ['⌘ D', 'split a terminal'], ['⌘ ,', 'open settings'], ['⌘ /', 'see every shortcut']]
+  : [['ctrl shift K', 'find anything'], ['ctrl shift G', 'put your panes in a grid'], ['ctrl shift F', 'fit everything in view'], ['ctrl alt O', 'open the orchestrator'], ['ctrl tab', 'go to the next pane'], ['ctrl shift space', 'dictate instead of typing'], ['ctrl shift O', 'split a terminal'], ['ctrl ,', 'open settings'], ['ctrl shift /', 'see every shortcut']];
+const FACE = MAC ? { shift: '⇧', tab: '⇥', delete: '⌫', return: '⏎', caps: '⇪' } : {};
 function keyboard() {
   const box = $('#shortcuts'), board = $('.board', box), name = $('.cut', box);
+  board.style.setProperty('--keys', MAC ? 14.5 : 15);
   board.innerHTML = ROWS.map((r) => `<div>${r.split(' ').map((k) => { const [id, w = 1] = k.split(':'); return `<kbd data-k="${id.replace(/["\\]/g, '')}" style="--w:${w}">${id === 'space' ? '' : FACE[id] || id}</kbd>`; }).join('')}</div>`).join('');
   const keys = [...board.querySelectorAll('kbd')];
   const press = (list) => { const left = [...list]; for (const k of keys) { const i = left.indexOf(k.dataset.k); k.classList.toggle('on', i >= 0); if (i >= 0) left.splice(i, 1); } };
@@ -281,7 +291,7 @@ function keyboard() {
   // Your own keys light up too, while the keyboard is on screen.
   let seen = false;
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; }).observe(box);
-  const real = { Meta: '⌘', Control: '⌃', Alt: '⌥', Shift: 'shift', ' ': 'space', Tab: 'tab', Enter: 'return', Backspace: 'delete' }, down = new Set();
+  const real = { Shift: 'shift', ' ': 'space', Tab: 'tab', ...(MAC ? { Meta: '⌘', Control: '⌃', Alt: '⌥', Enter: 'return', Backspace: 'delete' } : { Meta: SUPER, Control: 'ctrl', Alt: 'alt', Enter: 'enter', Backspace: 'backspace' }) }, down = new Set();
   const free = () => { if (held) { held = false; down.clear(); show(i); } };
   addEventListener('keydown', (e) => { if (!seen) return; held = true; down.add(real[e.key] || e.key.toUpperCase()); press(down); });
   addEventListener('keyup', free);

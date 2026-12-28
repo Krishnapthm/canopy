@@ -117,8 +117,9 @@ svg { display: block; }
 #shortcuts { margin-top: clamp(6rem, 15vh, 10rem); padding-block: clamp(4rem, 10vh, 7rem); background: #161614f2; color: #f1efe9; --quiet: #f1efe9a6; }
 [data-theme="dark"] #shortcuts { background: #1c1c1af2; }
 .cut { display: flex; align-items: center; justify-content: center; gap: 1.1rem; min-height: 58px; font-size: var(--t-display); font-weight: 400; letter-spacing: -.024em; } .caps { display: flex; gap: 6px; } .caps kbd { min-width: 46px; height: 46px; border-radius: 11px; font-size: 18px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .18); background: none; }
-.board { --u: min(4.6vw, 74px, 7.2vh); width: calc(14.5 * var(--u)); margin: clamp(1.75rem, 5vh, 3.25rem) auto; } .board div { display: flex; }
+.board { --u: min(4.6vw, 74px, 7.2vh); width: calc(var(--keys, 14.5) * var(--u)); margin: clamp(1.75rem, 5vh, 3.25rem) auto; } .board div { display: flex; }
 .board kbd { display: grid; place-items: center; width: calc(var(--w) * var(--u) - var(--u) * .1); height: calc(var(--u) * .9); margin: calc(var(--u) * .05); border-radius: calc(var(--u) * .17); background: rgb(255 255 255 / .06); color: rgb(255 255 255 / .55); font: 400 calc(var(--u) * .27) var(--font); transition: background .22s, color .22s; }
+.board kbd:is([data-k="backspace"], [data-k="enter"], [data-k="shift"], [data-k="caps"], [data-k="tab"], [data-k="ctrl"], [data-k="alt"], [data-k="menu"], [data-k="win"], [data-k="super"]) { font-size: calc(var(--u) * .21); }
 .board .on { background: #f1efe9; color: #161614; }
 
 /* what canopy is for: the claim on the left, the reason on the right, their tops level */
