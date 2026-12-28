@@ -175,7 +175,7 @@ app reloads on save. No Rust or app rebuild is involved. Read
 (`canopy check`, `canopy status`, `canopy shot`), working examples and the rules
 that keep a mod fast.
 
-The Files footer can switch the checkout to an existing local branch after editor drafts are saved.
+The branch button in the Files footer only shows how files look on another branch. It never changes the checkout.
 Remote machines and mobile access are paused. Local Simulator panes remain available.
 
 Preferences and shortcut overrides live in the app home’s `config.toml`.
