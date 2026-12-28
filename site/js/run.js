@@ -21,7 +21,7 @@ const WORDS = [
   ['you can put any CLI on the canvas and draw a wire between them', 'they can talk, figure things out and split up the work'],
   ['preview your app in a browser pane', 'click anything that looks wrong and write what you want changed. your agent gets the exact element and file, fixes it, and the page updates'],
   ['spawn iOS simulators on macOS', 'connect an agent to one and it can control and debug your app. you can also annotate the changes you want right on the screen'],
-  ['read your agent\'s plan in a pane right next to it', 'canopy renders the plan as a page, so it is easier to read. select any line, leave a comment and send it back to the agent'],
+  ['read your agent\'s plan in a pane right next to it', 'canopy renders the plan as a page, so it is easier to read. annotate any line and send it back to the agent'],
   ['keep your servers, logs and tests on the canvas', 'connect them to an agent and it can read the output, find what broke and fix it'],
   ['open and preview files on the same canvas', 'highlight a line in a PDF and say what to change, and the agent edits the file and updates the page next to it'],
 ];
