@@ -66,7 +66,7 @@ const HOOKS = {
     badge.innerHTML = '<span></span>';
     const row = badge.closest('tr');
     const small = self.when(/viewport/), fix = self.when(/table.css/, true), shots = [self.when(/pane shot/) + .6, fix + .6];
-    const run = point(self, canvas, { from: 'web', to: 'eta', target: 'tr:has([data-pick])', tour: ['.bar1', '.kpis', '.mapbox'], agent: 'claude', text: 'Marta is 12 minutes behind. This should say late.', sent: /dispatch tr/, fixed: /test eta/,
+    const run = point(self, canvas, { from: 'web', to: 'eta', target: 'tr:has([data-pick])', tour: ['.bar1', '.kpis', '.mapbox'], agent: 'claude', text: 'Marta is 12 minutes behind. This should say late.', sent: /board\.tsx:12/, fixed: /test eta/,
       mark: (b, p, at, t) => { row.style.setProperty('--picked', p * (1 - step(t, 6, 6.5))); },
       on: (b, done) => { badge.firstChild.textContent = done ? '12 min late' : 'on time'; badge.classList.toggle('late', done); } });
     // Then the same page at a phone's size.
@@ -82,7 +82,7 @@ const HOOKS = {
     body.insertAdjacentHTML('beforeend', '<i class="box"></i>');
     const box = body.lastChild, move = slider(body), scr = body.querySelector('.screen'), dot = body.querySelector('.tap'), note = body.querySelector('[data-note]'), old = note.textContent, said = 'left with neighbour';
     const swipe = self.when(/pane swipe/), tap = self.when(/pane tap/), type = self.when(/pane type/), seen = self.when(/pane type/, true), fixed = self.when(/note.tsx/, true);
-    const run = point(self, canvas, { from: 'phone', to: 'slide', target: '.slide', agent: 'claude', text: 'Too easy to hit by accident. Make it a slide.', sent: /marked area/, fixed: /apps\/driver\/stop.tsx/,
+    const run = point(self, canvas, { from: 'phone', to: 'slide', target: '.slide', agent: 'claude', text: 'Too easy to hit by accident. Make it a slide.', sent: /Annotated screenshot/, fixed: /apps\/driver\/stop.tsx/,
       mark: (b, p, at, t) => { Object.assign(box.style, { opacity: p ? 1 - step(t, 6, 6.5) : 0, left: `${at.x - 6}px`, top: `${at.y - 6}px`, width: `${(at.w + 12) * p}px`, height: `${(at.h + 12) * p}px` }); },
       on: (b, done) => b.classList.toggle('slid', done && self.now > swipe - .4) });
     // After the fix it goes through the stop like a driver: every tap lands where its command says, in device points.
@@ -124,15 +124,25 @@ const HOOKS = {
   },
   worker: (self, canvas) => { const a = self.when(/pane read/); return (t) => canvas.send('compose-worker', t > a && t < a + 1.3 ? step(t, a, a + 1.3) : null); },
 
-  // Codex is played from Claude's clock, so a message leaves one and lands in the other.
+  // The wire is drawn as the page opens, then Codex is played from Claude's clock, so a message leaves one and
+  // lands in the other.
   release: (self, canvas) => {
-    const other = () => canvas.panes.search.el.querySelector('.tui').tui, out = [self.when(/send t2 "Read/), self.when(/send t2 "Fixed/)];
-    let shift;
+    const other = () => canvas.panes.search.el.querySelector('.tui').tui, out = [self.when(/send t2 "Review/), self.when(/send t2 "Fixed/)];
+    const { path, from, to } = canvas.wires['release-search'];
+    let shift, back;
     return (t) => {
-      shift ??= out[0] + 1.6 - other().when(/Read my refund/);
+      const p = step(t, self.here + .2, self.here + 1.5);
+      path.style.strokeDasharray = 1;
+      path.style.strokeDashoffset = 1 - p;
+      from.style.opacity = p > 0 ? 1 : 0;
+      to.style.opacity = p === 1 ? 1 : 0;
+      if (shift === undefined) {
+        shift = out[0] + 1.6 - other().when(/Review my refund/);
+        back = [other().when(/send t1 "Lock/) + shift, other().when(/send t1 "No findings/) + shift];
+      }
       other().seek(t - shift);
-      const back = other().when(/send t1/) + shift, go = out.find((a) => t > a + .4 && t < a + 1.8);
-      canvas.send('release-search', go ? step(t, go + .4, go + 1.8) : t > back + .4 && t < back + 1.8 ? 1 - step(t, back + .4, back + 1.8) : null);
+      const go = out.find((a) => t > a + .4 && t < a + 1.6), home = back.find((a) => t > a + .4 && t < a + 1.6);
+      canvas.send('release-search', go ? step(t, go + .4, go + 1.6) : home ? 1 - step(t, home + .4, home + 1.6) : null);
     };
   },
 };
@@ -166,7 +176,7 @@ export function play(canvas, { drive = {}, onState } = {}) {
 }
 
 /* Servers that keep printing. The first lines are a start-up; the rest repeat. */
-const LOGS = { compose: [COMPOSE, 4, 900], next: [NEXT, 9, 1700], tests: [TESTS, 12, 1300] };
+const LOGS = { compose: [COMPOSE, 6, 1500], next: [NEXT, 5, 1900], tests: [TESTS, 12, 1300] };
 function log(el) {
   const [lines, from, every] = LOGS[el.dataset.log];
   el.innerHTML = lines.map(logLine).join('');

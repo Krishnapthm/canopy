@@ -126,15 +126,17 @@ function orchestrator() {
   ];
   const tl = gsap.timeline({ repeat: -1, defaults: { ease: 'power3.inOut' } });
   PROMPTS.forEach(([ask, did, say, act, more = 0], i) => {
-    const t = tl.duration(), typing = ask.length * .032;
+    const t = tl.duration(), typing = ask.length * (i ? .032 : .055), lead = i ? .3 : 1.1;
     tl.addLabel(`p${i}`, t);
     if (!i) tl.call(reset, null, t);
     tl.call(() => { orch.classList.add('typing'); type.textContent = ''; }, null, t)
-      .fromTo({ n: 0 }, { n: 0 }, { n: ask.length, duration: typing, ease: 'none', onUpdate() { type.textContent = ask.slice(0, Math.round(this.targets()[0].n)); } }, t + .3)
+      .fromTo({ n: 0 }, { n: 0 }, { n: ask.length, duration: typing, ease: 'none', onUpdate() { type.textContent = ask.slice(0, Math.round(this.targets()[0].n)); } }, t + lead)
       .fromTo(send, { scale: 1 }, { scale: .82, duration: .1, repeat: 1, yoyo: true, ease: 'none' }, `>.25`)
       .call(() => { orch.classList.remove('typing'); type.textContent = ''; talk.insertAdjacentHTML('beforeend', `<p class="me">${ask}</p>`); trim(1); })
       .call(() => { act(); talk.insertAdjacentHTML('beforeend', did.join('')); }, null, '>.4')
       .call(speak, [say], '>.5');
+    // Close on the composer while the first request is typed, so it is clear where you ask.
+    if (!i) tl.fromTo(desk, { '--zoom': 1 }, { '--zoom': 2.1, duration: .9 }, t).to(desk, { '--zoom': 1, duration: .9 }, t + lead + typing + .7);
     tl.set({}, {}, tl.duration() + 2 + more);
   });
   if (calm) { tl.kill(); reset(); root.classList.add('matted'); talk.innerHTML = PROMPTS.slice(0, 2).map(([ask, did, say]) => `<p class="me">${ask}</p>${did.join('')}<p>${say}</p>`).join(''); return trim(1); }
@@ -208,25 +210,27 @@ function plan() {
   const self = $('.tui', box).tui, { el } = canvas.panes.page, body = $('.body', el), mark = $('[data-mark]', el), line = mark.textContent, card = $('.cm', el), words = $('p', card).firstChild, btn = $('[data-send]', card), ptr = $('.ptr', el);
   mark.innerHTML = '<mark></mark><span></span>';
   $('ol', el).insertAdjacentHTML('beforeend', '<li class="late">Refuse a refund after 90 days.</li>');
-  const added = $('ol', el).lastElementChild, ready = self.when(/^planned$/) + .6, sent = self.when(/after 90 days/), revised = sent + 3.9;
+  const added = $('ol', el).lastElementChild, ready = self.when(/partial-refunds\.md/) + .6, HOLD = 1.4, sent = self.when(/after 90 days/), revised = sent + 3.9;
   // A spot on the page, in the page's own pixels whatever the zoom.
   const spot = (r, x, y) => { const b = body.getBoundingClientRect(), k = b.width / body.offsetWidth; return [(r.left + r.width * x - b.left) / k, (r.top + r.height * y - b.top) / k]; };
-  const OPEN = 2, SENT = 6.2, BACK = 8, END = 12;
+  // Claude shows the plan and asks to go ahead, then it opens as a page. Times after OPEN count from it.
+  const OPEN = 3, SENT = OPEN + 4.2, BACK = OPEN + 6, END = OPEN + 10;
   const at = (s) => {
-    const open = step(s, OPEN, OPEN + .6), pick = step(s, 3, 3.9), hold = step(s, 4, 4.2) * (1 - step(s, SENT, SENT + .15));
+    const open = step(s, OPEN, OPEN + .6), pick = step(s, OPEN + 1, OPEN + 1.9), hold = step(s, OPEN + 2, OPEN + 2.2) * (1 - step(s, SENT, SENT + .15));
     tiles(open);
     el.style.opacity = open;
-    self.seek(s < OPEN ? lerp(self.here, ready, s / OPEN) : s < SENT ? lerp(ready, sent, (s - OPEN) / (SENT - OPEN)) : s < BACK ? lerp(sent, revised, (s - SENT) / (BACK - SENT)) : revised + s - BACK);
+    // The approval menu stands for HOLD seconds before the plan opens.
+    self.seek(s < OPEN - HOLD ? lerp(self.here, ready - .6, s / (OPEN - HOLD)) : s < OPEN ? lerp(ready - .6, ready, (s - OPEN + HOLD) / HOLD) : s < SENT ? lerp(ready, sent, (s - OPEN) / (SENT - OPEN)) : s < BACK ? lerp(sent, revised, (s - SENT) / (BACK - SENT)) : revised + s - BACK);
     const n = s < SENT ? Math.round(line.length * pick) : 0;
     mark.firstChild.textContent = line.slice(0, n); mark.lastChild.textContent = line.slice(n);
-    words.data = said.slice(0, Math.round(said.length * clamp((s - 4.3) / 1)));
+    words.data = said.slice(0, Math.round(said.length * clamp((s - OPEN - 2.3) / 1)));
     card.style.opacity = hold; card.style.top = `${spot(mark.getBoundingClientRect(), 0, 1)[1] + 14}px`; card.style.right = '26px';
-    btn.style.scale = 1 - .08 * step(s, 6, 6.08) * (1 - step(s, 6.1, 6.2));
+    btn.style.scale = 1 - .08 * step(s, OPEN + 4, OPEN + 4.08) * (1 - step(s, OPEN + 4.1, OPEN + 4.2));
     // The I-beam comes in from the right, draws the selection along the line, then goes to Send as an arrow.
-    const ends = mark.firstChild.getClientRects(), rects = mark.getClientRects(), start = spot(rects[0], 0, .5), tail = n ? spot(ends[ends.length - 1], 1, .5) : start, go = step(s, 5.2, 5.9), come = step(s, 2.5, 3), to = spot(btn.getBoundingClientRect(), .6, .6);
-    const x = lerp(lerp(start[0] + 240, tail[0], come), to[0], go), y = lerp(lerp(start[1] + 150, tail[1], come), to[1], go), beam = s > 2.8 && s < 5.3;
+    const ends = mark.firstChild.getClientRects(), rects = mark.getClientRects(), start = spot(rects[0], 0, .5), tail = n ? spot(ends[ends.length - 1], 1, .5) : start, go = step(s, OPEN + 3.2, OPEN + 3.9), come = step(s, OPEN + .5, OPEN + 1), to = spot(btn.getBoundingClientRect(), .6, .6);
+    const x = lerp(lerp(start[0] + 240, tail[0], come), to[0], go), y = lerp(lerp(start[1] + 150, tail[1], come), to[1], go), beam = s > OPEN + .8 && s < OPEN + 3.3;
     ptr.classList.toggle('beam', beam);
-    ptr.style.opacity = step(s, 2.4, 2.6) * (1 - step(s, SENT + .3, SENT + .6));
+    ptr.style.opacity = step(s, OPEN + .4, OPEN + .6) * (1 - step(s, SENT + .3, SENT + .6));
     ptr.style.translate = `${x - (beam ? 11 : 4)}px ${y - (beam ? 11 : 3)}px`;
     added.style.display = s > BACK ? '' : 'none';
   };

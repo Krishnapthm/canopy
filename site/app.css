@@ -58,7 +58,10 @@
 .pane > header .ib { width: 24px; height: 24px; }
 .st { width: 8px; height: 8px; flex: none; border-radius: 50%; background: rgb(var(--f) / .25); }
 .st.work { width: 12px; height: 12px; background: none; border: 1.75px solid color-mix(in srgb, var(--amber) 28%, #0000); border-top-color: var(--amber); animation: spin .9s linear infinite; }
-.st.need { background: var(--amber); } .st.done { background: var(--done); }
+.st.need { background: var(--amber); }
+/* The pane you are in needs no state mark. */
+.pane.lit > header .st, .chip.on i { display: none; }
+#canvas .log { font-size: 14px; line-height: 21px; } .st.done { background: var(--done); }
 .port { position: absolute; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgb(var(--f) / .45); background: var(--raised); opacity: 0; transition: opacity .15s; pointer-events: none; }
 .port .i { width: 9px; height: 9px; stroke-width: 2.2; }
 .port.n { left: calc(50% - 8px); top: -9px; } .port.s { left: calc(50% - 8px); bottom: -9px; } .port.e { right: -9px; top: calc(50% - 8px); } .port.w { left: -9px; top: calc(50% - 8px); }
@@ -188,7 +191,7 @@
 .stacked tr { display: grid; grid-template-columns: 1fr auto; padding: 6px 0; border-top: 1px solid var(--line); } .stacked td { border: 0; height: 20px; } .stacked td:last-child { grid-area: 1 / 2; } .stacked td:nth-child(n + 3):nth-child(-n + 4) { display: none; } .stacked td:first-child { order: 2; }
 
 /* the PDF and the issues pane */
-.pdf { position: absolute; inset: 0; background: rgb(var(--f) / .13); padding: 14px 18px 0; } .paper { aspect-ratio: 8.5 / 11; padding: 34px 46px; background: #fff; color: #1a1a1a; font: 400 12.3px/1.4 Arial, Helvetica, sans-serif; letter-spacing: 0; box-shadow: 0 2px 8px rgb(0 0 0 / .18); overflow: hidden; }
+.pdf { position: absolute; inset: 0; background: rgb(var(--f) / .13); padding: 14px 18px 0; } .paper { width: 720px; aspect-ratio: 210 / 297; zoom: .682; padding: 34px 46px; background: #fff; color: #1a1a1a; font: 400 12.3px/1.4 Arial, Helvetica, sans-serif; letter-spacing: 0; box-shadow: 0 2px 8px rgb(0 0 0 / .18); overflow: hidden; }
 .paper h3 { font-size: 21px; font-weight: 700; line-height: 1.2; text-align: center; } .contact { padding: 9px 0 3px !important; text-align: center; } .paper u { color: #1c4587; text-underline-offset: 1.5px; } .paper h5 { margin: 8px 0 4px; padding-bottom: 1px; border-bottom: 1px solid #b9b9b9; font-size: 12.8px; font-weight: 700; text-transform: uppercase; } .stack { color: #555; font-style: italic; }
 .paper .fresh { display: none; margin: 0 -6px; padding: 0 6px; border-radius: 3px; } .built .paper .fresh { display: block; animation: fresh 3s; } .job { display: flex; justify-content: space-between; } .paper ul { margin: 1px 0 5px 24px; list-style: disc; } .paper li { margin-bottom: 1px; }
 .paper mark { background: linear-gradient(#ffe48a, #ffe48a) 0 0 / var(--m, 0%) 100% no-repeat; color: inherit; } .paper .now { display: none; } .new .paper .was { display: none; } .new .paper .now { display: inline; }

@@ -4,7 +4,7 @@
 //
 // Script lines: `> prompt`, `^ prompt` (pasted at once), `>> ` (queued while it works), `$ command`,
 // `read|search|write path`, `edit path` with an indented diff, `agent Name: task`, `plan [x] a | [>] b`,
-// `ask command`, `planned` (the plan file was written), `think 2`, `wait 2`, `done`, `<< message` (from a peer, mid-turn), `here` (the page opens at this
+// `ask command` (or `ask plan.md`, the plan approval), `planned` (the plan file was written), `think 2`, `wait 2`, `done`, `<< message` (from a peer or an annotation, mid-turn; `\n` breaks a line in this and in `^`), `here` (the page opens at this
 // point and loops back to it; `age` and `tokens` count for what came before). Anything else is the agent talking. `[3s]` sets a duration.
 
 /* The CLIs' own colours. Claude Code: its dark and light themes. Codex: codex-rs/tui/src/style.rs. */
@@ -19,26 +19,27 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mix = (a, b, p) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - p) + parseInt(b.slice(i, i + 2), 16) * p).toString(16).padStart(2, '0')).join('');
 
 /* ---------- script -> timeline ---------- */
-function compile(src) {
+// `pace` shortens the agent's own work; typing and waiting keep their length.
+function compile(src, pace = 1) {
   const items = [], turns = [];
   let t = 0.4, turn = null, last = null, here;
-  const take = (s, d) => { const m = s.match(/\s*\[(\d+(?:\.\d+)?)s\]\s*$/); return m ? [s.slice(0, m.index), +m[1]] : [s, d]; };
+  const take = (s, d, k = pace) => { const m = s.match(/\s*\[(\d+(?:\.\d+)?)s\]\s*$/); return m ? [s.slice(0, m.index), m[1] * k] : [s, d * k]; };
   const open = () => { if (!turn) { turn = { t0: t, t1: Infinity }; turns.push(turn); } };
   const close = () => { if (turn) { t += 0.7; turn.t1 = t; items.push({ k: 'end', t0: t, t1: t, turn }); turn = null; } };
   const push = (k, d, o) => { const it = { k, t0: t, t1: t + d, ...o }; items.push(it); t += d; return it; };
   for (const raw of String(src || '').replace(/\r/g, '').split('\n')) {
     if (/^\s{2,}\S/.test(raw) && last && (last.k === 'say' || last.k === 'edit')) {
-      if (last.k === 'say') { last.lines.push(raw.trim()); const d = clamp(last.lines.join('').length / 170, 0.3, 4); t = last.t0 + d + 0.5; last.t1 = last.t0 + d; }
+      if (last.k === 'say') { last.lines.push(raw.trim()); const d = clamp(last.lines.join('').length / 170, 0.3, 4) * pace; t = last.t0 + d + 0.5; last.t1 = last.t0 + d; }
       else { const b = raw.slice(2); last.diff.push({ s: /^[+-]/.test(b) ? b[0] : ' ', x: /^[+-]/.test(b) ? b.slice(1).replace(/^ /, '') : b.replace(/^ {1,2}/, '') }); }
       continue;
     }
     const line = raw.trim(); if (!line || line[0] === '#') continue;
     let m; last = null;
     if (line === 'here') here = t;
-    else if ((m = line.match(/^<<\s*(.*)$/))) { open(); items.push({ k: 'sent', t0: t, t1: t, x: m[1] }); t += 0.8; }
+    else if ((m = line.match(/^<<\s*(.*)$/))) { open(); items.push({ k: 'sent', t0: t, t1: t, x: m[1].replaceAll('\\n', '\n') }); t += 0.8; }
     else if ((m = line.match(/^(>>|>|\^)\s*(.*)$/))) {
       if (m[1] !== '>>') close();
-      const [x, d] = take(m[2], clamp(m[2].length / 38, 0.7, 2.8));
+      const [x, d] = take(m[2].replaceAll('\\n', '\n'), clamp(m[2].length / 38, 0.7, 2.8), 1);
       t += 0.35;
       push('type', (m[1] === '^' ? 1.2 : d + 0.5), { x, dur: d, recall: m[1] === '^' });
       items.push({ k: 'sent', t0: t, t1: t, x, first: !turn }); const fresh = !turn; open(); t += fresh ? 1.2 : 0.8;
@@ -57,9 +58,9 @@ function compile(src) {
     else if ((m = line.match(/^ask\s+(.*)$/i))) { open(); const [x, d] = take(m[1], 2.6); push('ask', d, { x }); t += 0.3; }
     else if ((m = line.match(/^status\s+(.*)$/i))) { items.push({ k: 'status', t0: t, t1: t, x: m[1] }); }
     else if ((m = line.match(/^tip\s+(.*)$/i))) { items.push({ k: 'tip', t0: t, t1: t, x: m[1] }); }
-    else if ((m = line.match(/^(wait|think)\s+(\d+(?:\.\d+)?)s?$/i))) { if (m[1].toLowerCase() === 'think') { open(); push('think', +m[2], {}); } else t += +m[2]; }
+    else if ((m = line.match(/^(wait|think)\s+(\d+(?:\.\d+)?)s?$/i))) { if (m[1].toLowerCase() === 'think') { open(); push('think', m[2] * pace, {}); } else t += +m[2]; }
     else if (/^done$/i.test(line)) close();
-    else { open(); const x = line.replace(/^\*\s+/, ''); const d = clamp(x.length / 170, 0.3, 4); last = push('say', d, { lines: [x] }); t += 0.5; }
+    else { open(); const x = line.replace(/^\*\s+/, ''); const d = clamp(x.length / 170, 0.3, 4) * pace; last = push('say', d, { lines: [x] }); t += 0.5; }
   }
   close();
   return { items, turns, end: t, here };
@@ -84,6 +85,8 @@ function wrap(chars, w, w2 = w) {
   while (line.length && line[line.length - 1][0] === ' ') line.pop();
   lines.push(line); return lines;
 }
+// A sent or typed message, which keeps its own line breaks.
+const message = (text, w) => text.split('\n').flatMap((p) => wrap(rich(p, C.fg, C.fg), w));
 const segs = (chars, col) => { const o = []; chars.forEach(([ch, k], i) => { const p = o[o.length - 1]; if (p && p.k === k) p.t += ch; else o.push({ c: col + i, t: ch, k }); }); return o; };
 const S = (c, t, k, o) => ({ c, t, k, ...o });
 const run = (col, ...parts) => { const o = []; let c = col; for (const [t, k, x] of parts) { if (t) o.push({ c, t, k, ...x }); c += [...t].length; } o.end = c; return o; };
@@ -123,7 +126,7 @@ function claude(tl, t, o) {
   if (o.banner) blocks.push([[], run(11, ['Claude Code', C.fg], [' v' + o.version, C.dim]), cut(run(11, [o.model + ' with ' + o.effort + ' effort · ' + o.plan, C.dim]), cols), run(11, [o.cwd, C.dim]), []]);
   let live = [], ranAgents = false, hook = '', ask = null, think = 0;
   for (const it of now) {
-    if (it.k === 'sent') { blocks.push(wrap(rich(it.x, C.fg, C.fg), W).map((l, i) => { const r = (i ? [] : [S(0, '❯', C.dim)]).concat(segs(l, 2)); r.band = { x: 0, w: cols, bg: C.sent }; return r; })); if (it.first && t < it.t0 + 0.8) hook = 'UserPromptSubmit hooks… ' + (1 + Math.floor((t - it.t0) / 0.27)) + '/3'; }
+    if (it.k === 'sent') { blocks.push(message(it.x, W).map((l, i) => { const r = (i ? [] : [S(0, '❯', C.dim)]).concat(segs(l, 2)); r.band = { x: 0, w: cols, bg: C.sent }; return r; })); if (it.first && t < it.t0 + 0.8) hook = 'UserPromptSubmit hooks… ' + (1 + Math.floor((t - it.t0) / 0.27)) + '/3'; }
     else if (it.k === 'say') {
       let left = Math.floor(it.lines.join('').length * clamp((t - it.t0) / Math.max(0.01, it.t1 - it.t0), 0, 1)) + 1, b = [], first = true, prevList = false;
       for (const ln of it.lines) {
@@ -163,7 +166,7 @@ function claude(tl, t, o) {
       blocks.push(b);
     } else if (it.k === 'planned') {
       blocks.push([[S(0, '●', C.green), S(2, 'Updated plan', C.fg)], [S(2, '⎿', C.dim), S(5, '/plan to preview', C.dim)]]);
-    } else if (it.k === 'ask') { if (t < it.t1) ask = it; else blocks.push([clip([S(0, '●', C.green), S(2, 'Bash(' + it.x + ')', C.fg)], cols, C.fg), [S(2, '⎿', C.dim), S(5, 'Allowed', C.dim)]]); }
+    } else if (it.k === 'ask') { if (t < it.t1) ask = it; else if (!/\.md$/.test(it.x)) blocks.push([clip([S(0, '●', C.green), S(2, 'Bash(' + it.x + ')', C.fg)], cols, C.fg), [S(2, '⎿', C.dim), S(5, 'Allowed', C.dim)]]); }
     else if (it.k === 'think') think = Math.max(1, Math.round(it.t1 - it.t0));
     else if (it.k === 'end') blocks.push([[S(0, '✻', C.dim), S(2, o.pastWord + ' for ' + secs(before(tl, it.turn, o.age) + it.t0 - it.turn.t0) + ' · done ' + o.clockText, C.dim)]]);
   }
@@ -182,12 +185,12 @@ function claude(tl, t, o) {
   foot.push([]);
   if (ask) {
     const a = t - ask.t0; const r = [S(0, '', C.rule)]; r.rule = [[0, cols, C.code]];
-    if (/\.md$/.test(ask.x)) foot.push(r, [S(1, 'Ready to code?', C.code)], [], [S(1, 'Would you like to proceed?', C.fg)], [], [S(1, '❯', C.code), S(3, '1. Yes, and use auto mode', C.code)], [S(3, '2. Yes, manually approve edits', C.fg)], [S(3, '3. Tell Claude what to change', C.fg)], [], cut([S(1, 'ctrl-g to edit in canopy · ' + ask.x, C.dim)], cols));
+    if (/\.md$/.test(ask.x)) foot.push(r, [S(1, 'Ready to code?', C.code)], [], [S(1, "Here is Claude's plan:", C.fg)], ...o.preview.map((l) => cut([S(3, l, C.dim)], cols)), [], [S(1, 'Would you like to proceed?', C.fg)], [], [S(1, '❯', C.code), S(3, '1. Yes, and use auto mode', C.code)], [S(3, '2. Yes, manually approve edits', C.fg)], [S(3, '3. Tell Claude what to change', C.fg)], [], cut([S(1, 'ctrl+g to edit in canopy · ' + ask.x, C.dim)], cols));
     else foot.push(r, [S(1, 'Bash command', C.code)], [], cut([S(3, ask.x, C.fg)], cols), [], [S(1, 'Do you want to proceed?', C.fg)],
       [S(1, '❯', C.code), S(3, '1. Yes', a > (ask.t1 - ask.t0) - 0.5 ? C.green : C.code)], cut([S(3, "2. Yes, and don't ask again for this command", C.fg)], cols), [S(3, '3. No, and tell Claude what to do differently', C.fg)].map((s) => cut([s], cols)[0]), [], [S(1, 'Esc to cancel', C.dim)]);
   } else {
     const top = []; const h = typing && typing.recall ? 'History 99/100' : ''; if (h) { top.push(S(4, h, C.dim)); top.rule = [[0, 3, C.rule], [19, cols, C.rule]]; } else top.rule = [[0, cols, C.rule]]; foot.push(top);
-    const tx = typing ? prefix(t, typing) : '', ls = wrap(rich(tx, C.fg, C.fg), W);
+    const tx = typing ? prefix(t, typing) : '', ls = message(tx, W);
     ls.forEach((l, i) => { const r = segs(l, 2); if (!i) r.unshift(S(0, '❯', o.focused ? C.fg : C.dim)); if (i === ls.length - 1) r.cur = { c: 2 + l.length + (/ $/.test(tx) ? 1 : 0) }; foot.push(r); });
     const bot = []; bot.rule = [[0, cols, C.rule]]; foot.push(bot, []);
     const sep = [' · ', C.dim], [mark, label, ink] = o.mode === 'plan' ? ['⏸', ' plan mode on', C.plan] : ['⏵⏵', ' auto mode on', C.amber];
@@ -220,7 +223,7 @@ function codex(tl, t, o) {
   for (const it of now) {
     if (it.k === 'sent') {
       gap(); const f = { x: 0, w: cols, bg: C.xsent }; const pad = () => { const r = []; r.band = f; return r; }; body.push(pad());
-      wrap(rich(it.x, C.fg, C.fg), W - 2).forEach((l, i) => { const r = segs(l, i ? 4 : 2); if (!i) r.unshift(S(0, '›', C.dim)); r.band = f; body.push(r); }); body.push(pad()); prev = 'sent'; status = 'Working';
+      message(it.x, W - 2).forEach((l, i) => { const r = segs(l, i ? 4 : 2); if (!i) r.unshift(S(0, '›', C.dim)); r.band = f; body.push(r); }); body.push(pad()); prev = 'sent'; status = 'Working';
     } else if (it.k === 'say') {
       gap(); let left = Math.floor(it.lines.join('').length * clamp((t - it.t0) / Math.max(0.01, it.t1 - it.t0), 0, 1)) + 1, first = true, pli = false;
       for (const ln of it.lines) {
@@ -255,7 +258,7 @@ function codex(tl, t, o) {
   } else {
     const f = { x: 0, w: cols, bg: C.xinput }, pad = () => { const r = []; r.band = f; return r; }, tx = typing ? prefix(t, typing) : ''; foot.push(pad());
     if (!tx) { const r = [S(0, '›', C.fg), S(2, 'Ask Codex to do anything', C.xdim)]; r.band = f; r.cur = { c: 2, ch: 'A' }; foot.push(r); }
-    else { const ls = wrap(rich(tx, C.fg, C.fg), W - 2); ls.forEach((l, i) => { const r = segs(l, i ? 4 : 2); if (!i) r.unshift(S(0, '›', C.fg)); r.band = f; if (i === ls.length - 1) r.cur = { c: (i ? 4 : 2) + l.length + (/ $/.test(tx) ? 1 : 0) }; foot.push(r); }); }
+    else { const ls = message(tx, W - 2); ls.forEach((l, i) => { const r = segs(l, i ? 4 : 2); if (!i) r.unshift(S(0, '›', C.fg)); r.band = f; if (i === ls.length - 1) r.cur = { c: (i ? 4 : 2) + l.length + (/ $/.test(tx) ? 1 : 0) }; foot.push(r); }); }
     foot.push(pad());
     wrap([...rich(o.model + ' ' + o.effort, C.yellow), ...rich(' · ', D), ...rich(o.cwd, C.lime), ...(o.tokens ? rich(' · ' + Math.round(o.tokens / 1000) + 'K used', D) : []), ...(title ? [...rich(' · ', D), ...rich(title, C.pink)] : [])], W).forEach((l) => foot.push(segs(l, 2)));
     if (tx) foot.push(run(2, ['tab', C.fg], [' to queue message', D]));
@@ -318,9 +321,9 @@ function tick(now) {
 
 // Plays `script` in `el`. Only sessions on screen run. `onFrame(t, len)` follows its clock, so a scene
 // (a quote flying in) stays in step with what the agent types. `onState` hears 'work', 'need', 'done' and '' (nothing asked yet).
-export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, age = 0, tokens = 0, driven = false, onFrame, onState }) {
-  const o = { ...DEFAULTS[kind], mode, effort: 'medium', cols, rows, cwd, banner, focused, age, tokens };
-  const tl = compile(script), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
+export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, pace = 1, age = 0, tokens = 0, preview = [], driven = false, onFrame, onState }) {
+  const o = { ...DEFAULTS[kind], mode, effort: 'medium', cols, rows, cwd, banner, focused, age, tokens, preview };
+  const tl = compile(script, pace), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
   const from = tl.here ?? 0; // a session that opens mid-task stays mid-task
   let t = calm && !driven ? tl.end + 1 : from, clock = t, html = '', state;
   // The logo stays put: an icon redrawn with every frame would never finish loading.
@@ -343,6 +346,8 @@ export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '
     },
     step(dt) { clock += dt; t += dt; if (t > len) t = loop ? from : len; self.draw(); },
     seek(to) { t = to; self.draw(); },
+    // Back to where the page opened, unless a scene drives this clock.
+    restart() { if (!calm && !driven) self.seek(from); },
     resize(c, r) { if (c === o.cols && r === o.rows) return; o.cols = c; o.rows = r; self.draw(); },
     show(on) { if (calm) return; if (on && !playing.has(self)) { playing.add(self); if (playing.size === 1) requestAnimationFrame(tick); } else if (!on) playing.delete(self); },
   };

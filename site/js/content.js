@@ -4,7 +4,8 @@
 /* ---------- agent sessions (the script language is described in tui.js) ---------- */
 export const SESSIONS = {
   // Both of these open mid-task, long after they started, and then talk to each other (see HOOKS.release).
-  release: { kind: 'claude', age: 398, tokens: 214000, script: `> Get release 2.4 ready. One helper per part, then tell me what is left.
+  // Messages between the two arrive as herdr-core delivers them: a prompt in <hc from="..."> tags.
+  release: { kind: 'claude', age: 398, tokens: 214000, pace: .6, script: `> Get release 2.4 ready. One helper per part, then tell me what is left.
 agent Changes: List what changed since 2.3 [5s]
 agent Tests: Run the whole suite [6s]
 read CHANGELOG.md
@@ -16,23 +17,25 @@ edit services/api/refund.ts
   + }
 $ pnpm test refund [2s]
 * Refunds over the order total are refused now.
-edit apps/driver/about.tsx
-  - <Text>Version 2.3</Text>
-  + <Text>Version {app.version}</Text>
 $ pnpm test [4s]
-* 214 tests pass. I want a second pair of eyes on the refund before I call it done.
+* 214 tests pass.
+done
 here
-$ canopy send t2 "Read my refund diff" [1.6s]
-$ canopy wait t2 [5s]
-* Codex is right, two refunds at once can both pass the check. Locking the order row.
+wait 1.8
+> Before we tag 2.4, get a second pair of eyes on it. Ask Codex, I just wired it to you, to review my refund change. [4.4s]
+$ canopy send t2 "Review my refund diff" [2s]
+$ canopy wait t2 [9s]
+<< <hc from="t2 reviewer">Two refunds at once can both pass your check. Lock the order row.</hc>
+* Codex is right. Locking the order row.
 edit services/api/refund.ts
   - const order = await tx.get(orders, input.order);
   + const order = await tx.lock(orders, input.order);
-$ canopy send t2 "Fixed, please look again" [1.4s]
-$ canopy wait t2 [3.5s]
+$ canopy send t2 "Fixed, please look again" [2s]
+$ canopy wait t2 [7s]
+<< <hc from="t2 reviewer">No findings left.</hc>
 * Codex has no more findings. 2.4 is ready to tag.` },
 
-  search: { kind: 'codex', age: 371, tokens: 231000, script: `> Delivery search takes 900 ms on staging. Find out why.
+  search: { kind: 'codex', age: 371, tokens: 231000, pace: .6, script: `> Delivery search takes 900 ms on staging. Find out why.
 $ rg -n "searchDeliveries" services/api
 $ psql "$STAGING_URL" -c "explain analyze select ..." [2.4s]
 * It reads all 1.2 million rows on every key press. The address column has no index.
@@ -40,27 +43,24 @@ edit services/api/migrations/014_search.sql
   + create extension if not exists pg_trgm;
   + create index concurrently deliveries_address
   +   on deliveries using gin (address gin_trgm_ops);
-ask pnpm migrate --env staging [2s]
 $ pnpm bench search [2s]
 * Search now answers in 31 ms on staging.
-read apps/web/app/orders/search.tsx
-edit apps/web/app/orders/search.tsx
-  - onChange={(e) => search(e.target.value)}
-  + onChange={(e) => later(e.target.value, 150)}
-$ pnpm test search [2s]
-* It also waits for a pause in typing before asking.
-wait 6
-<< Read my refund diff
-$ git diff services/api/refund.ts [1.6s]
+done
+here
+wait 4
+<< <hc from="t1 lead">Review my refund diff</hc>
+$ git diff services/api/refund.ts [3s]
 * One finding. Two refunds at once can both pass your check. Lock the order row.
-$ canopy send t1 "Lock the order row, two refunds can race" [1.4s]
-wait 4.6
-<< Fixed, please look again
-$ git diff services/api/refund.ts [1.4s]
+$ canopy send t1 "Lock the order row, two refunds can race" [2s]
+done
+wait 3.2
+<< <hc from="t1 lead">Fixed, please look again</hc>
+$ git diff services/api/refund.ts [3s]
+$ canopy send t1 "No findings left" [2s]
 * No findings left.` },
 
   // From here on every session opens in the middle of its work (`here`), so nobody meets a first prompt.
-  eta: { kind: 'claude', age: 512, tokens: 164000, script: `> Rebuild the dispatch page: live map, driver routes, a badge on every stop.
+  eta: { kind: 'claude', age: 512, tokens: 164000, pace: .4, script: `> Rebuild the dispatch page: live map, driver routes, a badge on every stop.
 read apps/web/app/dispatch/page.tsx
 search routes(
 edit apps/web/app/dispatch/map.tsx
@@ -79,7 +79,7 @@ $ canopy pane read p4 [1.6s]
 * The page is up beside me and reads live data. Click anything you want changed.
 done
 wait 6
-^ @localhost:3000/dispatch tr "on time"  Marta is 12 minutes behind. This should say late.
+^ @http://localhost:3000/dispatch <Board> apps/web/app/dispatch/board.tsx:12 "tr"\\n\\nMarta is 12 minutes behind. This should say late.
 search on time
 read apps/web/lib/eta.ts
 * The badge compares against the time we promised in the morning, so it never sees a delay.
@@ -100,7 +100,7 @@ edit apps/web/app/dispatch/table.css
 $ canopy pane shot p4 [1.6s]
 * Everything fits now.` },
 
-  slide: { kind: 'claude', age: 744, tokens: 198000, script: `> Build the stop screen for drivers. Map on top, the note and one button below.
+  slide: { kind: 'claude', age: 744, tokens: 198000, pace: .4, script: `> Build the stop screen for drivers. Map on top, the note and one button below.
 read apps/driver/map/region.ts
 write apps/driver/stop.tsx +86
 write apps/driver/note.tsx +24
@@ -118,15 +118,15 @@ $ pnpm ios [1.8s]
 * It is running on iPhone 17 Pro, with today's route loaded.
 done
 wait 4
-^ iPhone 17 Pro, marked area at 24,766 354x64  Too easy to hit by accident. Make it a slide.
+^ @shots/iphone-17-pro.png\\nAnnotated screenshot\\n\\nToo easy to hit by accident. Make it a slide.
 read apps/driver/stop.tsx
 edit apps/driver/stop.tsx
   - <Button onPress={confirm}>Delivered</Button>
   + <Slide onDone={confirm}>Slide when delivered</Slide>
-$ canopy pane swipe p6 60 798 340 798 300 [2.2s]
+$ canopy pane swipe p6 60 798 340 798 300 [5s]
 * The slide works. Now the rest of the stop, the way a driver would.
-$ canopy pane tap p6 201 604 [2.2s]
-$ canopy pane type p6 "left with neighbour" [2.6s]
+$ canopy pane tap p6 201 604 [5s]
+$ canopy pane type p6 "left with neighbour" [6s]
 $ canopy pane read p6 [1.2s]
 * One more bug. The note is cut off after 12 letters.
 edit apps/driver/note.tsx
@@ -154,7 +154,7 @@ $ docker stats worker-1 --no-stream [2s]
 $ pnpm export:nightly --date yesterday [6s]
 * 1.2 million rows in 41 seconds, and the worker never went over 94 MB.` },
 
-  resume: { kind: 'claude', cwd: '~/resume', age: 188, tokens: 61000, script: `> Update my resume. Add wren, and make it fit one page again.
+  resume: { kind: 'claude', cwd: '~/resume', age: 188, tokens: 61000, pace: .4, script: `> Update my resume. Add wren, and make it fit one page again.
 read resume.typ
 read ~/wren/README.md
 $ git -C ~/wren log --oneline --since "1 year" | wc -l
@@ -170,7 +170,7 @@ $ typst compile resume.typ [2s]
 * Wren is on the page and it all fits. Mark anything that reads wrong.
 done
 wait 4.4
-^ resume.pdf, page 1  > Responsible for various improvements to the dispatch system.  What should I change here?
+^ @resume.pdf page 1\\n> Responsible for various improvements to the dispatch system.\\n\\nWhat should I change here?
 search dispatch notes/2025.md
 read notes/2025.md
 * That line says nothing. Your notes have the real numbers, so I will use them.
@@ -252,7 +252,7 @@ ask pnpm test refund --env staging [14s]
 $ pnpm test refund --env staging --repeat 200 [6s]
 * 200 of 200 on staging too.` },
 
-  plan: { kind: 'claude', mode: 'plan', age: 96, tokens: 48000, script: `> Add partial refunds. Plan it first.
+  plan: { kind: 'claude', mode: 'plan', age: 96, tokens: 48000, preview: ['Partial refunds', '', '1. Store an amount with every refund.', '2. Lock the order while a refund runs.', '3. Refuse a refund larger than what is left.', '4. Add an amount field to the refund dialog.', '5. Show past refunds on the order page.'], script: `> Add partial refunds. Plan it first.
 read services/api/refund.ts
 search refund
 read apps/web/app/orders/refund.tsx
@@ -270,8 +270,9 @@ read services/api/webhooks/stripe.ts [1.4s]
 * Stripe already takes an amount. What is missing is a lock on the order, that is what went wrong in March.
 think 2
 planned
-wait 7
-<< Also refuse it after 90 days.
+ask partial-refunds.md [3s]
+wait 6
+<< @partial-refunds.md:9\\n"Refuse a refund larger than what is left."\\n\\nAlso refuse it after 90 days.
 read services/api/orders.ts [1.2s]
 think 1.3
 planned
@@ -508,29 +509,30 @@ export const TREE = [
 export const COMPOSE = [
   '{g|postgres-1}  | LOG:  database system is ready to accept connections',
   '{c|redis-1}     | * Ready to accept connections tcp',
-  '{y|api-1}       | listening on :4000',
   '{m|worker-1}    | waiting for jobs',
+  "{y|api-1}       | {y|WARNING:}  WatchFiles detected changes in 'refunds.py'",
+  '{y|api-1}       | {g|INFO:}     Shutting down',
+  '{y|api-1}       | {g|INFO:}     Application startup complete.',
+  // Requests from here on: these repeat.
   '{y|api-1}       | GET  /routes/today        {g|200}  12ms',
   '{y|api-1}       | POST /stops/8412/arrive   {g|201}  18ms',
   '{m|worker-1}    | job eta.recalculate 8412  {g|done} 41ms',
-  '{c|redis-1}     | * Background saving started by pid 24',
+  '{y|api-1}       | PUT  /stops/8412/note     {g|200}  14ms',
   '{y|api-1}       | GET  /deliveries?q=mill   {g|200}  31ms',
   '{m|worker-1}    | job receipt.send 8409     {g|done} 212ms',
   '{y|api-1}       | POST /refunds             {r|409}   9ms',
-  '{g|postgres-1}  | LOG:  checkpoint complete: wrote 118 buffers',
-  '{y|api-1}       | GET  /metrics             {g|200}   2ms',
-  '{m|worker-1}    | job export.nightly        {g|done} 3.8s',
+  '{y|api-1}       | PUT  /drivers/6/location  {g|200}   6ms',
 ];
 export const NEXT = [
-  '{d|$} pnpm dev', '', '  {b|▲ Next.js 16.1.0} (Turbopack)', '  - Local:    http://localhost:3000', '  - Network:  http://192.168.1.24:3000', '',
-  '{g|✓} Ready in 612ms', '{d|○} Compiling /dispatch ...', '{g|✓} Compiled /dispatch in 840ms',
-  'GET /dispatch {g|200} in 46ms', 'GET /api/routes {g|200} in 18ms', '{g|✓} Compiled in 74ms', 'GET /dispatch {g|200} in 31ms', 'GET /orders/8412 {g|200} in 52ms', '{g|✓} Compiled in 61ms',
+  '{d|$} pnpm dev', '  {b|▲ Next.js 16.1.0} (Turbopack)', '  - Local:    http://localhost:3000', '{g|✓} Ready in 612ms', '{g|✓} Compiled /dispatch in 840ms',
+  // Requests from here on: these repeat.
+  'GET /dispatch {g|200} in 46ms', 'GET /api/routes {g|200} in 18ms', 'PUT /api/stops/8412 {g|200} in 24ms', 'GET /orders/8412 {g|200} in 52ms', 'POST /api/refunds {r|409} in 12ms', 'PUT /api/drivers/6 {g|200} in 21ms',
 ];
 export const TESTS = [
   '{d|$} pnpm test --watch', '', '{g|✓} eta.test.ts {d|(9 tests)} 41ms', '{g|✓} refund.test.ts {d|(14 tests)} 188ms', '{g|✓} queue.test.ts {d|(11 tests)} 63ms', '{g|✓} search.test.ts {d|(6 tests)} 97ms', '',
-  ' Test Files  {g|4 passed} (4)', '      Tests  {g|40 passed} (40)', '   Duration  1.24s', '', '{g| PASS } Waiting for file changes...',
+  'Test Files  {g|4 passed} (4)', 'Tests       {g|40 passed} (40)', 'Duration    1.24s', '', '{g|PASS} Waiting for file changes...',
   // Saves by the agents keep it running from here.
-  '', '{c| RERUN } services/api/refund.ts', '{g|✓} refund.test.ts {d|(15 tests)} 176ms', '      Tests  {g|41 passed} (41)', '', '{c| RERUN } apps/web/lib/eta.ts', '{g|✓} eta.test.ts {d|(9 tests)} 38ms', '      Tests  {g|41 passed} (41)',
+  '', '{c|RERUN} services/api/refund.ts', '{g|✓} refund.test.ts {d|(15 tests)} 176ms', 'Tests       {g|41 passed} (41)', '', '{c|RERUN} apps/web/lib/eta.ts', '{g|✓} eta.test.ts {d|(9 tests)} 38ms', 'Tests       {g|41 passed} (41)',
 ];
 export const NOTE = `Before 2.4 goes out
 

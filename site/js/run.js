@@ -7,34 +7,30 @@ import { FILES } from './content.js';
 import { calm } from './tui.js';
 import * as P from './parts.js';
 
-// id: [mess x, mess y, width, height, caption under it once the panes stand in line]
+// id: [mess x, mess y, width, height]
 const PANES = {
-  release: [-870, -480, 578, 679, 'these are the real CLIs', 'they use your own login, the way they do in your terminal'],
-  search: [-230, -620, 578, 605, 'one writes, the other reviews', 'wire two agents and they talk. Claude Code and Codex, or two of the same'],
-  eta: [10, -1360, 544, 642, 'it lands with your agent', 'with the element, its styles and a picture'],
-  web: [-990, -1240, 920, 640, 'click what is wrong and say why', 'the page stays live. the agent checks it at a phone\'s size too'],
-  slide: [-1620, -1340, 544, 679, 'it fixes it, then tries it like a person', 'it taps, types and swipes through the stop before it says done'],
-  phone: [-2080, -1250, 380, 762, 'draw on the bug', 'a real iOS simulator on your canvas. needs Xcode'],
-  compose: [400, -610, 560, 330],
-  next: [990, -640, 420, 330],
-  tests: [1010, -250, 420, 266, 'servers next to the code', 'logs, dev server and tests, all in one look'],
-  worker: [1480, -740, 660, 642, 'wire the logs to an agent', 'then just ask it what went wrong'],
-  pdf: [-2300, -400, 760, 762, 'highlight the line you mean', 'the agent gets the page number too. your PDF is not changed'],
-  resume: [-1470, -560, 544, 605, 'it is not only for code', 'the agent rewrites the source, the page beside it updates'],
-  note: [590, -1220, 480, 360, 'wire in a note', 'the agent can read and add to it, but can\'t erase your words'],
-  file: [1690, -1270, 480, 360, 'and the file it is about', 'open it, edit it, leave it on the canvas'],
-  offline: [1100, -1360, 544, 642, 'a wire is all the context it needs', 'the agent sees every pane you connect'],
-  maker: [150, 130, 544, 605, 'make the pane you are missing', 'ask an agent, or clone the repo and write your own'],
-  linear: [780, 100, 600, 420, 'it wires like any other', 'other agents find it and read the same issues you do'],
+  release: [-870, -480, 578, 540], search: [-230, -620, 578, 540], eta: [10, -1360, 544, 430], web: [-990, -1240, 920, 640],
+  slide: [-1620, -1340, 544, 470], phone: [-2080, -1250, 380, 762], compose: [400, -610, 600, 390], next: [990, -640, 460, 330], tests: [1010, -250, 460, 300],
+  worker: [1480, -740, 600, 610], pdf: [-2300, -400, 527, 762], resume: [-1470, -560, 544, 430], note: [590, -1220, 480, 300], file: [1690, -1270, 480, 300],
+  offline: [1100, -1360, 544, 644], maker: [150, 130, 544, 520], linear: [780, 100, 600, 520],
 };
-// Left to right. An array inside a group is a column, stacked top to bottom (not on a narrow screen).
-const GROUPS = [['release', 'search'], ['eta', 'web'], ['slide', 'phone'], [['next', 'tests'], 'worker', 'compose'], ['pdf', 'resume'], [['note', 'file'], 'offline'], ['maker', 'linear']];
-// Captions that stand beside their pane instead of under it, where the screen is wide enough.
-const SIDES = { note: 'left', file: 'left', offline: 'right' };
-const CAP = 250; // a side caption's width on screen
-const WIRES = [['release', 'search'], ['web', 'eta'], ['phone', 'slide'], ['compose', 'worker'], ['pdf', 'resume'], ['note', 'offline'], ['file', 'offline'], ['maker', 'linear']];
+// Left to right. An array inside a group is a column, stacked top to bottom (not on a narrow screen). 'text' is
+// where the group's words stand: a column of their own, or on top of the column they share.
+const GROUPS = [['text', 'release', 'search'], [['text', 'eta'], 'web'], [['text', 'slide'], 'phone'], [['next', 'tests'], 'worker', ['text', 'compose']], ['pdf', ['text', 'resume']], ['text', ['note', 'file'], 'offline'], ['text', 'maker', 'linear']];
+// The words for each group: [what, more about it].
+const WORDS = [
+  [['bring your favourite CLIs', 'put any of them on the canvas'], ['draw a wire between them', 'they talk and work together. one writes, the other reviews']],
+  [['click what is wrong and say why', 'the page stays live'], ['it lands with your agent', 'with the element, its styles and a picture. it fixes it and checks at a phone\'s size too']],
+  [['draw on the bug', 'a real iOS simulator on your canvas. needs Xcode'], ['it fixes it, then tries it like a person', 'it taps, types and swipes through the stop before it says done']],
+  [['servers next to the code', 'logs, dev server and tests, all in one look'], ['wire them to an agent', 'then just ask it what went wrong']],
+  [['highlight the line you mean', 'the agent gets the page number too. your PDF is not changed'], ['it is not only for code', 'the agent rewrites the source, the page beside it updates']],
+  [['a wire is all the context it needs', 'the agent sees every pane you connect'], ['wire in a note', 'the agent can read and add to it, but can\'t erase your words'], ['and the file it is about', 'open it, edit it, leave it on the canvas']],
+  [['make the pane you are missing', 'ask an agent, or clone the repo and write your own'], ['it wires like any other', 'other agents find it and read the same issues you do']],
+];
+const TEXT = 300; // the width on screen of words that have a column to themselves
+const WIRES = [['release', 'search'], ['web', 'eta'], ['phone', 'slide'], ['compose', 'worker'], ['next', 'worker'], ['tests', 'worker'], ['pdf', 'resume'], ['note', 'offline'], ['file', 'offline'], ['maker', 'linear']];
 const BODY = {
-  release: { agent: 'claude', sub: 'release 2.4', st: 'work' }, search: { agent: 'codex', sub: 'slow search' }, eta: { agent: 'claude', sub: 'late badge' }, slide: { agent: 'claude', sub: 'confirm button' },
+  release: { agent: 'claude', sub: 'release 2.4', st: 'work' }, search: { agent: 'codex', sub: 'review' }, eta: { agent: 'claude', sub: 'late badge' }, slide: { agent: 'claude', sub: 'confirm button' },
   worker: { agent: 'codex', sub: 'worker restarts' }, resume: { agent: 'claude', sub: 'resume' }, offline: { agent: 'claude', sub: 'offline updates' }, maker: { agent: 'claude', sub: 'a new pane' },
   web: { icon: 'i-globe', title: 'Dispatch', sub: 'localhost:3000/dispatch', acts: P.webActs, body: `<div class="web">${P.dispatch}</div>` },
   phone: { icon: 'i-phone', title: 'iPhone 17 Pro', sub: 'iOS 27', body: `<div class="sim" style="--k:.775">${P.driver()}</div>` },
@@ -51,28 +47,35 @@ export const frame = (V = innerHeight) => {
   return { x, w: W - 2 * x, h: W < 900 ? V * .62 : Math.min(V - 32, 900) };
 };
 
-// The panes lined up, every group standing on y = 0. A stop is where the camera rests: the middle of a group
-// and of the captions under it.
-function lineUp(at, small, z) {
-  const row = {}, order = [], stops = [];
+// The panes lined up, every group standing on y = 0 with its words at the top. A stop is where the camera
+// rests: the middle of a group. `words` are the elements holding each group's text.
+function lineUp(at, words, small, z, W) {
+  const row = {}, order = [], stops = [], text = [];
   let right = 0;
-  for (const g of GROUPS) {
-    const cols = g.flatMap((col) => (small ? [col].flat() : [col])).map((col) => [col].flat());
-    const beside = !small && g.flat().some((id) => SIDES[id]), pad = beside ? (CAP + 48) / z : 0;
+  GROUPS.forEach((g, k) => {
+    const cols = small ? ['text', ...g.flat().filter((id) => id !== 'text')].map((id) => [id]) : g.map((col) => [col].flat());
     const from = right;
     let tall = 0;
-    right += pad;
     for (const stack of cols) {
+      const ids = stack.filter((id) => id !== 'text'), worded = ids.length < stack.length;
+      const own = small ? W - 40 : TEXT, width = ids.length ? Math.max(...ids.map((id) => at[id].w)) : own / z;
       let y = 0;
-      for (const id of [...stack].reverse()) { row[id] = [right, y - at[id].h]; y -= at[id].h + 44; order.push(id); }
+      for (const id of [...ids].reverse()) { row[id] = [right, y - at[id].h]; y -= at[id].h + 44; order.push(id); }
+      if (worded) {
+        words[k].style.width = `${ids.length ? Math.min(width * z, 440) : own}px`;
+        const h = words[k].offsetHeight / z;
+        text[k] = { x: right, h };
+        y -= h + 44;
+      }
       tall = Math.max(tall, -y - 44);
-      right += at[stack[0]].w + 96;
+      right += width + 96;
     }
-    right += pad - 96;
-    stops.push({ x: (from + right) / 2, y: small ? -381 + 80 / z : (-tall + (beside ? 0 : 84 / z)) / 2 });
+    text[k].y = small ? -381 - text[k].h / 2 : -tall;
+    right -= 96;
+    stops.push({ x: (from + right) / 2, y: small ? -381 + 80 / z : -tall / 2 });
     right += 260;
-  }
-  return { row, order, stops, right: right - 260 };
+  });
+  return { row, order, stops, text, right: right - 260 };
 }
 
 export function run(lenis) {
@@ -84,21 +87,24 @@ export function run(lenis) {
   const root = win.querySelector('.canvas'), at = {};
   for (const id of ids) { const [x, y, w, h] = PANES[id]; at[id] = { x, y, w, h }; }
   const canvas = new Canvas(root, at, WIRES), mess = Object.fromEntries(ids.map((id) => [id, [PANES[id][0], PANES[id][1]]]));
-  const caps = ids.filter((id) => PANES[id][4]).map((id) => {
-    const p = pin.appendChild(document.createElement('p'));
-    p.className = 'cap';
-    p.innerHTML = `${PANES[id][4]} <span class="quiet">${PANES[id][5]}</span>`;
-    return [id, p];
+  const words = WORDS.map((list) => {
+    const block = pin.appendChild(document.createElement('div'));
+    block.className = 'cap';
+    block.innerHTML = list.map(([what, more]) => `<p>${what} <span class="quiet">${more}</span></p>`).join('');
+    return block;
   });
   const part = Object.fromEntries(['.side', '.orch', '.tabs', '.lights', '.tools', '.chips', '.editor'].map((s) => [s, win.querySelector(s)]));
 
-  let W, V, z, hero, heroCam, messCam, plan, small, row, order, stops, right, moved = false, state = {};
+  let W, V, z, hero, heroCam, messCam, plan, small, row, order, stops, text, right, at0, moved = false, state = {};
   const layout = () => {
     W = innerWidth; V = pin.clientHeight; small = W < 900;
-    // Small enough that every group fits, with its side captions if it has them.
-    const widths = GROUPS.map((g) => [g.reduce((sum, col) => sum + PANES[[col].flat()[0]][2] + 96, -96), g.flat().some((id) => SIDES[id]) ? 2 * (CAP + 24) : 0]);
-    z = small ? Math.min((V - 210) / 762, (W - 40) / 578) : Math.min(1.12, (V - 226) / 762, ...widths.map(([w, caps]) => (W - 64 - caps) / w));
-    ({ row, order, stops, right } = lineUp(at, small, z));
+    // Small enough that every group fits, words and all.
+    const widths = GROUPS.map((g) => {
+      const cols = g.filter((col) => col !== 'text'), own = cols.length < g.length ? TEXT : 0;
+      return (W - 64 - own) / (cols.reduce((sum, col) => sum + Math.max(...[col].flat().map((id) => PANES[id]?.[2] ?? 0)) + 96, own ? 0 : -96));
+    });
+    z = small ? Math.min((V - 210) / 762, (W - 40) / 578) : Math.min(1.12, (V - 130) / 790, ...widths);
+    ({ row, order, stops, text, right } = lineUp(at, words, small, z, W));
     plan = { hold: .12 * V, grow: .75 * V, mess: .7 * V, line: 1.15 * V, pan: small ? right * z * 1.05 : (stops.length - 1) * 1.05 * V, rest: .35 * V };
     run.style.height = `${Object.values(plan).reduce((a, b) => a + b) + V}px`;
     hero = frame(V);
@@ -128,7 +134,7 @@ export function run(lenis) {
       at[id].y = lerp(mess[id][1], row[id][1], p);
     });
     const n = stops.length - 1, q = pan * n, i = Math.min(n - 1, Math.floor(q)), f = q - i;
-    const e = lerp(f, inOut(f), .8), x = small ? lerp(289, right - 300, pan) : lerp(stops[i].x, stops[i + 1].x, e);
+    const e = lerp(f, inOut(f), .8), x = small ? lerp((W - 40) / z / 2, right - 300, pan) : lerp(stops[i].x, stops[i + 1].x, e);
     const rowCam = { x, z, y: lerp(stops[i].y, stops[i + 1].y, e) };
     canvas.cam = line > 0 ? mixCam(messCam, rowCam, inOut(line)) : mixCam(heroCam, messCam, grow);
     canvas.render();
@@ -136,16 +142,16 @@ export function run(lenis) {
     const title = step(grow, .8, 1) * (1 - step(line, 0, .3));
     head.style.opacity = title;
     head.style.transform = `translateY(${(1 - title) * 20}px)`;
-    const show = step(line, .82, 1), floor = V / 2 - canvas.cam.y * canvas.cam.z + 22;
-    for (const [id, p] of caps) {
-      const left = (at[id].x - canvas.cam.x) * canvas.cam.z + W / 2, on = show && left > -700 && left < W + 100, side = !small && SIDES[id];
-      const wide = at[id].w * canvas.cam.z, x = side === 'left' ? left - CAP - 24 : side === 'right' ? left + wide + 24 : left + 4;
-      const whole = !side || (x >= 0 && x + CAP <= W); // a neighbour's side caption never shows half a sentence
-      p.style.visibility = on && whole ? '' : 'hidden';
-      if (!on || !whole) continue;
-      const y = side ? (at[id].y - canvas.cam.y) * canvas.cam.z + V / 2 + 8 : floor;
-      Object.assign(p.style, { opacity: show, width: `${side ? CAP : Math.min(wide, small ? W - 48 : 460)}px`, transform: `translate(${x}px,${y}px)` });
-    }
+    const show = step(line, .82, 1);
+    words.forEach((block, k) => {
+      const x = (text[k].x - canvas.cam.x) * canvas.cam.z + W / 2, y = (text[k].y - canvas.cam.y) * canvas.cam.z + V / 2;
+      const on = show && x > -500 && x < W && (small || (x >= 0 && x + block.offsetWidth <= W)); // never half a sentence
+      block.style.visibility = on ? '' : 'hidden';
+      if (on) Object.assign(block.style, { opacity: show, transform: `translate(${x}px,${y}px)` });
+    });
+    // A group that comes to rest starts its scene over, so it is seen from the first key.
+    const near = line === 1 && Math.abs(q - Math.round(q)) < .12 ? Math.round(q) : -1;
+    if (near !== at0 && near >= 0) { at0 = near; for (const id of GROUPS[near].flat(2)) canvas.panes[id]?.el.querySelector('.tui')?.tui?.restart(); }
   }
 
   // The window answers: panes drag, the empty canvas pans, a pinch zooms, files open.
