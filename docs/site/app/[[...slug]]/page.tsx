@@ -20,7 +20,7 @@ export default async function Page({ params }: Props) {
   const [previous, next] = at < 0 ? [] : [order[at - 1], order[at + 1]];
   const toc = page.data.toc.map((h) => ({ ...h, title: text(h.title) }));
   return (
-    <DocsPage toc={toc.length > 1 ? toc : []} breadcrumb={{ enabled: false }} footer={{ enabled: false }}>
+    <DocsPage toc={toc.length > 1 ? toc : []} breadcrumb={{ enabled: false }} footer={{ enabled: false }} tableOfContentPopover={{ enabled: false }}>
       <div className="doc">
         <header className="head"><h1>{lowercase(page.data.title)}</h1><CopyPrompt url={`/canopy/docs${markdownUrl(page)}`} /></header>
         <Body components={components} />

@@ -62,7 +62,7 @@
 }
 .apple { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 
-html { scroll-behavior: smooth; scroll-padding-top: 8rem; background: var(--paper); }
+html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; background: var(--paper); }
 body {
   font: 450 1rem/1.6 var(--font);
   letter-spacing: -0.006em;
@@ -79,7 +79,7 @@ body {
   transition: text-decoration-color 150ms ease;
 }
 /* The stock layout sets a few words heavier; the site has one weight. */
-:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc, [data-toc-popover]) * { font-weight: 450; }
+:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc) * { font-weight: 450; }
 
 /* The frame. The grid sits inside the gutters, and the bar reaches back out to the window's edges. */
 #nd-notebook-layout { --fd-layout-width: 100%; --fd-header-height: 3.5rem; padding-inline: var(--gutter); }
@@ -204,27 +204,17 @@ body {
   .release .when { position: sticky; top: calc(var(--fd-docs-row-3) + 1.25rem); }
 }
 
-/* "On this page": a rail at the right with the part on screen lit, and a row under the bar where there is no room for it. */
-:is(#nd-toc, [data-toc-popover]) {
-  --color-fd-primary: var(--cobalt);
+/* "On this page": a rail at the right, its lit part following the reader. Hidden where there is no room for it. */
+#nd-toc {
+  padding: 2.75rem 0 2rem;
   & a { color: var(--quiet); font-size: 0.875rem; line-height: 1.4; }
   & a[data-active="true"] { color: var(--ink); }
 }
-#nd-toc { padding: 2.75rem 0 2rem; }
 #toc-title { margin-bottom: 0.5rem; color: var(--quieter); }
-#toc-title svg { display: none; }
+/* A plain line: no icon by the title, no dot at the line's end. */
+#toc-title svg, #nd-toc .size-1 { display: none; }
 /* The rail is drawn 8px into its list; this puts it under the title's edge. */
-#toc-title + *, [data-toc-popover-content] > div > * { margin-left: -8px; }
-[data-toc-popover] {
-  margin-inline: calc(-1 * var(--gutter));
-  & > header { background: var(--paper); }
-  /* Until a section is on screen the row repeats the page's title, which is right below it. */
-  & [data-toc-popover-trigger] span > span:first-child { font-size: 0; }
-  & [data-toc-popover-trigger] span > span:first-child::before { content: "on this page"; font-size: 0.875rem; }
-  & [data-toc-popover-trigger] { height: 2.75rem; padding-inline: var(--gutter); }
-  & [data-toc-popover-content] > div { padding-inline: var(--gutter); }
-}
-@media (max-width: 1279.98px) { #nd-notebook-layout:has([data-toc-popover]) { --fd-toc-popover-height: 2.75rem; } }
+#toc-title + * { margin-left: -8px; }
 
 @media (max-width: 767.98px) {
   #nd-sidebar-mobile { padding-inline: 1.25rem; font-size: 1rem; }
@@ -234,7 +224,6 @@ body {
   #nd-sidebar-mobile a[data-active] { min-height: 2.75rem; }
   .copy { height: 2.75rem; }
   .bar .icon:last-child { margin-right: -0.8rem; }
-  [data-toc-popover] a { padding-block: 0.75rem; }
   /* A setting reads as its key and default on one line, with the meaning below. */
   .settings thead { display: none; }
   .settings tr { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; padding-block: 0.8rem; border-bottom: 1px solid var(--line); }
@@ -246,16 +235,18 @@ body {
   .bar .narrow { display: none; }
   #nd-notebook-layout { --fd-sidebar-width: 14.5rem; }
   #nd-page { padding: 2.5rem 0 6rem 3rem; }
-  [data-toc-popover] { margin-left: 3rem; }
-  [data-toc-popover] :is([data-toc-popover-trigger], [data-toc-popover-content] > div) { padding-left: 0; }
+}
+/* The stock layout waits for 1280px to show the rail. */
+@media (min-width: 1024px) {
+  #nd-notebook-layout:has(#nd-toc) { --fd-toc-width: 11rem; }
+  #nd-toc { display: flex; padding-left: 1.5rem; }
 }
 @media (min-width: 1280px) {
-  html { scroll-padding-top: 5.5rem; }
-  #nd-notebook-layout { --fd-toc-width: 14rem; }
+  #nd-notebook-layout:has(#nd-toc) { --fd-toc-width: 14rem; }
   #nd-page { padding-left: 4rem; }
 }
 @media (hover: hover) {
-  :is(.bar .icon, .copy, #nd-toc a, [data-toc-popover] a, #nd-sidebar a, #nd-sidebar-mobile a):hover { color: var(--ink); }
+  :is(.bar .icon, .copy, #nd-toc a, #nd-sidebar a, #nd-sidebar-mobile a):hover { color: var(--ink); }
   .copy:hover { background: var(--stage); }
   .get:hover { opacity: 0.85; }
   .link:hover, .end a:hover { text-decoration-color: currentColor; }
