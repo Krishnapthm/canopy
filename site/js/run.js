@@ -18,7 +18,7 @@ const PANES = {
   compose: [400, -610, 560, 330],
   next: [990, -640, 420, 330],
   tests: [1010, -250, 420, 266, 'servers next to the code', 'logs, dev server and tests, all in one look'],
-  worker: [1480, -740, 544, 642, 'wire the logs to an agent', 'then just ask it what went wrong'],
+  worker: [1480, -740, 660, 642, 'wire the logs to an agent', 'then just ask it what went wrong'],
   pdf: [-2300, -400, 760, 762, 'highlight the line you mean', 'the agent gets the page number too. your PDF is not changed'],
   resume: [-1470, -560, 544, 605, 'it is not only for code', 'the agent rewrites the source, the page beside it updates'],
   note: [590, -1220, 480, 360, 'wire in a note', 'the agent can read and add to it, but can\'t erase your words'],
@@ -32,7 +32,7 @@ const GROUPS = [['release', 'search'], ['eta', 'web'], ['slide', 'phone'], [['ne
 // Captions that stand beside their pane instead of under it, where the screen is wide enough.
 const SIDES = { note: 'left', file: 'left', offline: 'right' };
 const CAP = 250; // a side caption's width on screen
-const WIRES = [['release', 'search'], ['web', 'eta'], ['phone', 'slide'], ['compose', 'worker'], ['next', 'tests'], ['pdf', 'resume'], ['note', 'offline'], ['file', 'offline'], ['next', 'worker'], ['tests', 'worker'], ['maker', 'linear']];
+const WIRES = [['release', 'search'], ['web', 'eta'], ['phone', 'slide'], ['compose', 'worker'], ['pdf', 'resume'], ['note', 'offline'], ['file', 'offline'], ['maker', 'linear']];
 const BODY = {
   release: { agent: 'claude', sub: 'release 2.4', st: 'work' }, search: { agent: 'codex', sub: 'slow search' }, eta: { agent: 'claude', sub: 'late badge' }, slide: { agent: 'claude', sub: 'confirm button' },
   worker: { agent: 'codex', sub: 'worker restarts' }, resume: { agent: 'claude', sub: 'resume' }, offline: { agent: 'claude', sub: 'offline updates' }, maker: { agent: 'claude', sub: 'a new pane' },
@@ -144,7 +144,7 @@ export function run(lenis) {
       p.style.visibility = on && whole ? '' : 'hidden';
       if (!on || !whole) continue;
       const y = side ? (at[id].y - canvas.cam.y) * canvas.cam.z + V / 2 + 8 : floor;
-      Object.assign(p.style, { opacity: show, width: `${side ? CAP : Math.min(wide, small ? W - 48 : 460)}px`, textAlign: side === 'left' ? 'right' : '', transform: `translate(${x}px,${y}px)` });
+      Object.assign(p.style, { opacity: show, width: `${side ? CAP : Math.min(wide, small ? W - 48 : 460)}px`, transform: `translate(${x}px,${y}px)` });
     }
   }
 
