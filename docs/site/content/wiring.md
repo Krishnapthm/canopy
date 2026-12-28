@@ -7,13 +7,11 @@ Ask an agent to check its own work and it tends to like what it sees. It remembe
 
 So you want two agents, and without canopy you become the messenger: copy the diff from one terminal, paste it in the other, carry the answer back. A wire takes you out of the middle. It is a line you draw between two panes, and it lets the agents in them talk to each other.
 
-![Claude Code adds rate limiting and asks Codex, wired to it, for a review. Codex answers with one finding, Claude Code fixes it, and Codex has no findings left](shots/wire)
+![The pointer drags a dot from a Claude Code pane onto a Codex pane and a wire stays between them. Claude Code asks for a review over it, and Codex answers with one finding](shots/wire)
 
 ## draw
 
 Hover a pane until the **+** dots appear on its sides, then drag one onto another pane. If you would rather not hold the drag, click the dot and then click the other pane.
-
-![The pointer drags a dot from the side of a Claude Code pane onto a Codex pane, and a line stays between them](shots/wire-draw)
 
 **Connect** on the toolbar shows the dots on every pane at once. From the keyboard, select a pane in canvas mode, press `c`, move with `h` `j` `k` `l`, then press `Enter`.
 

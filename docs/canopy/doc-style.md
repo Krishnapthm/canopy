@@ -97,7 +97,12 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - A picture is drawn live from the landing page's parts, never a screenshot. It is a file in
   `docs/site/scenes/` with a line in its `index.ts`. `kit.js` has the docked window, the close-up,
   the agents and the clock. A part the site lacks goes in `site/js/parts.js`, drawn from the app.
-- Full windows use the docked layout, with the traffic lights. Anything smaller is a close-up.
+- Shoot it like a product in an old car catalog: the subject, large and lit, with room around it and
+  nothing else. A feature on the canvas shows only its panes and controls, with no window, sidebar,
+  toolbar or traffic lights. Wiring is two panes, their dots and the wire.
+- Panes are whole and their text is easy to read. When it gets tight, make the picture taller, never the text smaller.
+- One picture per idea. Two that tell the same story become one.
+- Only a page about the window itself shows the window, in the docked layout.
 - It shows only what the app does. Check colors, labels and motion against the app's code.
 - Loops are slow enough to read and rest on their last frame. Pictures can't be selected, dragged or clicked.
 - Files in `public/shots` are the old pictures. Draw a page's pictures when you touch it, then delete its files.
