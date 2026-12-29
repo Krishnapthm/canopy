@@ -1,78 +1,66 @@
 ---
 title: when something breaks
-description: Common problems and the quickest way out of each.
+description: Common problems, the way out of each, and how to report a bug.
 ---
 
-Find the symptom that matches yours.
+Find the symptom that matches yours. `canopy status` prints what the open window shows and any errors it has.
 
-## herdr-core missing
+## what to do when canopy asks for herdr-core
 
-Follow the install steps canopy shows, or click **I have it somewhere** to point it at `hc`. If it asks for a newer one, run `hc update` and click **Retry**.
+[herdr-core](https://herdr.dev/core) runs your terminals. If canopy cannot find it, run the install command it shows, or click **I have it somewhere** to point at `hc`. If it asks for a newer one, run `hc update`, which keeps your terminals running, and click **Retry**. If it says canopy is the older one, [update canopy](updating).
 
-## nothing opens
+## when canopy does not open
 
 Run `canopy` in a terminal and read the error.
 
-## CLI fails
+## when a canopy command fails
 
-`canopy ls` and `canopy do` talk to the running window, so open canopy first.
+Commands such as `canopy ls` and `canopy do` talk to the running window, so open canopy first.
 
-## typing does nothing
+## why typing does nothing or scrolling moves the canvas
 
-The terminal is selected, not entered. Double-click it, or press `Enter`.
+The terminal is selected, not entered. Double-click it, or press `Enter`. Until then, scrolling moves the canvas.
 
-## scrolling pans
-
-Scrolling moves the canvas until you enter a terminal. Double-click it first.
-
-## Esc stays
+## why `Esc` does not leave a terminal
 
 `Esc` belongs to the program in the terminal. To leave, press `Cmd+Esc` or click empty canvas.
 
-## shortcut mess
+## getting the default layout and shortcuts back
 
-Press `Ctrl+Option+Shift+Esc` to restore the default layout and keys. Your old files are kept as `*.reset-<time>` backups.
+Press `Ctrl+Option+Shift+Esc`. canopy switches to the default layout and keeps the old layout file as a `*.reset-<time>` backup. Shortcuts you set under `[keys]` in `config.toml` stay, so remove them there.
 
-## missing agent
+## why an agent is missing from the menu
 
-canopy lists only the CLIs it finds on your `PATH`. Shell aliases don't count.
+canopy lists only the CLIs your shell can run. A shell alias does not count.
 
-## unaware agent
+## when an agent knows nothing about panes or wires
 
-If an agent knows nothing about panes or wires, tell it to run `canopy --skill`. See [teach agents](teach-agents).
+Tell it to run `canopy --skill`. See [asking agents for panes](teach-agents).
 
-## no wires
+## why two panes do not wire, or a message does not arrive
 
-Both panes must be wired and in the same space. Run `canopy wire` in its terminal to check.
+- Both panes have to be in the same space, and one end has to be a terminal or an agent. Run `canopy wire` in an agent's terminal to see its peers.
+- A message is refused while the other agent waits on a permission prompt. Answer the prompt first.
+- A message waits while you are typing in the other terminal. Send or clear your half-written prompt.
 
-## lost message
+## why no notification appeared
 
-If a message never arrives, the other agent may be waiting on a question. Answer it first.
+canopy shows none for the agent you are looking at. Otherwise check [which events notify you](notifications#which-events-notify-you).
 
-## no toast
+## when the simulator, a page or a PDF does not show
 
-Toasts show only when you aren't already looking at that agent. Check [settings](settings) under **Alerts**.
+- Simulator: install Xcode and open it once.
+- Blank page: check that your server is running, then click **Reload**.
+- PDF: password-protected files are not supported.
 
-## no simulator
+## what exit 127 means
 
-Install Xcode and open it once.
+The shell could not find the command. Check that it is on your `PATH`.
 
-## blank page
-
-Check that your server is running, then click **Reload**.
-
-## PDF fails
-
-Password-protected PDFs are not supported.
-
-## exit 127
-
-The shell could not find the command. Check it is on your `PATH`.
-
-## report
+## reporting a bug
 
 1. Keep canopy open and run `canopy status`.
 2. Open a [bug report](https://github.com/Krishnapthm/canopy/issues/new?template=bug.yml).
-3. Include that output, your steps, what you expected, `canopy --version` and your macOS version.
+3. Include that output, your steps, what you expected, your layout's name, `canopy --version` and your macOS version. Remove secrets and personal data first.
 
-If canopy won't open, include the error instead.
+If canopy does not open, include the error instead.

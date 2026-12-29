@@ -7,6 +7,7 @@ list a new page in `docs/site/content/meta.json`.
 
 | Slug | Owns | Sources |
 |---|---|---|
+| why-canopy | why canopy exists, what it builds on, the plans (the only page that states them) | docs/canopy/doc-style.md "The vision", README.md |
 | index | what canopy is (the ADE positioning), who it is for, what you can do, where to start |  |
 | install | installing and uninstalling on macOS, the Linux status | README.md |
 | quick-start | the first run: space, agent, wire, quote |  |

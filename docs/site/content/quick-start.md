@@ -3,7 +3,7 @@ title: your first two agents
 description: From nothing to a small team of agents in about fifteen minutes.
 ---
 
-You end with two wired agents, then let the orchestrator add a third.
+In this walkthrough two agents work in your project folder and one reviews the other. Then the orchestrator, an agent that runs the canvas for you, adds a third.
 
 ## before you begin
 
@@ -13,7 +13,7 @@ You need:
 - a project folder
 - Claude Code or Codex, installed and signed in
 
-## install
+## installing and opening canopy
 
 Run this in your terminal, then open canopy from your apps.
 
@@ -21,9 +21,9 @@ Run this in your terminal, then open canopy from your apps.
 curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh
 ```
 
-You see **Welcome to Canopy**.
+You see **Welcome to Canopy**. If the installer is new to you, [install canopy](install) says what it adds.
 
-## open
+## opening your project
 
 1. Click **Open a space**. The folder picker opens.
 2. Pick your project's folder.
@@ -34,28 +34,30 @@ You get an empty canvas, with your space in the strip on the left and the toolba
 
 ![A new empty space with the spaces on the left and the toolbar below](shots/empty-space)
 
-## start
+## starting your first agent
 
-1. Click **Agent** on the toolbar and pick one.
-2. Double-click its pane so your typing goes to it.
+1. Click **Agent** on the toolbar and pick Claude Code or Codex.
+2. Double-click its pane so your typing goes to it. Answer any question the CLI asks on its first start.
 3. Ask for something small and real:
 
 ```text
 Add a --verbose flag to the CLI and update the README.
 ```
 
-A spinner shows it is working. If it needs you, you see an amber dot. Press `Cmd+Esc` to get back to the canvas.
+A spinner shows it is working, and an amber dot that it needs you. Press `Cmd+Esc` to get back to the canvas.
 
-## wire
+If you picked Codex, type `/hooks` in it once and trust the canopy entries. Without that, Codex cannot tell canopy what it is doing through them. See [which sessions get the skill](teach-agents#which-sessions-get-it).
+
+## wiring two agents
 
 1. Start a second agent from **Agent**.
-2. Hover the first agent's pane and drag a **+** handle onto the second.
+2. Hover the first agent's pane and drag a **+** dot onto the second.
 
 A line joins them. That [wire](wiring) lets each agent find and message the other.
 
 ![Two agent panes joined by a wire](shots/wire)
 
-## review
+## asking for a review
 
 When the first agent finishes, double-click the second and type:
 
@@ -63,22 +65,20 @@ When the first agent finishes, double-click the second and type:
 Review the diff from the agent you're wired to and send it your findings.
 ```
 
-The findings arrive in the first agent's prompt, marked as coming from its peer. A peer's message never counts as your approval.
+If an agent asks permission to run a `canopy` command, allow it. The findings arrive in the first agent's prompt, marked with who sent them, as in `<hc from="t2 codex">`. canopy tells agents that such a message is never your approval.
 
-## orchestrate
+## letting the orchestrator add a third
 
-Press `Cmd+Shift+O` to open the [orchestrator](orchestrator) chat, and ask:
+Press `Cmd+Shift+O` to open the [orchestrator](orchestrator) chat. It answers with a Claude Code or Codex you have installed, so this uses your plan. Ask:
 
 ```text
 Start a helper to write tests for --verbose, then tile everything.
 ```
 
-A new agent appears and your panes snap into a grid. The chat shows one line of what it did, with **Undo**. The orchestrator asks before it ends an agent or closes a running terminal.
+A new agent appears and your panes snap into a grid. The chat shows one line of what it did, with **Undo** for the parts that can be taken back. By default the orchestrator [asks first](actions-and-approvals#when-it-asks-first) before it ends an agent or closes a terminal.
 
 ## next steps
 
-That's the whole loop. Keep going:
-
 - [How canopy works](concepts): the words you just met.
-- [Browser](browser): put your app beside the agent building it.
+- [Browser panes](browser): put your app beside the agent building it.
 - [Plan review](plan-review): check the plan before any code is written.
