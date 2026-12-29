@@ -7,7 +7,7 @@ A terminal pane shows a shell or another program that [herdr-core](https://herdr
 
 ## opening a terminal
 
-Click **Terminal** on the toolbar, or press `n` in canvas mode. The new terminal starts in the space's folder.
+Click **Terminal** on the toolbar, press `Cmd+T`, or press `n` in canvas mode. With a browser selected, `Cmd+T` opens another page instead. The new terminal starts in the space's folder.
 
 `Cmd+Shift+T` copies the selected pane instead: if it runs an agent that canopy can start, you get a new session of that agent. Otherwise you get a plain terminal.
 
