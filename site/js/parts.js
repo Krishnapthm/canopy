@@ -36,6 +36,13 @@ export function pane({ id, n, agent, icon: ic, title, sub = '', st = '', w, h, b
 export const agentBody = (session) => `<div data-tui="${session}"></div>`;
 export const logBody = (name) => `<div class="log" data-log="${name}"></div>`;
 export const logLine = (s) => `<div>${esc(s).replace(/\{(\w)\|([^}]*)\}/g, '<b class="$1">$2</b>') || ' '}</div>`;
+// A shell as macOS zsh draws it with no setup: `user@host folder % `, plain text and a block cursor. `lines` are
+// finished rows in logLine's markup; `typed` is what stands at the last prompt.
+export const PROMPT = 'sam@MacBook-Air wren % ';
+export const shell = (lines = [], typed = '') => lines.map(logLine).join('') + `<div>${esc(PROMPT + typed)}<i class="block"></i></div>`;
+export const shellBody = (lines, typed) => `<div class="log shell">${shell(lines, typed)}</div>`;
+// The buttons in the header of a selected pane: its color, Fit pane and Close.
+export const paneActs = `<span class="ib" title="Color"><i class="swatch"></i></span>${ib('i-fit', 'Fit pane')}${ib('i-x', 'Close')}`;
 export const noteBody = `<div class="note">${esc(NOTE)}</div>`;
 export const webActs = ['i-left', 'i-right', 'i-reload'].map((i) => ib(i, '')).join('');
 

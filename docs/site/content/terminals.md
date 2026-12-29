@@ -11,7 +11,7 @@ Click **Terminal** on the toolbar, press `n` in canvas mode, or press `Cmd+T`. I
 
 A click selects a terminal so you can move it. Double-click it, or press `Enter`, to type. Press `Cmd+Esc` or click empty canvas to leave.
 
-![A terminal pane entered, running the canvas tests](shots/terminal)
+![A terminal pane running zsh. It opens at an empty prompt, then runs git log and lists three commits](shots/terminal)
 
 `Cmd+Shift+T` starts another copy of whatever the selected pane runs.
 
@@ -35,7 +35,7 @@ Leave as many open as you like. Two seconds after one goes quiet, canopy compres
 
 ## what survives a restart
 
-[herdr-core](concepts) runs your terminals, not the canopy window. What comes back depends on which of the two stopped.
+[herdr-core](https://herdr.dev/core) runs your terminals, not the canopy window. What comes back depends on which of the two stopped.
 
 | What stopped | A terminal running a program | A terminal at a shell prompt |
 | --- | --- | --- |

@@ -8,6 +8,9 @@
 .wires circle { fill: rgb(var(--f) / .6); }
 .wires .live { stroke: rgb(var(--f) / .75); }
 .port { opacity: 1; }
+.ttl { font-weight: 500; }
+/* The app marks only an agent that works, needs you or is done. */
+.pane > header .st:not(.work, .need, .done) { display: none; }
 
 /* the docked window: one frame, its parts divided by lines */
 .docked { display: grid; grid-template: 44px 1fr 32px / 76px 1fr; background: var(--side); }

@@ -75,6 +75,8 @@
 .clawd { left: 21px; width: 76px; height: 47.5px; color: #d77757; }
 .log { position: absolute; inset: 4px 16px 14px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; font: 400 13px/19px "JetBrains Mono", ui-monospace, monospace; font-variant-ligatures: none; white-space: pre; color: var(--t1); }
 .log b { font-weight: 400; } .log .b { font-weight: 700; } .log .d { color: var(--t3); } .log .g { color: var(--done); } .log .y { color: var(--amber); } .log .c { color: #2a93a8; } .log .m { color: #b061b8; } .log .r { color: var(--del); }
+.log.shell { justify-content: flex-start; font-size: 14px; line-height: 19px; } .block { display: inline-block; width: 1ch; height: 19px; vertical-align: top; background: var(--t1); }
+.swatch { position: relative; width: 15px; height: 15px; border: 1.5px solid currentColor; border-radius: 50%; } .swatch::after { content: ""; position: absolute; inset: 1.5px; border: 1px solid currentColor; border-radius: 50%; }
 .note { padding: 2px 18px; font-size: 15px; line-height: 1.6; white-space: pre-wrap; color: var(--t1); }
 
 /* code and changes */
