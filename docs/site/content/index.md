@@ -43,7 +43,7 @@ Open canopy from your apps, or run `canopy`. Then follow the [quick start](quick
 | get screenshots that show a change works | [verification](verification) |
 | hear about an agent while I look elsewhere | [notifications](notifications) |
 | speak instead of type | [voice](voice) |
-| know when the orchestrator asks before acting | [actions and approvals](actions-and-approvals#approvals) |
+| know when the orchestrator asks before acting | [actions and approvals](actions-and-approvals#when-it-asks-first) |
 
 ## next steps
 
