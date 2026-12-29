@@ -7,8 +7,6 @@ Plan review puts the plan Claude Code or Codex proposes on the canvas, where you
 
 ![A plan open for review with a comment and the approval buttons](shots/plan-review)
 
-<!-- gap: the picture shows three separate buttons. The app draws one button with an arrow that opens the other choices -->
-
 ## which plans open for review
 
 canopy catches a plan with a hook, a command the agent runs at set moments. Claude Code plans open when Claude asks to leave plan mode, in any `claude` session in a canopy terminal. For Codex, start it from the toolbar's **Agent** menu and trust the canopy Stop hook in `/hooks`. Both need [canopy's skill and hooks](teach-agents) switched on, which they are by default.
