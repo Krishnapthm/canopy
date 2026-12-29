@@ -1,32 +1,34 @@
 ---
 title: running coding agents
-description: Run coding agents on your canvas and see which one needs you.
+description: Start coding agents on the canvas, see which one needs you, and know what survives a quit.
 ---
 
-An agent is a coding CLI, such as Claude Code or Codex, running in a terminal pane. It is the same CLI with your own login and settings. canopy adds a way to see them all at once.
+An agent is a coding CLI, such as Claude Code or Codex, running in a terminal pane. [herdr-core](https://herdr.dev/core), a background program, runs it, so it keeps working when you quit canopy.
+
+It is the CLI you installed, with its own login and configuration. The CLI does the thinking and the tool calls. canopy gives it a terminal and shows its status, and it gives Claude Code and Codex [hooks and a skill](teach-agents) about the canvas. The [orchestrator](orchestrator) is a separate chat that can run agents for you.
 
 ![The Agent menu open on the toolbar, listing installed agent CLIs](shots/agent-menu)
 
-## start
+## starting an agent
 
 1. Click **Agent** on the toolbar, or press `Shift+N` in canvas mode.
 2. Click an agent, or press its number (`1` to `9`).
 
 It starts in a new pane in your space's folder. Double-click the pane to type to it. For another of the same kind, press `Cmd+Shift+T`.
 
-The menu lists only the CLIs you have installed. canopy knows Claude Code, Codex, Pi, OpenCode, Cursor, Copilot, Amp, Gemini and more. Claude Code and Codex get the most: canopy teaches them [how to use the canvas](teach-agents) and can open their plans for [review](plan-review).
+The menu lists only the CLIs you have installed. canopy knows Claude Code, Codex, Pi, OpenCode, Cursor, Copilot, Amp, Gemini and more. Claude Code and Codex get the most: canopy teaches them how to use the canvas and can open their plans for [review](plan-review).
 
-## status
+## telling which agent needs you
 
 | State | What it means |
 |---|---|
 | Working | The agent is busy. A spinner turns next to its name. |
-| Needs you | It has a question or wants permission. An amber dot shows. |
+| Needs you | It has a question, wants permission or reports an error. An amber dot shows. |
 | Done | It finished and you have not looked yet. |
 
-The list at the bottom of the window shows the state of each agent. Press one to bring it up. A space where an agent is waiting is marked in the spaces strip.
+The status comes from what the agent reports to herdr-core. The list at the bottom of the window shows your agents, and pressing one brings it up. `Cmd+]` and `Cmd+[` go to the next and previous agent. A space where an agent needs you is marked in the spaces strip. To be told while you look elsewhere, see [notifications](notifications).
 
-## filter
+## showing only agents or terminals
 
 | Keys | Shows |
 |---|---|
@@ -34,12 +36,6 @@ The list at the bottom of the window shows the state of each agent. Press one to
 | `Cmd+Shift+2` | All terminal panes |
 | `Cmd+Shift+3` | Terminals without agents |
 
-## resume
+## what a restart does to an agent
 
-If a pane comes back paused after a restart, click **Resume**. Claude Code and Codex pick up their saved session.
-
-Next, let canopy [tell you](notifications) when an agent needs you.
-
-## how it works
-
-The CLI does the thinking and the tool calls. canopy gives it a terminal and watches its status. Nothing you send to the model changes.
+Quitting canopy leaves your agents running. Restarting your Mac or choosing **Quit Completely** ends them. A Claude Code or Codex pane then comes back as **Paused session**, and **Resume** reopens its conversation. Start any other agent again yourself. See [what survives a restart](terminals#what-survives-a-restart).

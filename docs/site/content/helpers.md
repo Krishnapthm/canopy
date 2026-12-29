@@ -1,13 +1,13 @@
 ---
 title: agents that start helpers
-description: Let one agent start others, where you can see and steer them.
+description: Let one agent start others, see them on the canvas, and know what closing the parent stops.
 ---
 
-A helper is a full agent that another agent starts. It gets its own pane, wired to its parent, so you can watch it, talk to it or stop it.
+A helper is a full agent session that another agent, its parent, starts with `canopy spawn`. It gets its own pane in the parent's space, wired to the parent, so you can watch it, talk to it or stop it.
 
 ![An agent with helper panes wired to it](shots/helpers)
 
-## ask
+## asking for helpers
 
 Say how many, what each one does and how to finish:
 
@@ -23,17 +23,23 @@ The agent starts each one like this:
 canopy spawn claude --name api-tests -- Fix the failing tests in packages/api.
 ```
 
-Any agent can start any other, so Claude Code can run Codex helpers. Add `--model` to pick a model. Each helper reports to its parent when it is done or stuck.
+The program can be `claude`, `codex` or another agent canopy knows how to start, so Claude Code can run Codex helpers. `--model` picks a model. A helper starts in the folder its parent ran the command from, so give helpers separate files. Each one uses tokens of its own.
 
-## steer
+## how a helper reports back
 
-- **Watch.** A spinner means working, an amber dot means it needs you. Press `Cmd+Shift+G` to tile them.
+When the command has a task after `--`, canopy adds one sentence to it: when you are done or stuck, report to your parent with `canopy send`. That is an instruction to the helper, not something canopy enforces. A helper started without a task does not get that sentence.
+
+[herdr-core](https://herdr.dev/core), the program that runs the terminals, also tells the parent when a helper is blocked, hits an error or exits. The parent can wait for its helpers with `hc wait --children any`.
+
+> **Note:** a helper that waits for your permission sends you no [notification](notifications). Look for the amber dot.
+
+## watching and steering a helper
+
+- **Watch.** A spinner means working, an amber dot means it needs you. `Cmd+Shift+G` [tiles the canvas](grid).
 - **Steer.** Double-click a helper and type.
 - **Check.** Right-click it and choose **Show changes** to see what changed in the repository since it started, by anyone.
 - **Stop.** Use the agent's own interrupt key, or close the pane.
 
-Helpers share their parent's folder, so give them separate files. Each one is a full session that uses tokens.
+## what closing the parent stops
 
-## how it works
-
-An agent gets worse as its context fills up. A helper starts fresh with one job and hands back a short report, so the parent stays sharp.
+Quitting canopy leaves helpers running. A helper does end with its parent: when the parent's terminal closes or exits, herdr-core stops its helpers, and their helpers too. Closing a parent in canopy lists what would end and asks first. Those sessions may not be recoverable.
