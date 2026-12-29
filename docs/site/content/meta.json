@@ -2,7 +2,7 @@
   "pages": [
     "index",
     "---start here---", "changelog", "install", "quick-start", "concepts",
-    "---your workspace---", "spaces", "canvas", "panes",
+    "---your workspace---", "spaces", "canvas", "grid", "panes", "tabs",
     "---what you can open---", "terminals", "files", "browser", "simulator", "images-and-pdfs", "visuals", "quick-commands",
     "---working with agents---", "agents", "notifications", "wiring", "helpers", "quotes-and-comments", "plan-review", "verification", "teach-agents",
     "---the orchestrator---", "orchestrator", "actions-and-approvals", "models", "memory", "voice", "traces-and-evals",

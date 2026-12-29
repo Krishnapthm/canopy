@@ -65,7 +65,7 @@ Stop when there are no blocking findings, then summarize for me.
 - **"Stop when"** ends the loop. Without it, two agents can keep replying to each other and use up turns.
 - It doesn't ask the writer to explain its reasoning. Cognition found that review [works best when the agents share no context beforehand](https://cognition.com/blog/multi-agents-working).
 
-> **Tip:** let one agent write and the other only read. Two agents editing the same files undo each other's work. When both need to write, give each its own [worktree](spaces#worktrees).
+> **Tip:** let one agent write and the other only read. Two agents editing the same files undo each other's work. When both need to write, give each its own [worktree](spaces#working-on-two-branches-with-worktrees).
 
 ## other panes
 

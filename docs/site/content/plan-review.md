@@ -11,7 +11,7 @@ When Claude Code or Codex proposes a plan, canopy opens it on the canvas beside 
 
 Start your agent from the toolbar's **Agent** menu. Claude Code plans appear when it asks for approval. For Codex, first trust the canopy Stop hook in `/hooks`.
 
-The session and its plan fill the space between the two sides as a [grid](canvas#tile-view). If you are working in something else, nothing moves. A **Plan ready** toast opens the grid when you are.
+The session and its plan fill the space between the two sides as a [grid](grid). If you are working in something else, nothing moves. A **Plan ready** toast opens the grid when you are.
 
 Then use the button at the top right of the plan. Its arrow opens the other choices:
 

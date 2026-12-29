@@ -15,7 +15,7 @@ canopy's orchestrator, the AI chat beside the canvas, acts on your behalf and as
 | Change a pane | Rename, color, pin, dock, pop out |
 | Arrange | Tile, tidy, row, column, group, wire and unwire |
 | Run helpers | Start on a model you name, message one or several, interrupt, stop |
-| Type and write | [Sync input](canvas#sync-typing) on or off, add to a note or replace its text |
+| Type and write | [Sync input](grid#typing-into-several-terminals-at-once) on or off, add to a note or replace its text |
 | Adjust | Settings, [memory](memory), and your [rules and instructions](memory#write-instructions) |
 
 **Interrupt** cancels the turn (one round of work) an agent is on and keeps the agent. **Stop** ends the agent and closes its pane. Interrupting needs an agent that reports it is working, and canopy says so if it cannot confirm that the turn stopped.

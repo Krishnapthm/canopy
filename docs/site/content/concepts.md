@@ -13,7 +13,7 @@ Each project gets a [space](spaces): a folder, and a [canvas](canvas) of its own
 
 New terminals and agents open on the canvas, where you can see several at once. A [file](files) you click in the side panel opens in a tab in front of the canvas instead, and so does a new [browser](browser) or [simulator](simulator). Choose the **Canvas** tab to see your panes again. To keep a file beside a terminal, drag it from Finder onto the canvas.
 
-The keyboard belongs either to the canvas or to one pane. In canvas mode, one click selects a pane so you can move it. Double-click a pane and your typing goes to what is inside it. `Cmd+Esc` gives the keyboard back to the canvas. In [tile view](canvas#tile-view) you can work in a pane without entering it first.
+The keyboard belongs either to the canvas or to one pane. In canvas mode, one click selects a pane so you can move it. Double-click a pane and your typing goes to what is inside it. `Cmd+Esc` gives the keyboard back to the canvas. In [tile view](grid) you can work in a pane without entering it first.
 
 ## what keeps running
 

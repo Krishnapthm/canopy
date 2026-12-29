@@ -1,56 +1,61 @@
 ---
 title: working inside a pane
-description: Everything on the canvas is a pane, and they all work alike.
+description: Open, enter and close panes, and what closing each kind stops.
 ---
 
-Panes move, select, wire and close the same way. The kinds are [terminal](terminals), [agent](agents), [file and note](files), [image and PDF](images-and-pdfs), [browser](browser), [simulator](simulator) (needs Xcode) and [visual](visuals). [Mods](layouts-and-mods#your-own-pane) can add more.
+A pane is one item on a space's [canvas](canvas): a [terminal](terminals), an [agent](agents), a [file or note](files), an [image or PDF](images-and-pdfs), a [browser](browser), a [simulator](simulator) (needs Xcode), a [visual](visuals) or one a [mod](layouts-and-mods#your-own-pane) adds. Panes move, select and wire the same way. What closing one does depends on what is in it.
 
-## open
+## opening a pane
 
 - Click a button on the toolbar at the bottom of the canvas.
-- Press `Cmd+O` in canvas mode to open a file.
+- Press `Cmd+O` in [canvas mode](concepts#where-your-work-goes) to open a file.
 - Drag a file onto the canvas.
 - Ask an agent to open one next to itself.
 
 ![The toolbar at the bottom of the canvas](shots/toolbar)
 
-**Browser** and **Simulator** on the toolbar open on the canvas. From the tab row's **+** menu they open as tabs, and so does **Open file** on the canvas. **Add to canvas** pulls a tab out, and **Open as tab** puts it back.
+When you open a file on the canvas, canopy brings it into view. When an agent does, your view stays where it is, and a toast points to the pane if it is out of sight. Some things open as [tabs](tabs) in front of the canvas instead.
 
-The tab row starts with **Canvas**. The arrow at its end lists every tab and holds Tile view and the orchestrator.
+## working inside and leaving
 
-## enter and leave
-
-Double-click a pane, or select it and press `Enter`, to work inside it. It takes the room between the sides, and keeps to it as you open or resize them. Leaving puts the pane and your view back as they were. A file opens as a tab with `Enter`.
-
-Set `canvas.zoom_on_enter` to `false` to enter a pane where it stands.
+Double-click a pane, or select it and press `Enter`, to work inside it. It takes the room between the sides, and keeps to it as you open or resize them. Leaving puts the pane and your view back as they were. `Enter` on a file also opens it as a tab. Set `canvas.zoom_on_enter` to `false` to enter a pane where it stands.
 
 While you are inside, clicks, keys and scrolling belong to the pane. The canvas does not move, even when you reach the end of the pane's content. Press `Cmd+Esc` or `Cmd+J`, or click outside, to leave.
 
-`Esc` also leaves a file, image, PDF, note, simulator or mod pane. In a terminal, agent or web page `Esc` belongs to the program.
+`Esc` also leaves a file, image, PDF, note, simulator or mod pane. In a terminal, agent or web page, `Esc` belongs to the program.
 
 A pane you have not entered moves when you drag it, and scrolling over it pans the canvas.
 
-## switch
+## switching to another pane
 
-The list along the bottom names every agent by its number, with a spinner or an amber dot for the agents. Press one to bring it up, or hold `Ctrl` and press `Tab` to step through them.
+Press an agent's number in the list along the bottom, or hold `Ctrl` and press `Tab` to step through every pane. See [finding a pane from the bottom list](canvas#finding-a-pane-from-the-bottom-list).
 
 ![The pane switcher over the canvas, with each pane's number](shots/switcher)
 
-## header
+## what a pane's header shows
 
-A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons. Hover a button to see its name and shortcut.
+A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons, and hover a button to see its name and shortcut.
 
-You get **Pane color**, **Open as tab** (where the pane can be one), **Fit pane** and **Close**. Right-click the pane for everything else it can do, such as splitting a terminal, **Connect** to draw a [wire](wiring), or finding text in a file. `button_list` below puts any of those back in the header. Double-click a terminal's name to rename it.
+You get **Pane color**, **Open as tab** (where the pane can be one), **Fit pane** and **Close**. A browser has its navigation row there. Right-click the pane for more, such as splitting a terminal, **Connect** to draw a [wire](wiring), or finding text in a file. `button_list` below puts those back in the header. Double-click a terminal's name to rename it.
 
-## close
+## what closing a pane stops
 
-Select it and press `Backspace`, or click **Close**.
+Click **Close**, or select the pane and press `Backspace`.
 
-Terminals and agents ask first, because closing stops what is running. Notes with text ask too, since the text is deleted. Files, images, PDFs, browsers and simulators just close, and your files stay on disk.
+| Pane | What happens |
+| --- | --- |
+| Agent | canopy asks, then ends the agent |
+| Terminal | canopy asks, unless you told it to stop asking, then ends what runs in it |
+| Pane wired to others | canopy asks whether to close it alone or them too, for terminals and agents |
+| Note with text | canopy asks, then deletes the text |
+| File with unsaved edits | It stays open until you save or undo them |
+| File, image, PDF, browser or simulator | It closes, and your files stay on disk |
 
-## memory
+Closing the pane of a [saved command](quick-commands) leaves the command running. An agent cannot close a note that holds text.
 
-canopy saves each pane's place, size, color and space, plus things like note text and PDF highlights. Terminals and agents live in [herdr-core](https://herdr.dev/core), so they are still running when you reopen the window.
+## what canopy saves
+
+canopy saves each pane's place, size, color and space, plus note text and PDF highlights. Terminals and agents run in [herdr-core](https://herdr.dev/core), so quitting canopy does not stop them. A restart of your Mac does: see [what survives a restart](terminals#what-survives-a-restart).
 
 ## config
 

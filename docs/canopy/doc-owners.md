@@ -11,9 +11,11 @@ list a new page in `docs/site/content/meta.json`.
 | install | installing and uninstalling on macOS, the Linux status | README.md |
 | quick-start | the first run: space, agent, wire, quote |  |
 | concepts | the mental model, one meaning per canopy word, the few general agent words, what canopy is built with and how the pieces connect | `Cargo.toml`, `src/hc.rs` |
-| canvas | pan, zoom, selection, moving, Arrange, tile view | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
+| canvas | pan, zoom, selection, moving, Arrange, fit, the bottom list and pane switcher | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
+| grid | tile view, grids left on the canvas, sync typing, `[tile]` | `canvas_view/tile.rs` |
 | spaces | spaces, Home, the spaces strip, worktrees, parallel branches | `defaults/mods/space-new`, `spaces`, `worktree` |
 | panes | pane kinds, opening, closing, stacking, the toolbar and helper bar | `src/panes.rs`, `defaults/mods/toolbar`, `helper_bar.rs` |
+| tabs | the tab row, what opens as a tab, moving a pane between tab and canvas, the side panels | `canvas_view/shell.rs`, `canvas_view/dock.rs` |
 | terminals | expand, enter, rename, pop out, restored shells | `src/window/canvas_view*` |
 | quick-commands | saved commands and their dropdown | `defaults/mods/quick-commands`, `src/quick_command.rs` |
 | keys | default keys and gestures, rebinding | `defaults/keys.macos.json` |

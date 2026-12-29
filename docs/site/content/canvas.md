@@ -1,42 +1,28 @@
 ---
 title: moving around the canvas
-description: Move around, select panes and put them in order.
+description: Pan, zoom, select, arrange and fit the panes on a space's canvas.
 ---
 
-The canvas has no fixed grid. Put panes where they make sense, zoom out to see everything, and zoom in to work.
+The canvas is the open surface of a [space](spaces), where each [pane](panes) sits where you put it. canopy saves the place and size of every pane, and moving or arranging them never touches what runs inside.
 
-## move
+## panning and zooming
 
 - **Pan:** two-finger scroll, or hold `Space` and drag. The **Hand (pan)** tool drags with a plain click.
 - **Zoom:** pinch, or hold `Cmd` and scroll.
 - **Fit everything:** double-click empty canvas. Double-click again to go back.
 - **Fit the selection:** press `f` in [canvas mode](concepts#where-your-work-goes), or `Cmd+Shift+F` anywhere.
 
-Inside a terminal, scrolling moves its output. Pinch still zooms the canvas.
+A scroll over a pane you [have entered](panes#working-inside-and-leaving) moves what is in it, and the canvas stays still. Over any other pane it pans the canvas. A pinch zooms the canvas, except over a browser or simulator you are inside, where it zooms the page or the device.
 
-## bottom bar
+## selecting, moving and resizing
 
-Every pane has a number that stays while it is open. The list at the bottom shows the numbers of your agents, and pressing one fits that pane. In the docked layout, a pane open as a tab comes to the front. Set `bar.panes` to `"all"` to list every pane.
+Click a pane to select it. `Shift`+click, or click the number in a pane's header, to add or remove one. Drag empty canvas to draw a selection box.
 
-The toolbar in the middle follows what you are doing. With two or more panes selected it offers **Grid** and **Connect**. The arrows beside it step through the panes.
+Drag a pane to move it, and its neighbors step aside. A pane you have not entered drags from anywhere. Drag an edge or corner to resize.
 
-## fit a pane
+With two or more panes selected, the toolbar offers [**Grid**](grid) and [**Connect**](wiring).
 
-Double-click a pane to [work in it](panes#enter-and-leave), or select it and press `Cmd+Shift+F`. It sits in the middle of the room between the sides, and stays there as you open or resize them. The other panes line up beside it in number order. Press one of them, or the toolbar's arrows, to slide the row to it.
-
-Pan or zoom to put every pane back where it was, or press `Cmd+Shift+F` again to go back to your view too. Nothing about your arrangement changes, and a terminal beside the fitted one keeps its size.
-
-## switch
-
-Hold `Ctrl` and press `Tab` to see your panes as cards. Press `Tab` again to move, add `Shift` to go back, and let go to pick. `Escape` leaves things as they were.
-
-## select
-
-Click a pane to select it, and `Shift`+click or click another pane's number to add more. Drag empty canvas to draw a selection box.
-
-Drag a pane to move it, and its neighbors step aside. A pane drags from anywhere until you [double-click into it](panes#enter-and-leave). Drag an edge or corner to resize.
-
-## arrange
+## arranging panes
 
 Right-click empty canvas, choose **Arrange as**, then:
 
@@ -44,36 +30,19 @@ Right-click empty canvas, choose **Arrange as**, then:
 - **Row** or **Column**.
 - **By wires:** parents to the left of their helpers.
 
-`Shift+A` repeats your last choice. `Cmd+Z` undoes the last move or arrange, one step only.
+`Shift+A` in canvas mode repeats your last choice, and moves only the selected panes if you have some. `Cmd+Z` undoes the last move or arrange, one step only. It does not undo resizing a terminal.
 
-## tile view
+## fitting one pane
 
-Press `Cmd+Shift+G` to see the panes on your canvas as one grid at full size. Select two or more first to tile only those. Popped out and pinned panes stay out of the grid. Wires are hidden while it is up.
+Select a pane and press `Cmd+Shift+F`, or double-click it to [work in it](panes#working-inside-and-leaving). It sits in the middle of the room between the sides, and stays there as you open or resize them. The other panes line up beside it in number order. Press one of them, or the arrows beside the toolbar, to slide the row to it.
 
-![Four panes in a grid in tile view](shots/tile-view)
+Pan or zoom to put every pane back where it was, or press `Cmd+Shift+F` again to go back to your view too. Your arrangement does not change, and a terminal beside the fitted one keeps its size.
 
-The grid fills the space between the two sides, with one line between cells. The cell you are in is lighter. Cells show no pane color unless you set `tile.pane_color` to `border` or `haze`.
+## finding a pane from the bottom list
 
-The toolbar tucks away below the grid, with its top edge showing. Move the pointer to the bottom edge or reach it with the keyboard to bring it up. It never resizes a cell. Set `tile.toolbar` to `"shown"` to keep it up.
+Every pane has a number that stays while it is open. The list at the bottom shows your agents by number, and pressing one fits that pane. A pane that is open as a [tab](tabs) comes to the front instead. Set `bar.panes` to `"all"` to list every pane.
 
-Drag a pane's dotted grip onto another to swap or split, and drag dividers to resize. `Cmd+Option+=`, or the button beside **Grid** in the toolbar, splits it evenly again. `Cmd+Shift+Enter` gives one pane the whole area. A pane's number on the bottom list puts you in its cell.
-
-## leave a grid on the canvas
-
-Zoom out and the grid stays on your canvas as one block, next to your other panes. Pinch, hold `Cmd` and scroll, press `Cmd+Esc`, or use the button beside **Grid** in the toolbar. You can leave as many as you like, and they are still there after a restart.
-
-- **Open it again:** click any of its panes. Set `tile.open_on` to `"double_click"` to need two.
-- **Move it:** drag any of its panes. The block moves whole and the others make room.
-- **Add to it:** select one of its panes with others, or with another grid, then press `Cmd+Shift+G`. They become one grid, split evenly. A pane you open while the grid is up joins it too.
-- **Take it apart:** press `Cmd+Shift+G` in the open grid, or pick **Ungroup** in a pane's right-click menu. Each pane goes back to where it was, or to a free spot if that place is taken.
-
-If you would rather have zooming locked in a grid, set `tile.zoom_out` to `"ungroup"`. Then only **Grid** leaves it, and your panes go back.
-
-## sync typing
-
-Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type in one goes to all, until you press the keys again.
-
-> **Careful:** synced agents receive everything you type, including `Enter`.
+To pick from cards, hold `Ctrl` and press `Tab`. Press `Tab` again to move, add `Shift` to go back, and let go to pick. `Escape` leaves things as they were. This steps through every pane, whatever the list shows.
 
 ## config
 
@@ -106,36 +75,5 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `panes` | `"agents"` | What the list at the bottom shows: agents, or all (every pane). Switching panes with the keyboard always goes through all of them. |
-
-<!-- /settings -->
-
-`[tile]` in `config.toml`, for tile view:
-
-<!-- settings: tile -->
-
-| Key | Default | What it does |
-| --- | --- | --- |
-| `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
-| `close_dock` | `false` | Hide the file tree when entering tile view. |
-| `pane_color` | `"off"` | How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom). |
-| `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
-| `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |
-| `zoom_out` | `"keep"` | What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid, and its panes go back to their places). |
-| `open_on` | `"click"` | What opens a grid that was left on the canvas: a click on any of its panes, or a double_click. |
-| `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
-| `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |
-| `focus_border_color` | `"#3b82f6"` | Ring around the selected tiled pane, as a theme token or #rrggbb[aa]. |
-| `focus_border_width` | `2.0` | Width of that ring in px (0..8); 0 draws none. |
-| `text_zoom` | `0.85` | Text zoom of the tiles when tile view opens (0.5..4, 1 is full size). Cmd+= and Cmd+- change it until you leave, Cmd+0 comes back to it. |
-| `animate_drop` | `true` | Slide the drop preview from one target to the next instead of jumping. |
-| `drop_color` | `"#3b82f6"` | Color of the preview while dragging a pane over another, or a tab along its row, as a theme token or #rrggbb[aa]. |
-| `dim_inactive` | `1.0` | Opacity of unselected tiled panes (0.3..1). |
-| `min_pane` | `80.0` | Minimum split size when resizing in px (1..1024). |
-| `split_ratio` | `0.5` | Share given to a new split pane (0.05..0.95). |
-| `new_pane_cwd` | `"follow"` | Directory for a split terminal: follow the source pane or start at home. |
-| `resize_step` | `40.0` | Distance moved by a pane resize shortcut in px (1..1024). |
-| `focus_follows_mouse` | `false` | Select and focus a tiled pane when the pointer enters it. |
-| `gap` | `0.0` | Gap between cells in tile view in world pixels (0..1024). |
-| `focus_grows` | `false` | Give the selected pane more room when entering tile view with the grid arrangement. |
 
 <!-- /settings -->
