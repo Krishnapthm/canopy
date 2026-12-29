@@ -1,64 +1,44 @@
 ---
 title: how canopy works
-description: The few words that make up canopy, and how the pieces connect.
+description: How spaces, panes and agents fit together, and what keeps running when you quit.
 ---
 
-Learn these first and the rest of the docs make sense.
+canopy is a Mac app that puts a project's agents, terminals, files and browsers on one canvas. The window draws them and remembers where they go. [herdr-core](https://herdr.dev/core), a separate background program, runs the terminals, so your agents keep working when you quit canopy.
 
-## canvas
+Each project gets a [space](spaces): a folder, and a [canvas](canvas) of its own. Everything you put on the canvas is a [pane](panes).
 
-**Space.** A home for one project: a folder, a name, a color and its own canvas. See [spaces](spaces).
+![In the wren space, the Canvas tab shows Claude Code and Codex in two panes joined by a wire. The side panel lists the project files.](shots/parts)
 
-**Canvas.** The open, zoomable surface where everything in a space lives. See [canvas](canvas).
+## where your work goes
 
-**Pane.** Anything on the canvas: a terminal, agent, file, note, image, PDF, browser, simulator, visual or one a [mod](layouts-and-mods#your-own-pane) adds. See [panes](panes).
+New terminals and agents open on the canvas, where you can see several at once. A [file](files) you click in the side panel opens in a tab in front of the canvas instead, and so does a new [browser](browser) or [simulator](simulator). Choose the **Canvas** tab to see your panes again. To keep a file beside a terminal, drag it from Finder onto the canvas.
 
-**Canvas mode.** The canvas has the keyboard, so single keys act on panes. A click selects a pane.
+The keyboard belongs either to the canvas or to one pane. In canvas mode, one click selects a pane so you can move it. Double-click a pane and your typing goes to what is inside it. `Cmd+Esc` gives the keyboard back to the canvas. In [tile view](canvas#tile-view) you can work in a pane without entering it first.
 
-**Typing in a pane.** Double-click a terminal and every key goes to it. Press `Cmd+Esc` to come back to canvas mode.
+## what keeps running
 
-## agents
+herdr-core owns every terminal and the program in it. When you quit canopy and open it again, the window reconnects to the same terminals. An [agent](agents) such as Claude Code or Codex runs in a terminal, so it is included.
 
-**Agent.** An AI model that can do things, not only talk. It reads your task, uses a tool, looks at the result and goes again until it is done. That whole trip is a **turn**.
+The [orchestrator](orchestrator) is the agent you ask to coordinate the others. Its chat runs in the window, so quitting canopy ends the turn in progress.
 
-**Context.** Everything the model can see at once. Space is limited, so short and exact beats long.
+Restarting your Mac stops herdr-core and the programs it runs. So does **Quit Completely**, in the menu of the Dock tile canopy can [leave behind](settings#background). See [what survives a restart](terminals#what-survives-a-restart).
 
-**Agent states.** Working (spinner), blocked and waiting for you (amber dot), done (finished, not seen yet) or idle. See [agents](agents).
+## how agents work together
 
-**Wire.** A line between two panes that tells agents who they can reach. It carries no text by itself. See [wiring](wiring).
+To give an agent context for a question, [quote](quotes-and-comments) the lines of code or the part of a web page you mean. The agent gets the selection with your question.
 
-**Quote.** A selection, such as lines or a page element, that you send to an agent with a note. See [quotes and comments](quotes-and-comments).
+A [wire](wiring) tells two agents about each other. Drawing one sends no message. The agents use `canopy send`, `canopy wait` and `canopy read` to exchange messages and read each other's terminal output.
 
-**Helper.** A full agent that another agent starts. It sits beside its parent and reports back. See [helpers](helpers).
+By default, those commands require a wire between the agents. An agent can also reach its [helpers](helpers), the agents it started. The orchestrator can reach them all.
 
-**Orchestrator.** The one agent that runs the others for you, through a chat at the edge of the window. See [orchestrator](orchestrator).
+The window makes these [checks](actions-and-approvals) to prevent mistakes. They don't apply to `hc send` or when `orchestrator.enabled` is off. With no window open, a helper can still use `canopy send` to report back to its parent.
 
-## herdr-core
+## how canopy knows an agent is done
 
-A small background program, with the command `hc`, that runs your terminals and agents. The window is only a view onto it, so closing or updating canopy leaves your work running. Shutting down your Mac does stop it.
+The agent reports its state to herdr-core. canopy shows **working** while the agent is busy and **blocked** when it needs you or reports an error. When a turn ends, canopy shows **done** until you've seen it, then **idle**.
 
-```text
-you
- └─ canopy             the window you see
-     ├─ herdr-core     runs the terminals
-     │   ├─ claude     an agent
-     │   ├─ codex      another agent
-     │   └─ zsh        a plain shell
-     └─ brain          the model behind the orchestrator
-```
+## what canopy is built with
 
-Agents talk to canopy with the `canopy` command. canopy has no model of its own: your agents use your login, and you pick the orchestrator's [brain](models).
+canopy is an open source Mac app written in Rust. GPUI draws the window, libghostty-vt reads terminal output and QuickJS runs [mods](layouts-and-mods).
 
-## built with
-
-canopy is a native app written in Rust, with no Electron and no canopy server. It is open source.
-
-| Piece | What it does for you |
-|---|---|
-| GPUI | Draws the window on the graphics chip. It comes from the Zed editor |
-| [herdr-core](https://herdr.dev/core) | Runs your terminals and agents |
-| libghostty | Reads terminal output. It comes from the Ghostty terminal |
-| QuickJS | Runs [mods](layouts-and-mods), which are JavaScript |
-| Speech framework | Turns your voice into text for [dictation](voice), on macOS 26 |
-| WebKit | Shows pages in [browser panes](browser) |
-| Xcode | Runs the [iOS simulator](simulator) |
+[Browser panes](browser) use WebKit. canopy controls the [iOS simulator](simulator) through Xcode's `simctl` and uses Apple's Speech framework for [on-device dictation](voice).

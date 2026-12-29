@@ -10,7 +10,7 @@ The canvas has no fixed grid. Put panes where they make sense, zoom out to see e
 - **Pan:** two-finger scroll, or hold `Space` and drag. The **Hand (pan)** tool drags with a plain click.
 - **Zoom:** pinch, or hold `Cmd` and scroll.
 - **Fit everything:** double-click empty canvas. Double-click again to go back.
-- **Fit the selection:** press `f` in [canvas mode](concepts#canvas), or `Cmd+Shift+F` anywhere.
+- **Fit the selection:** press `f` in [canvas mode](concepts#where-your-work-goes), or `Cmd+Shift+F` anywhere.
 
 Inside a terminal, scrolling moves its output. Pinch still zooms the canvas.
 

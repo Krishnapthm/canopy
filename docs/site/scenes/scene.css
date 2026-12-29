@@ -27,4 +27,14 @@
 .docked .tools { left: 50%; bottom: 14px; background: var(--raised); }
 .docked .foot { display: flex; align-items: center; gap: 18px; padding: 0 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--t2); }
 .docked .foot span { display: flex; align-items: center; gap: 6px; }
+.docked.with-panel { grid-template-columns: 76px 210px 1fr; }
+.docked.with-panel .top, .docked.with-panel .foot { grid-column: 2 / 4; }
+.docked.with-panel .files { grid-column: 2; grid-row: 2; border-right: 1px solid var(--line); }
+.parts .docked { position: absolute; inset: 24px 16px; width: auto; height: auto; }
+.parts .lamps b { visibility: hidden; }
+.parts .space.on { margin-bottom: 36px; }
+.parts .label { position: absolute; z-index: 2; background: var(--raised); color: var(--t1); padding: 3px 8px; border-radius: 6px; opacity: 0; transition: opacity .4s; }
+.parts .label.on { opacity: 1; }
+.parts .focus { outline: 2px solid var(--t1); outline-offset: -2px; }
+.parts .wires .focus { outline: none; stroke: var(--t1); stroke-width: 3; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }

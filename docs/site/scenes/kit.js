@@ -10,9 +10,9 @@ const spaces = `<nav class="strip"><span class="space"><b>${P.icon('i-home')}</b
 const world = (panes) => `<div class="world">${Object.entries(panes).map(([id, p], i) => P.pane({ id, n: i + 1, body: p.agent && P.agentBody(id), ...p })).join('')}</div>`;
 
 /** The docked window around `panes` ({ id: { x, y, w, h, ...pane options } }). */
-export const docked = (panes) => `<div class="ui docked"><div class="lamps"><b></b><b></b><b></b></div>
+export const docked = (panes, panel = false) => `<div class="ui docked${panel ? ' with-panel' : ''}"><div class="lamps"><b></b><b></b><b></b></div>
   <div class="top"><span class="ib">${P.icon('i-folder')}</span><span class="tab on">${P.icon('i-canvas')}<span>Canvas</span></span><span class="ib">${P.icon('i-plus')}</span><span class="grow"></span><span class="ib">${P.icon('i-down')}</span><span class="ib">${P.icon('i-chat')}</span></div>
-  ${spaces}<div class="view"><div class="canvas">${world(panes)}</div>${P.toolbar}</div>
+  ${spaces}${panel ? `<div class="files"><div class="seg"><span class="on">Files</span><span>Changes</span><span>Comments</span></div><div class="rows">${P.tree()}</div></div>` : ''}<div class="view"><div class="canvas">${world(panes)}</div>${P.toolbar}</div>
   <div class="foot">${Object.entries(panes).map(([id, p], i) => `<span data-foot="${id}">${i + 1}<i class="st"></i>${P.nameOf(p)}</span>`).join('')}<span class="grow"></span>100%</div></div>`;
 
 /** Only the canvas, for a close-up. */

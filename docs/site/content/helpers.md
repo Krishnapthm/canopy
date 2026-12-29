@@ -36,4 +36,4 @@ Helpers share their parent's folder, so give them separate files. Each one is a 
 
 ## how it works
 
-An agent gets worse as its [context](concepts#agents) fills up. A helper starts fresh with one job and hands back a short report, so the parent stays sharp.
+An agent gets worse as its context fills up. A helper starts fresh with one job and hands back a short report, so the parent stays sharp.
