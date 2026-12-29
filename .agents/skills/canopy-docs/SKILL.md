@@ -17,15 +17,18 @@ tables) and `docs/canopy/doc-owners.md` says which page owns a fact. Read both f
 Run these one after another, each in a fresh agent, because each needs what the one before it found.
 Give every agent this skill's path, the page, and the previous agent's result.
 
-1. **Reader** (Haiku). Does steps 1 and 2 below. Returns the seven answers and a numbered list of facts, each with
+1. **Reader** (Codex `gpt-6-luna`; Haiku if Codex is unavailable). Does steps 1 and 2 below. Returns the seven answers and a numbered list of facts, each with
    `file:line` and the code that proves it, plus what it could not confirm. It writes no prose for the page.
-2. **Picture builder** (Sonnet), only if the page needs a picture. Builds it as a live HTML scene in `docs/site/scenes/`
+2. **Picture builder** (Codex `gpt-6.1-terra`; Sonnet if Codex is unavailable), only if the page needs a picture. Builds it as a live HTML scene in `docs/site/scenes/`
    from the landing page's own parts, never as a screenshot, and shows only what the facts list confirms.
    The picture rules are in doc-style.md.
 3. **Writer** (Sonnet). Does step 3 from the facts list and the finished picture. A sentence with no fact behind it
    goes back to the reader, not onto the page.
 4. **You.** Do step 4. Open the cited lines yourself for every claim about lost work, defaults or security:
    small models sometimes report code that isn't there, or miss the condition around it.
+   The same goes for errors they claim to find on the old page. Check those before you change anything.
+
+In every brief, say that no setting changes, so the agent does not stop to ask about config.toml.
 
 Join the builder and the writer into one agent when the picture is small. For a few changed sentences, skip
 both and write them yourself, but still have the reader confirm them first. If you can't start
