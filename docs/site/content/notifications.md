@@ -1,5 +1,5 @@
 ---
-title: notifications
+title: knowing when an agent needs you
 description: Stop watching your agents. canopy tells you when to look.
 ---
 

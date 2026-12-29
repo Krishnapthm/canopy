@@ -1,5 +1,5 @@
 ---
-title: spaces
+title: spaces and projects
 description: One canvas per project, all visible from Home.
 ---
 

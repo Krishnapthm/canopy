@@ -1,5 +1,5 @@
 ---
-title: concepts
+title: how canopy works
 description: The few words that make up canopy, and how the pieces connect.
 ---
 

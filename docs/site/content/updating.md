@@ -1,5 +1,5 @@
 ---
-title: updating
+title: updating canopy
 description: Install a new release when you choose to.
 ---
 

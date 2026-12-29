@@ -1,5 +1,5 @@
 ---
-title: quotes and comments
+title: quoting and commenting
 description: Point at the thing instead of describing it.
 ---
 

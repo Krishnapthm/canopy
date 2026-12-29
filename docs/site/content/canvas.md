@@ -1,5 +1,5 @@
 ---
-title: canvas
+title: moving around the canvas
 description: Move around, select panes and put them in order.
 ---
 

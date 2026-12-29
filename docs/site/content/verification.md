@@ -1,5 +1,5 @@
 ---
-title: verification
+title: checking an agent's work
 description: Have an agent tap through your app and show you the proof.
 ---
 

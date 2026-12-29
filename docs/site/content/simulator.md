@@ -1,5 +1,5 @@
 ---
-title: simulator
+title: the iOS simulator
 description: A live iOS Simulator on your canvas, shared with your agents.
 ---
 

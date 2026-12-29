@@ -1,5 +1,5 @@
 ---
-title: panes
+title: working inside a pane
 description: Everything on the canvas is a pane, and they all work alike.
 ---
 

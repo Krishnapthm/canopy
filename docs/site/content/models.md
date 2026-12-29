@@ -1,5 +1,5 @@
 ---
-title: models
+title: choosing a model
 description: Choose what thinks for your orchestrator, and change it any time.
 ---
 
@@ -39,7 +39,7 @@ A local server often holds less than canopy assumes. Add `context_window = 8192`
 
 For a paid endpoint, select it, then click **+** and **Set API key…**. The key is kept in your macOS Keychain.
 
-What each one can read is under [attachments](attachments#brains).
+What each one can read is under [attachments](orchestrator#attach-files).
 
 ## limits
 

@@ -1,5 +1,5 @@
 ---
-title: helpers
+title: agents that start helpers
 description: Let one agent start others, where you can see and steer them.
 ---
 

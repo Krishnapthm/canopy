@@ -1,5 +1,5 @@
 ---
-title: terminals
+title: terminal sessions
 description: Real shells on the canvas that keep running when you close the window.
 ---
 

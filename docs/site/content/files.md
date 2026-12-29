@@ -1,5 +1,5 @@
 ---
-title: files
+title: project files and changes
 description: Read, edit and review your project without leaving the canvas.
 ---
 

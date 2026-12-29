@@ -1,5 +1,5 @@
 ---
-title: overview
+title: canopy at a glance
 description: An open canvas where you and your coding agents work side by side.
 ---
 
@@ -47,8 +47,8 @@ Open canopy from your apps, or run `canopy`. Then follow the [quick start](quick
 
 ## next steps
 
-- [Quick start](quick-start): your first two agents, wired.
-- [Concepts](concepts): the words canopy uses and how the pieces connect.
-- [Troubleshooting](troubleshooting): common problems and fixes.
+- [Your first two agents](quick-start): start them and wire them together.
+- [How canopy works](concepts): the words canopy uses and how the pieces connect.
+- [When something breaks](troubleshooting): common problems and fixes.
 
 Stuck on a page? Click **copy prompt** and paste it into any AI.

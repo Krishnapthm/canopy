@@ -1,5 +1,5 @@
 ---
-title: browser
+title: browser previews
 description: See your app beside the agent building it, and point at what's wrong.
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: teach agents
+title: what agents know about canopy
 description: Your agents already know the canvas. Ask in plain words.
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: performance
+title: speed and memory use
 description: How fast canopy is, how we measured it, and what we didn't.
 ---
 

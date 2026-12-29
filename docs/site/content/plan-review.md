@@ -1,5 +1,5 @@
 ---
-title: plan review
+title: reviewing a plan
 description: Read the plan, fix it, then let the agent start.
 ---
 

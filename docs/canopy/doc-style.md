@@ -65,7 +65,7 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - Start with frontmatter: `title` and a one-sentence `description` (under 100
   characters, for search results and link previews; the page does not show it, so the
   first line under the title must say what the page is about).
-- Titles are one or two words. Headings name a behavior or a question ("what survives a restart"). Both are
+- Titles say what the page helps with, in two to six words ("knowing when an agent needs you"), never one bare noun. Headings name a behavior or a question ("what survives a restart"). Both are
   lowercase except names and acronyms (`CLI`, `PDFs`).
 - `canopy` is lowercase everywhere, even to open a sentence. `Canopy.app`, paths, code and
   **bold** labels keep their exact case.

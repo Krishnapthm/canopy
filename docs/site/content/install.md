@@ -1,5 +1,5 @@
 ---
-title: install
+title: install canopy
 description: One command installs canopy on your Mac.
 ---
 

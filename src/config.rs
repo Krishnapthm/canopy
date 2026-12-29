@@ -207,7 +207,7 @@ pub fn template() -> String {
 
 #[cfg(test)]
 const REFERENCE_INTRO: &str = r#"---
-title: config reference
+title: config.toml
 description: How config.toml works, and which page explains each section.
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: troubleshooting
+title: when something breaks
 description: Common problems and the quickest way out of each.
 ---
 

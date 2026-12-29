@@ -1,5 +1,5 @@
 ---
-title: voice
+title: dictating with your voice
 description: Dictate messages and comments in canopy, with Apple speech or your own provider.
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: agents
+title: running coding agents
 description: Run coding agents on your canvas and see which one needs you.
 ---
 

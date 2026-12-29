@@ -1,5 +1,5 @@
 ---
-title: config reference
+title: config.toml
 description: How config.toml works, and which page explains each section.
 ---
 

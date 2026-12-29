@@ -1,5 +1,5 @@
 ---
-title: keys
+title: keyboard shortcuts
 description: The shortcuts you use most, and how to change them.
 ---
 

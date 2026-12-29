@@ -1,5 +1,5 @@
 ---
-title: quick start
+title: your first two agents
 description: From nothing to a small team of agents in about fifteen minutes.
 ---
 
@@ -79,6 +79,6 @@ A new agent appears and your panes snap into a grid. The chat shows one line of 
 
 That's the whole loop. Keep going:
 
-- [Concepts](concepts): the words you just met.
+- [How canopy works](concepts): the words you just met.
 - [Browser](browser): put your app beside the agent building it.
 - [Plan review](plan-review): check the plan before any code is written.

@@ -1,5 +1,5 @@
 ---
-title: CLI
+title: the canopy command
 description: Drive the app from any terminal, the way your agents do.
 ---
 

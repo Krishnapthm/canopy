@@ -1,5 +1,5 @@
 ---
-title: build from source
+title: building from source
 description: Build canopy on macOS and run it without touching your setup.
 ---
 

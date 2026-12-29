@@ -1,5 +1,5 @@
 ---
-title: quick commands
+title: saved commands
 description: Save the commands you run all day and start them with one click.
 ---
 

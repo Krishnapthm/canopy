@@ -1,5 +1,5 @@
 ---
-title: traces and evals
+title: reviewing past runs
 description: See what the orchestrator did, what it cost, and whether a change helped.
 ---
 

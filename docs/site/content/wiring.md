@@ -1,5 +1,5 @@
 ---
-title: wiring
+title: connecting two agents
 description: Connect two agents so they can message each other, through herdr-core.
 ---
 

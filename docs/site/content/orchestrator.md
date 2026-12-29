@@ -1,9 +1,9 @@
 ---
-title: orchestrator
+title: what the orchestrator does
 description: One conversation per project that runs the canvas for you.
 ---
 
-canopy's orchestrator is an AI chat beside your canvas, the space where your terminals and agents sit. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
+canopy's orchestrator is an AI chat beside your canvas, the space where your terminals and agents sit. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](memory#write-instructions) and [memory](memory), so coding goes to helpers you can watch.
 
 ![The orchestrator chat beside a canvas of agent panes](shots/orchestrator)
 
@@ -47,7 +47,7 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 
 - Drag its edge to resize it. The **x** in its header hides it.
 - **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory**, **Edit instructions** and **Expand orchestrator**, which fills the window.
-- **+** in the input adds [attachments](attachments) to a message.
+- **+** in the input adds [files](#attach-files) to a message.
 - Beside it, the input says how many panes of the space you are in are on the canvas and in tabs. The orchestrator can read every pane in every space.
 - The microphone button [dictates](voice) a message: your speech becomes text in the input.
 - `Up` in the input brings back your earlier messages.
@@ -56,6 +56,35 @@ When it needs a decision, it shows the choices as buttons. Click one, or type yo
 - Click the quiet line above a reply to read its reasoning and steps.
 
 A message sent while it works joins the current turn.
+
+## attach files
+
+Press **+** in the chat input, drop files on it, or paste. A copied picture works, and so do files copied in Finder.
+
+![A message with a PDF and a picture attached, and the reply](shots/attachments)
+
+Each file waits as a card above your text. Click a card to open it, or its round button to remove it. The model gets the contents when you press `Enter`.
+
+What each brain can read:
+
+| Brain | Pictures | PDFs | Text files |
+|---|---|---|---|
+| Claude Code, Claude API | Yes | Yes | Yes |
+| Codex | Yes, unless the model is text only | No | Yes |
+| Other APIs | Yes, if the model can see | Only on `api.openai.com` | Yes |
+
+If the brain cannot take a file, the message is not sent. A toast names the file and your draft stays.
+
+The limits:
+
+- 20 files and 24 MB in one message.
+- A PDF up to 20 MB and 100 pages.
+- A picture up to 40 MB, scaled down to 2000 pixels.
+- A text file up to 100 KB.
+
+An API brain gets the whole conversation with every message. So 24 MB is also the most it holds in files: the oldest are dropped first. A message that fails is dropped with its files, and you can send it again.
+
+The thread remembers where each file is, not what was in it. After you restart canopy or [switch model](models#switch), attach a file again if the model still needs it.
 
 ## threads
 

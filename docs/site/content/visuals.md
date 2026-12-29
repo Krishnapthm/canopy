@@ -1,5 +1,5 @@
 ---
-title: visuals
+title: drawings from agents
 description: Ask for a mockup or diagram, mark it up, and watch it redraw.
 ---
 

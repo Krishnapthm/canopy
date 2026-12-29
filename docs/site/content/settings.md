@@ -1,5 +1,5 @@
 ---
-title: settings
+title: settings and themes
 description: Change how canopy looks, sounds and behaves.
 ---
 
