@@ -1,6 +1,6 @@
 ---
 title: the canopy command
-description: Every canopy subcommand: the window, panes, agents, memory, visuals and upkeep.
+description: Every canopy subcommand, for the window, panes, agents, memory, visuals and upkeep.
 ---
 
 `canopy` is both the app and a command that drives it from any terminal. With no arguments it opens the window, or brings an open one to the front.

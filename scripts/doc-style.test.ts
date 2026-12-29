@@ -41,6 +41,7 @@ test("needs frontmatter with a short description", () => {
   expect(lint("# Page\n")[0]).toContain("must start with frontmatter");
   expect(lint("---\nfoo: x\n---\n")).toEqual([`${file}:1: frontmatter needs a title`, `${file}:1: frontmatter needs a description`]);
   expect(lint(`---\ntitle: t\ndescription: ${"d".repeat(100)}\n---\n`)).toEqual([`${file}:1: description must be under 100 characters`]);
+  expect(lint("---\ntitle: t\ndescription: Every command: panes and agents.\n---\n")[0]).toContain("not valid YAML");
 });
 
 test("anchors follow GitHub's slugs", () => {

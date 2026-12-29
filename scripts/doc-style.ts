@@ -44,6 +44,8 @@ export function lintStyle(file: string, source: string, pages: Pages): string[] 
     const description = field("description");
     if (!description) at(0, "frontmatter needs a description");
     else if (description.length >= 100) at(0, "description must be under 100 characters");
+    // One page the site cannot parse takes every page down.
+    try { Bun.YAML.parse(lines.slice(1, end).join("\n")); } catch (e) { at(0, `frontmatter is not valid YAML (a ": " needs quotes): ${(e as Error).message}`); }
   }
 
   const own = anchors(source);
