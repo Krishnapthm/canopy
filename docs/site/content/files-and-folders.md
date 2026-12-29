@@ -33,7 +33,7 @@ A space's own quick commands live in `.canopy/commands.json` inside its folder.
 
 ## herdr-core
 
-Your terminals and agents run in [herdr-core](https://github.com/herdrdev/herdr-core), a small background program. canopy is a window onto it, so closing or updating the app leaves your work running. Terminals stop when you close them, their program exits, or the Mac shuts down.
+Your terminals and agents run in [herdr-core](https://herdr.dev/core), a small background program. canopy is a window onto it, so closing or updating the app leaves your work running. Terminals stop when you close them, their program exits, or the Mac shuts down.
 
 Its command is `hc`, handy from any terminal:
 

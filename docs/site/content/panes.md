@@ -50,7 +50,7 @@ Terminals and agents ask first, because closing stops what is running. Notes wit
 
 ## memory
 
-canopy saves each pane's place, size, color and space, plus things like note text and PDF highlights. Terminals and agents live in [herdr-core](concepts#herdr-core), so they are still running when you reopen the window.
+canopy saves each pane's place, size, color and space, plus things like note text and PDF highlights. Terminals and agents live in [herdr-core](https://herdr.dev/core), so they are still running when you reopen the window.
 
 ## config
 

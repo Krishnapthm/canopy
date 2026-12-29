@@ -20,7 +20,7 @@ Release builds on a MacBook Air (Apple silicon), macOS 27.2.1, window 2560x1640.
 
 <!-- gap: idle CPU is measured on a debug build only; no release-build figure -->
 
-Memory counts the app, its helpers and herdr-core together. It is 30 to 59% lower than the build before it. Adding the orchestrator left idle CPU unchanged.
+Memory counts the app, its helpers and [herdr-core](https://herdr.dev/core) together. It is 30 to 59% lower than the build before it. Adding the orchestrator left idle CPU unchanged.
 
 ## compared
 

@@ -56,7 +56,7 @@ canopy is a native app written in Rust, with no Electron and no canopy server. I
 | Piece | What it does for you |
 |---|---|
 | GPUI | Draws the window on the graphics chip. It comes from the Zed editor |
-| [herdr-core](https://github.com/herdrdev/herdr-core) | Runs your terminals and agents |
+| [herdr-core](https://herdr.dev/core) | Runs your terminals and agents |
 | libghostty | Reads terminal output. It comes from the Ghostty terminal |
 | QuickJS | Runs [mods](layouts-and-mods), which are JavaScript |
 | Speech framework | Turns your voice into text for [dictation](voice), on macOS 26 |

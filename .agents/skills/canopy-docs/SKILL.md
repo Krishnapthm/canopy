@@ -54,7 +54,9 @@ go back to the code, and never fill the hole with a guess.
 
 - **Open with the definition and the promise.** Test: if the interface were redesigned tomorrow,
   would the first two sentences still be true? If not, they describe a gesture.
-- **Name the part responsible.** "herdr-core runs your terminals" lets a reader work out the rest alone.
+- **Name the part responsible.** "herdr-core runs your terminals" lets a reader work out the rest alone. Link another program
+  to its own site the first time a page names it: herdr-core is https://herdr.dev/core, or its repo,
+  https://github.com/herdrdev/herdr-core, where someone builds from source.
 - **Use the same noun every time.** Spaces hold panes, and a terminal pane shows a terminal that
   herdr-core runs. Define a term once on its own page and link it. Two words for one thing makes readers look for a difference.
 - **Draw the border.** If two things sound alike, give the difference one sentence.

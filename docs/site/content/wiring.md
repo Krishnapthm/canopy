@@ -18,7 +18,7 @@ Use it to have one agent check another's work. An agent reviewing its own code r
 
 Both panes have to be in the same space, and one end has to be a terminal or an agent.
 
-The wire itself carries nothing. canopy saves it as a pair of panes, and uses it to tell each agent who its peers are and to decide who `canopy send` may message. An agent can message only the ones it is wired to or started itself. The [orchestrator](orchestrator) can message any. This check catches mistakes. It is not a security wall, since a program can call herdr-core directly.
+The wire itself carries nothing. canopy saves it as a pair of panes, and uses it to tell each agent who its peers are and to decide who `canopy send` may message. An agent can message only the ones it is wired to or started itself. The [orchestrator](orchestrator) can message any. This check catches mistakes. It is not a security wall, since a program can call [herdr-core](https://herdr.dev/core) directly.
 
 Claude Code and Codex learn about the wire from a hook, a command they run at set moments. When a session starts, and on your next prompt after the wires change, the hook adds a line like this:
 
@@ -39,7 +39,7 @@ canopy wait t5                          # wait until its turn ends
 canopy read t5                          # read its screen
 ```
 
-[herdr-core](concepts#herdr-core) does the delivery. It is the background program that runs every terminal in canopy, so it can type into one and read the screen of another. This is what happens to a message:
+herdr-core does the delivery. It is the background program that runs every terminal in canopy, so it can type into one and read the screen of another. This is what happens to a message:
 
 1. The agent runs `canopy send`. canopy checks the wire, then hands the text to herdr-core with `hc send`.
 2. herdr-core waits until you have stopped typing in the other terminal for 3 seconds. If you left a half-written prompt there, it waits until you send or clear it, or for a minute after your last key.

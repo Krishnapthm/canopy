@@ -9,7 +9,7 @@ These docs cover macOS on Apple silicon only. Linux builds exist, but they are n
 curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh
 ```
 
-It puts canopy in `~/Applications` and adds the `canopy` command to `~/.local/bin`. If you don't have it yet, it also installs [herdr-core](concepts#herdr-core), the background program that runs your terminals.
+It puts canopy in `~/Applications` and adds the `canopy` command to `~/.local/bin`. If you don't have it yet, it also installs [herdr-core](https://herdr.dev/core), the background program that runs your terminals.
 
 Open canopy from your apps, or run `canopy`. If your shell can't find the command, add `~/.local/bin` to your `PATH`.
 
