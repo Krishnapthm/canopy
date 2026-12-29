@@ -17,7 +17,7 @@ description: Point at the thing instead of describing it.
 
 In a file, you can also point at a line and click **+**, or drag it to cover a range. The comment sits under its line until you send or delete it.
 
-In [Changes](files#review), click the **+** beside a line of the diff. A comment on a removed line says so when you send it.
+In [Changes](files#reviewing-every-uncommitted-change), click the **+** beside a line of the diff. A comment on a removed line says so when you send it.
 
 Selecting text in a terminal copies it instead.
 

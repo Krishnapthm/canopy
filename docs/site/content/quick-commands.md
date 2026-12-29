@@ -1,26 +1,40 @@
 ---
 title: saved commands
-description: Save the commands you run all day and start them with one click.
+description: Save a shell command once, start it with one click and check on it from anywhere.
 ---
 
-Rest the pointer on the bolt at the foot of the spaces strip, or click it, to see your saved commands, each with a **Start** or **Stop** button.
+A saved command is a named, one-line shell command that canopy runs in a terminal of its own, off the canvas. It keeps running when you quit canopy, and when it ends its output stays there in an open shell.
+
+Rest the pointer on the bolt at the foot of the spaces strip, or click it, to see your commands. Without the strip, **Quick commands** is in the **All tabs and tools** menu at the end of the tab row.
 
 ![The quick commands dropdown with global and space commands](shots/quick-commands)
 
-## save a command
+## where a command is kept and runs
 
-Click **New command**, name it, type something like `docker compose up` and press `Enter`.
+| Kind | Runs in | Saved in | Use it for |
+| --- | --- | --- | --- |
+| **Global** | your home folder | `quick-commands.json` in the [app home](files-and-folders) | your own commands, from any space |
+| **Space** | the space's folder | `.canopy/commands.json` in that folder | a project's commands, which you can commit for your team |
 
-- **Global** commands are yours. They run in your home folder and also show in the macOS menu bar.
-- **Space** commands run in a project's folder. They live in `.canopy/commands.json`, so your team can share them.
+Space commands need a space with a folder on this Mac. Global commands also show in the macOS menu bar.
 
-## see how it's going
+A `.canopy/commands.json` that comes with a project cannot start anything by itself. Its commands run when you start them, so read one before you do.
 
-A pulsing dot means running and a red one means failed. Click **Open** on a row to see the output.
+## saving a command
 
-Commands keep running if you quit canopy. They stop when your computer restarts.
+Click **New command** under **Global** or your space, give it a name and a command such as `docker compose up`, and press `Enter`. This saves it without running it. A name takes up to 40 characters and a command up to 1,000. Click a command's name to edit it.
 
-For something you always want on, like `caffeinate -dims`, edit a global command and turn on **Start again when Canopy opens**.
+## starting, checking and stopping
+
+Click **Start**. A pulsing dot means the command is running, a red one means it failed and shows the exit code. Interrupting it with `Ctrl+C` does not count as a failure. canopy shows a toast when a command fails, or finishes while you aren't looking at its output.
+
+**Open** on a row shows the output. **Stop** ends the command and its terminal, output included. Closing a pane that shows the command only puts it back in the list.
+
+After a command finishes, its shell stays open, and **Start** runs it again there. **Remove** waits until that terminal is gone: **Open** it, choose **keep** if it opened over your current view, then press **Stop** on the pane.
+
+## after a restart
+
+Restarting your Mac or choosing **Quit Completely** stops your commands. For one you want back, such as `caffeinate -dims`, edit a global command and turn on **Start again when Canopy opens**. canopy then starts it at launch if it has no terminal. Space commands have no such option.
 
 ## config
 

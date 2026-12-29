@@ -28,7 +28,7 @@ Open canopy from your apps, or run `canopy`. Then follow the [quick start](quick
 - [Split a big job](helpers). Ask an agent: `Start three helpers, one per package. Each fixes the failing tests in its package and reports back.`
 - [Check the plan first](plan-review). Comment on a plan from Claude Code or Codex, then approve it or request changes before any code is written.
 - [Point at the problem](quotes-and-comments). Select lines of a file, or mark part of a web page or iOS simulator screen (needs Xcode), and send it to an agent with your note.
-- [Review what changed](files#review). Read every uncommitted file in one place and comment on any line of the diff.
+- [Review what changed](files#reviewing-every-uncommitted-change). Read every uncommitted file in one place and comment on any line of the diff.
 - [Watch your app](browser). Keep your dev server next to the agent building it. An agent can read the page and take a screenshot to check its own work.
 - [Hand off the running](orchestrator). Press `Cmd+Shift+O` and ask the orchestrator: `Start a Codex helper on the flaky login test, then tile everything.`
 - [Make your own pane](layouts-and-mods#your-own-pane). Ask an agent: `Read ~/.config/canopy/AGENTS.md, then make a pane that lists my spaces.`
@@ -37,9 +37,9 @@ Open canopy from your apps, or run `canopy`. Then follow the [quick start](quick
 
 | i want to | use |
 |---|---|
-| see a few panes at full size in a grid | [tile view](canvas#tile-view) |
-| tidy panes and stay on the open canvas | [arrange](canvas#arrange) |
-| work on two branches without them colliding | [worktree spaces](spaces#worktrees) |
+| see a few panes at full size in a grid | [arranging panes in a grid](grid) |
+| tidy panes and stay on the open canvas | [arranging panes](canvas#arranging-panes) |
+| work on two branches without them colliding | [working on two branches with worktrees](spaces#working-on-two-branches-with-worktrees) |
 | get screenshots that show a change works | [verification](verification) |
 | hear about an agent while I look elsewhere | [notifications](notifications) |
 | speak instead of type | [voice](voice) |
