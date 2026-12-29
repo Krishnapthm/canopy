@@ -1,11 +1,11 @@
 ---
 title: what agents know about canopy
-description: Your agents already know the canvas. Ask in plain words.
+description: Claude Code and Codex get a canopy skill, so you can ask for panes in plain words.
 ---
 
-canopy gives Claude Code and Codex a `canopy` skill that explains how to use the canvas. It loads by itself in canopy's terminals. Your `AGENTS.md` and `CLAUDE.md` are never touched.
+canopy gives Claude Code and Codex a `canopy` skill, a guide to its panes, wiring and helpers that the agent loads when a task calls for it. You can then ask for things in plain words. canopy never writes to your `AGENTS.md` or `CLAUDE.md`.
 
-## ask
+## what you can ask for
 
 | Say this | The agent runs |
 |---|---|
@@ -15,29 +15,31 @@ canopy gives Claude Code and Codex a `canopy` skill that explains how to use the
 | "Have a Codex helper update the README." | `canopy spawn codex -- Update the README` |
 | "Keep a note of your plan." | `canopy pane new mod:note` |
 
-An agent can read and screenshot the panes it opens, so it can check its own work. To have it sketch an idea, ask for a [visual](visuals).
+An agent can read and screenshot these panes to check its own work. What it reads from a pane is marked as untrusted text, and it can't close a note that has text in it. To have it sketch an idea, ask for a [visual](visuals).
 
-What an agent reads from a pane is marked as untrusted text, so a web page cannot pose as you. Agents also cannot close a note with text in it.
+## which sessions get it
 
-## Codex hooks
+With `integration` on, the default, a `claude` session in a local canopy terminal gets the skill and canopy's hooks, however you start it. The hooks are commands the agent runs at set moments, for [plan review](plan-review), [wire](wiring) updates and [notifications](notifications). canopy adds them for that session through a Claude Code plugin in its own app folder.
 
-Start Codex from the **Agent** menu, run `/hooks` once and trust the canopy entries. This enables plan review and wire updates. A `codex` you type yourself gets the skill only.
+Codex loads the skill from `~/.agents/skills/canopy`, which canopy writes and rewrites when it starts. It gets the hooks only when canopy starts it. Start it from the **Agent** menu, run `/hooks` once and trust the canopy entries. A `codex` you type yourself gets the skill only.
 
-## other agents
+Claude Code sessions that canopy starts may also run `canopy wire` commands without asking you.
 
-For an agent without the skill, tell it to run:
+canopy updates only skill files that carry its own mark. If you already have your own `canopy` skill there, canopy leaves it alone.
+
+For an agent without the skill, tell it to run this, which prints the whole guide:
 
 ```sh
 canopy --skill
 ```
 
-To switch all of this off, set `integration = "off"` under `[agents]` in your [settings](settings).
+The [command reference](cli) lists every command.
 
-See every command in the [CLI reference](cli).
+## switching it off
 
-## how it works
+Set `integration = "off"` under `[agents]` to remove the skill and hooks, plan review included. canopy deletes the skill files it installed. To do that for one agent, list it in `integration_off_for`.
 
-A skill is a guide the agent opens only when it needs it. Until then it sees one line, so it costs almost nothing.
+`canopy skill remove` deletes the files once. With `integration` still on, canopy writes them again the next time it starts.
 
 ## config
 

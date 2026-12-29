@@ -1,50 +1,54 @@
 ---
 title: reviewing a plan
-description: Read the plan, fix it, then let the agent start.
+description: Read a plan, comment on it or edit it, then approve it or send it back.
 ---
 
-When Claude Code or Codex proposes a plan, canopy opens it on the canvas beside its session, so you can read it properly before any code gets written.
+Plan review puts the plan Claude Code or Codex proposes on the canvas, where you can comment on it, edit it and answer it. canopy sends your answer back to the agent, and only you can give it: an agent can't approve a plan from canopy.
 
 ![A plan open for review with a comment and the approval buttons](shots/plan-review)
 
-## review
+<!-- gap: the picture shows three separate buttons. The app draws one button with an arrow that opens the other choices -->
 
-Start your agent from the toolbar's **Agent** menu. Claude Code plans appear when it asks for approval. For Codex, first trust the canopy Stop hook in `/hooks`.
+## which plans open for review
 
-The session and its plan fill the space between the two sides as a [grid](grid). If you are working in something else, nothing moves. A **Plan ready** toast opens the grid when you are.
+canopy catches a plan with a hook, a command the agent runs at set moments. Claude Code plans open when Claude asks to leave plan mode, in any `claude` session in a canopy terminal. For Codex, start it from the toolbar's **Agent** menu and trust the canopy Stop hook in `/hooks`. Both need [canopy's skill and hooks](teach-agents) switched on, which they are by default.
 
-Then use the button at the top right of the plan. Its arrow opens the other choices:
+The session and its plan fill the space between the two sides as a [grid](grid). If you are working in something else, nothing moves, and a **Plan ready** toast opens the grid when you are ready.
 
-- **Approve** lets Claude start.
-- **Approve with comments** lets Claude start and hands it your comments with the plan. Once you've commented, it takes the place of **Approve**.
-- **Request changes** sends your comments and saved edits back.
-- **Continue in Codex** hands you Codex's own chooser. Codex can't be approved from canopy, so it has no **Approve with comments**.
+To read plans in tabs, set `agents.plan_view` to `"tab"`, or use **Open as tab** on one plan. A plan also opens in a tab when its session has no pane standing on the canvas. One from a Claude background session, started from `claude agents`, opens in the space whose folder holds the session's folder, or else in the current space.
 
-Approving takes you back to the view you had, and the plan stays on your canvas as a pane. **Request changes** keeps the grid open for the next version.
+## how to answer a plan
 
-To read plans in tabs instead, set `agents.plan_view` to `"tab"`, or use **Open as tab** on one plan. A plan also gets a tab when its session has no pane on the canvas. One from a Claude background session (one started from `claude agents`) opens in the space whose folder holds the session's folder, or in the current space when none does.
+Use the button at the top right of the plan. Its arrow holds the other choices.
 
-To comment, select some text and type.
+| Choice | What the agent gets |
+| --- | --- |
+| **Approve** | Claude starts on the plan as it reads now, your edits included. |
+| **Approve with comments** | Claude starts, with your comments added at the end of the plan. It takes the place of **Approve** once you comment. |
+| **Approve without comments** | Claude starts without your comments. |
+| **Request changes** | Your comments go back, with the whole plan too if you edited it. With no comments, the agent is asked to revise the plan. |
+| **Continue in Codex** | canopy sends nothing, and Codex shows its own chooser in the terminal. |
 
-## edit
+canopy can't approve a Codex plan, so there is no **Approve with comments** for one. Once you edit a Codex plan, **Request changes** is the only choice.
 
-Right-click the plan and choose **Edit plan**. It opens in a tab, where you change the Markdown and click **Done**. In a tab, **Edit plan** is in the **⋯** menu. Edit first and comment after, because saving clears earlier comments. To send your edits to Codex, use **Request changes**.
+To comment, select some text and type. The **Request changes** button on a single comment answers the review with that comment alone.
 
-## revisions
+> **Careful:** By default, approving also switches the Claude session to auto mode. To be asked before each edit, set `plan_approve = "manual"` under `[agents]` in `config.toml`. The other values are `"auto"` and `"accept_edits"`.
 
-When the agent rewrites the plan, canopy marks what changed in blue and scrolls to it. The marks pulse when you first see them, then stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown.
+After **Approve** or **Continue in Codex**, the plan stays on the canvas as a pane, and the grid canopy opened closes, taking you back to your view. A grid that holds other panes stays, and only the plan leaves it. A plan in a tab stays in its tab. **Request changes** keeps the grid open for the next version.
 
-## approve
+## how long a review waits
 
-Claude continues in auto mode by default. To change that, set it in `config.toml`:
+Switching to another view leaves the review waiting: up to four days for Claude and five minutes for Codex. After that the agent asks in its terminal.
 
-```toml
-[agents]
-plan_approve = "manual"   # ask before each edit; or "accept_edits" or "auto"
-```
+Claude shows its own chooser in the terminal while the review waits. Approving there ends the review. If you reject the plan there, the buttons in canopy stay until the next plan or until you close this one.
 
-Closing a plan under review hands the decision back to the agent's terminal. If you go back to the canvas instead, the review waits: four days for Claude, five minutes for Codex. Claude shows its own chooser in the terminal the whole time, and approving there ends the review here.
+Closing the plan's pane or tab ends the review at once. It approves and rejects nothing: you answer in the agent's terminal instead. The same happens if you quit canopy.
 
-## how it works
+If the plan file changes outside canopy before you answer, your click sends no answer. A **Plan changed during review** toast sends you to the terminal.
 
-A mistake is cheapest to fix before any code exists. canopy catches the plan with a hook, a small command the agent runs at set moments, and sends your answer back the same way.
+## editing and revisions
+
+Right-click the plan and choose **Edit plan**, which opens it in a tab. If it is already in a tab, **Edit plan** is in the **⋯** menu. Change the Markdown and click **Done**. Edit first and comment after, because saving clears earlier comments.
+
+When the agent rewrites the plan, canopy marks the changed lines in blue and scrolls to them. The marks pulse when you first see them, then stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown. `agents.plan_revision` in the [agent settings](teach-agents#config) changes how a revision is announced.
