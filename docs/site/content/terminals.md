@@ -33,9 +33,20 @@ A terminal keeps its last 10,000 lines, or fewer when long or heavily colored li
 
 Leave as many open as you like. Two seconds after one goes quiet, canopy compresses the history you aren't looking at. Nothing is dropped.
 
-## restart
+## what survives a restart
 
-Your terminals are still there. Plain shells come back with a fresh prompt and no old output, and other programs are as you left them.
+[herdr-core](concepts) runs your terminals, not the canopy window. What comes back depends on which of the two stopped.
+
+| What stopped | A terminal running a program | A terminal at a shell prompt |
+| --- | --- | --- |
+| canopy: you quit or updated it | The program keeps running. The window reconnects to it, with its history. | The same shell keeps running. canopy shows a fresh prompt without the old output. |
+| herdr-core: your Mac restarted, or you chose **Quit Completely** | The program ends. A new shell opens in the folder it was last in. | A new shell opens in the folder it was last in. The old output is gone. |
+
+In both cases each terminal returns to its place on the canvas. A terminal whose program had already exited does not.
+
+Agents are programs, so a Mac restart ends them too. A pane that was running Claude Code or Codex comes back as **Paused session**, and **Resume** reopens its conversation. If canopy had not saved which conversation it was, you get the latest one in that folder. Resume works for these two agents only.
+
+Some programs tell herdr-core how to start them again, and those come back by themselves. Start any other program or agent again yourself.
 
 ## config
 
