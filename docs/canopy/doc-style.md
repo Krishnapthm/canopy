@@ -9,7 +9,7 @@ canopy is an agentic development environment (ADE) where anything can go on the
 canvas, and it is open source. State what panes exist today, never one that does not.
 
 A developer who has never seen canopy and may be new to running agents. After a page
-they can use the feature, and they know one more thing about working with agents.
+they can use the feature and predict what it does.
 
 ## The vision
 
@@ -24,35 +24,21 @@ Every page serves this, and none of them recites it. It is told once, on the vis
 - It is an early version made in the open, and feedback shapes it. Say it plainly, never as an excuse.
 - Plans (Android, 3D, several monitors) appear on the vision page only, marked as plans.
 
-## Teach as you go
+## How to write
 
-The docs also teach harness engineering: shaping what surrounds a model (its tools, context,
-checks and limits) so its work can be trusted. The lesson lives inside the explanation.
+The method is the `canopy-docs` skill (`.agents/skills/canopy-docs/SKILL.md`): read the code, answer its
+seven questions, then write. In short:
 
-- This is technical documentation. The first sentence says what the thing is, the next ones why someone
-  wants it. No story, no scene setting, no build-up, and no sentence about the page or section itself.
-- Then how to do it, in steps. Explain how it works inside those steps, where the reader meets it.
+- This is technical documentation of canopy. It does not teach how agents or harnesses work in general.
+- The first sentence says what the thing is, the next ones what it guarantees and why someone wants it.
+  No story, no scene setting, and no sentence about the page or section itself.
+- Then the steps, with how it works explained inside them. Never a heading like "how it works" or "why we built it".
 - Name the part that does the work. If herdr-core, a hook or another program is behind a feature, say so,
   say what it does there, and link it.
-- Give the reason in the sentence that states the fact: "`canopy send` types into the terminal,
-  and it's why any agent can take part". Never a heading like "how it works" or "why we built it".
-- One or two ideas per page, each one the reader can use outside canopy too. Put the idea where
-  it explains something on the page, or leave it out.
-- Read the code before writing: canopy's, and herdr-core's at the installed version when it is involved.
-  Other docs, help text and notes only say where to look. Trace the feature from the click or command to
-  its effect, and check every sentence against that. Never invent a reason.
-- Say what a choice costs as well as what it gives.
-- An outside link backs up a claim, two per page at most. Use first-party engineering writing
-  from the last year or so (Anthropic, OpenAI, Cursor and Grok Build, Cognition, Lauren Tan,
-  Birgitta Böckeler). Read the original before you link it.
-
-- Warm, plain, short. "You" and active verbs. One idea per sentence. Most
-  sections are 1 to 4 sentences or a short list.
-- Short, digestible pieces in a warm tone. Four or five sentences at most, then a
-  break, a list, a picture or an example.
-- Cut history, rare edge cases and source paths. Keep limits that would surprise someone, in half a sentence, where
-  they bite.
-- A page is as long as its subject needs. Every sentence teaches or helps someone do something.
+- Never invent a reason. Say what a choice costs as well as what it gives.
+- Plain and exact. "You" and active verbs. A section ends when the behavior is fully described.
+- Cut history and source paths. Say when a feature does not work, where the reader would hit it.
+- A page is as long as its subject needs. Every sentence helps someone use the feature or predict it.
   Reference pages are tables.
 - No em dashes, filler (simply, easily, seamless, powerful, robust, leverage,
   utilize, "note that"), "will", "soon", "for now", emoji or exclamation marks.
@@ -72,14 +58,15 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - `description` is the page's line in the index. Say what the reader learns.
 - Write facts for a reader. Never write instructions to an AI in a page.
 - Check facts about other tools on the web or against the installed CLI, not from
-  memory. Link an outside site only as "Teach as you go" allows, or after the maintainer approves it.
+  memory. Link an outside site only after the maintainer approves it.
 
 ## Format
 
 - Start with frontmatter: `title` and a one-sentence `description` (under 100
   characters, for search results and link previews; the page does not show it, so the
   first line under the title must say what the page is about).
-- Titles and headings are one or two words, lowercase except names and acronyms (`CLI`, `PDFs`).
+- Titles are one or two words. Headings name a behavior or a question ("what survives a restart"). Both are
+  lowercase except names and acronyms (`CLI`, `PDFs`).
 - `canopy` is lowercase everywhere, even to open a sentence. `Canopy.app`, paths, code and
   **bold** labels keep their exact case.
 - Write everything else in normal sentence case. The site lowercases it while building and keeps code,
@@ -90,7 +77,7 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - UI labels in **bold** as the app draws them. Commands, keys, paths and
   settings in `code`. macOS keys only.
 - Links: `[text](slug)` or `[text](slug#heading)`, or a full URL.
-- Tables only for reference data. No raw HTML, JSX or `> [!NOTE]`.
+- Tables only for reference data and for cases to compare. No raw HTML, JSX or `> [!NOTE]`.
 - Callouts: `> **Note:** ...` (blue, a fact that would trip someone up), `> **Tip:** ...`
   (green, a clearly better way) and `> **Careful:** ...` (amber, lost work or a security risk).
   Only when a reader would lose work, get stuck or miss something important without it, and at

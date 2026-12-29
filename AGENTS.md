@@ -57,7 +57,7 @@ Read AGENTS.local.md too when present.
   doc comments in the same change. Every feature gets the same treatment, written
   from the code and not from other docs: what it is, why someone wants it, how to
   use it with how it works explained inside the steps, and a picture drawn from the site's parts (docs/site/scenes) when
-  words can't show it. The docs cover macOS only until Linux is tested. Follow
+  words can't show it. Use the `canopy-docs` skill (.agents/skills/canopy-docs) to write them. The docs cover macOS only until Linux is tested. Follow
   docs/canopy/doc-style.md, which holds the vision and the voice, and put each fact on the page
   docs/canopy/doc-owners.md names. The site is published from main to
   https://krishnapthm.github.io/canopy/docs/. The orchestrator reviews docs for
@@ -65,8 +65,8 @@ Read AGENTS.local.md too when present.
   Document what you touch, not the whole app.
 - All documentation lives on that site. Nothing goes to the GitHub wiki.
 - Docs are for people and for any AI. A page must make sense when copied alone
-  into an LLM, and a newcomer must learn the idea behind an agent feature from
-  the text itself, never from a separate "how it works" section. The site serves every page as Markdown and lists
+  into an LLM, and explain how the feature behaves in the text itself, never in a
+  separate "how it works" section. The site serves every page as Markdown and lists
   them in `/llms.txt`; doc-style.md has the rules.
 
 ## Changelog
