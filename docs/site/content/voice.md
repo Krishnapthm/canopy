@@ -3,45 +3,52 @@ title: dictating with your voice
 description: Dictate messages and comments in canopy, with Apple speech or your own provider.
 ---
 
-Voice in canopy is dictation: you speak, and your words appear as text while you talk. It works in the orchestrator chat (the AI chat beside the canvas) and in comment boxes. Nothing talks back.
+Voice in canopy is dictation: you speak, and your words appear as text in the orchestrator chat (the AI chat beside the canvas) or in a comment box. Audio goes only to the speech engine you use, only while the microphone is on, and canopy never saves or logs it.
 
-## set up
+## choose who turns speech into text
 
-Apple's on-device speech recognition is the default. It works only on macOS 26 or later, is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
+On macOS 26 or later the default is Apple's on-device speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
 
-On an older macOS, or to use another provider, open **Settings**, then **Voice**:
+On an older macOS dictation is off until you pick a provider. To pick one, open **Settings**, then **Voice**:
 
-- **OpenAI** and **ElevenLabs** need an API key and charge for the time you speak. An OpenAI key also adds its chat models to the [model menu](models).
+- **OpenAI** and **ElevenLabs** need an API key and bill your account with them. An OpenAI key also adds its chat models to the [model menu](models).
 - **Local server** takes any OpenAI compatible URL, on your Mac or elsewhere. Give its address and model, and a key if it asks for one. An address outside your Mac must start with `https`.
 
-## dictate
+Keys are stored in your system keychain.
 
-Click the microphone or press `Cmd+Shift+Space`, then say "start a Claude helper on the login test". Click again to stop. You can type while words arrive, and a word you edit stays yours.
+## where your audio goes
 
-- A rising sound means it is listening. A falling sound means it stopped.
-- `Enter` sends the chat message, or saves the comment. `Esc` stops and keeps the text.
-- After a minute without a new word, dictation stops by itself.
-- Right-click the microphone in the chat to pick another one.
+| Engine | Where the audio goes |
+| --- | --- |
+| Apple | Nowhere. macOS turns it into text on your Mac. |
+| OpenAI | To OpenAI, over an encrypted WebSocket. |
+| ElevenLabs | To ElevenLabs, over an encrypted WebSocket. |
+| Local server | To the address you gave, which is another machine if the address is. |
 
-## how it works
+With **Name hints** on (the default), the names of your open panes, spaces and installed agents go to the engine too, so it spells them right. With OpenAI or a local server, only models named `gpt-live...` or `gpt-transcribe...` get them, and a server without live transcription gets none. The text itself reaches the model you chat with only when you send it.
 
-A speech model turns sound into text, and only the text reaches your agent. With Apple, this happens on your Mac, through its [Speech framework](https://developer.apple.com/documentation/speech):
+With Apple, canopy records the microphone through [Core Audio](https://developer.apple.com/documentation/coreaudio) as 24 kHz mono, 16-bit PCM (raw sound samples). The [Speech framework](https://developer.apple.com/documentation/speech) is Swift only, so a small Swift library in the app passes the sound to it, and [`AVAudioConverter`](https://developer.apple.com/documentation/avfaudio/avaudioconverter) changes it to the format the model asks for. [`SpeechAnalyzer`](https://developer.apple.com/documentation/speech/speechanalyzer) runs a [`DictationTranscriber`](https://developer.apple.com/documentation/speech/dictationtranscriber), with your names as [`contextualStrings`](https://developer.apple.com/documentation/speech/analysiscontext/contextualstrings). Its [volatile results](https://developer.apple.com/documentation/speech/dictationtranscriber/reportingoption/volatileresults) are guesses that canopy replaces in place until the final text arrives. macOS keeps one speech model per language, which canopy checks and downloads through [`AssetInventory`](https://developer.apple.com/documentation/speech/assetinventory).
 
-1. **Capture.** canopy records the microphone through [Core Audio](https://developer.apple.com/documentation/coreaudio) as 24 kHz mono, 16-bit PCM (raw sound samples).
-2. **Bridge.** canopy is written in Rust and this API is Swift only, so a small Swift library in the app passes the sound on. [`AVAudioConverter`](https://developer.apple.com/documentation/avfaudio/avaudioconverter) changes it to the format the model asks for.
-3. **Recognition.** [`SpeechAnalyzer`](https://developer.apple.com/documentation/speech/speechanalyzer) runs a [`DictationTranscriber`](https://developer.apple.com/documentation/speech/dictationtranscriber), the module made for dictation. The names of your open panes, spaces and agents go in as [`contextualStrings`](https://developer.apple.com/documentation/speech/analysiscontext/contextualstrings), so they are spelled right.
-4. **Live words.** [Volatile results](https://developer.apple.com/documentation/speech/dictationtranscriber/reportingoption/volatileresults) are guesses that canopy replaces in place until the final text arrives.
+## dictate a message or a comment
 
-macOS keeps one speech model per language. canopy checks and downloads it through [`AssetInventory`](https://developer.apple.com/documentation/speech/assetinventory).
+Click the microphone or press `Cmd+Shift+Space`, then say "start a Claude helper on the login test". The shortcut dictates into the comment box you are typing in, or else into the orchestrator chat. You can type while words arrive, and a word you edit stays yours. Right-click the microphone in the chat to pick another one. If the one you picked is not connected, canopy records with the system default and says so.
 
-OpenAI and ElevenLabs get the same recording and names over an encrypted WebSocket while dictation is on. canopy never saves the audio, and keys stay in your system keychain.
+Dictated words may be misheard. So for a message with dictated words, the orchestrator [asks first](actions-and-approvals#when-it-asks-first) before anything destructive, any `/` or `!` text or a message to 3 or more agents.
 
-## limits
+## what stops dictation
 
-- Dictated words may be misheard, so the orchestrator [asks first](actions-and-approvals#approvals) before anything destructive or a message to 3 or more agents.
-- Dictation stops when you click away from the box.
-- A server without live transcription returns words at each pause.
-- Live dictation with a provider ignores HTTP proxy settings.
+A short sound plays when canopy starts listening and when it stops.
+
+| You | What happens to the text |
+| --- | --- |
+| Press the microphone or the shortcut again | It stays in the box. |
+| Say no new word for a minute (`voice.stop_after`) | It stays in the box. |
+| Press `Esc` or click away from the box | It stays in the box. |
+| Press `Enter` | The chat message is sent, or the comment saved. |
+
+With `voice.send = "auto"`, stopping with the microphone, the shortcut or silence also sends a chat message. `Esc` and clicking away never do, and stopping never sends a comment. With `voice.key_mode = "hold"`, you dictate only while the shortcut is held.
+
+If the connection drops or the provider refuses, a toast says why and the words already in the box stay. A server without live transcription returns words at each pause. Live dictation with a provider ignores HTTP proxy settings.
 
 ## config
 
