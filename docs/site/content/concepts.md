@@ -21,7 +21,7 @@ herdr-core owns every terminal and the program in it. When you quit canopy and o
 
 The [orchestrator](orchestrator) is the agent you ask to coordinate the others. Its chat runs in the window, so quitting canopy ends the turn in progress.
 
-Restarting your Mac stops herdr-core and the programs it runs. So does **Quit Completely**, in the menu of the Dock tile canopy can [leave behind](settings#background). See [what survives a restart](terminals#what-survives-a-restart).
+Restarting your Mac stops herdr-core and the programs it runs. So does **Quit Completely**, in the menu of the Dock tile canopy can [leave behind](settings#what-keeps-running-after-you-quit). See [what survives a restart](terminals#what-survives-a-restart).
 
 ## how agents work together
 

@@ -1,37 +1,15 @@
 ---
 title: settings and themes
-description: Change how canopy looks, sounds and behaves.
+description: Where a setting is saved, which theme wins and what quitting leaves running.
 ---
 
-Press `Cmd+,` to open **Settings**. Your changes save as you make them.
-
-`Tab` moves between controls and `Esc` closes.
+Your settings and shortcuts for canopy are in one file, `config.toml`, and **Settings** (`Cmd+,`) is a window onto it. A change applies as soon as it is saved, and a file with a mistake in it never costs you the settings that already work.
 
 ![The Settings window with the Look section open](shots/settings)
 
-## pages
+## where a setting is saved
 
-| Page | What it changes |
-| --- | --- |
-| **Look** | the layout, themes, canvas color and dots, zoom and fonts |
-| **Canvas** | pane numbers, where browsers open, fit and grid behavior |
-| **General** | diff view, plans, the browser, running in the background, the config file |
-| **Keyboard** | what the Option key does |
-| **Shortcuts** | [keys](keys) |
-| **Voice** | [dictation](voice) |
-| **Alerts** | [notifications and sounds](notifications) |
-
-## themes
-
-1. Open **Look**.
-2. Choose **System**, **Light** or **Dark** under **Appearance**.
-3. Click a theme under **Dark** or **Light**.
-
-**Canopy Dark** and **Canopy Light** are the defaults. To remap keys, open **Shortcuts** or read [keys](keys).
-
-## config.toml
-
-Everything you can change lives in `~/.config/canopy/config.toml`. You can edit it yourself or ask an agent to.
+The file is `~/.config/canopy/config.toml`, or inside [another app home](files-and-folders#where-the-app-home-is) if you set one. Edit it in **Settings**, by hand, or ask an agent to.
 
 ```toml
 [terminal]
@@ -42,23 +20,43 @@ size = [120, 32]
 check = false
 ```
 
-Save the file and canopy applies it. `app.core` is the exception: it applies at the next start.
+Every change applies on save except `app.core`, which applies at the next start. A broken file keeps your last good values and shows a toast with the line and column. An unknown key shows a warning that suggests the closest real one, and the rest still applies.
 
 To open the file from the app, go to **Config file** under **General** and click **Open in Canopy**. Each feature's page lists its own settings, the [config reference](config-reference) says which page, and `canopy config` prints them all.
 
-## errors
+| In **Settings** | What it changes |
+| --- | --- |
+| **Look** | the layout, themes, canvas color and dots, zoom and fonts |
+| **Canvas** | pane numbers, the bottom list, where browsers open, fit and grid behavior |
+| **General** | diff view, plans, cookies and links, running in the background, the config file |
+| **Keyboard** | what the Option key does |
+| **Shortcuts** | [keyboard shortcuts](keys) |
+| **Voice** | [dictation](voice) |
+| **Alerts** | [notifications and sounds](notifications) |
 
-A broken file keeps your last good settings and shows a toast with the line and column. An unknown key shows a warning that suggests the closest real one, and the rest still applies.
+`Esc` closes the window.
 
-## background
+## which theme you see
 
-Your terminals and agents keep running when you quit. To see them in the Dock too, turn on **Run in Background** under **General**. The tile shows how many are running.
+A theme supplies the colors, and **Appearance** decides whether you get the light or the dark one. **System**, the default, follows your Mac. **Light** and **Dark** hold one.
 
-> **Careful:** **Quit Completely** in that tile's menu stops the core, along with every terminal and agent in it.
+To pick themes, open **Look** and click one under **Dark** and one under **Light**. **Canopy Dark** and **Canopy Light** are the defaults. To add your own, put a `.json` file in `themes/` in the app home, with `background`, `foreground`, `selection` and 16 `ansi` colors.
 
-## usage
+A theme you click is saved for the [layout](layouts-and-mods#choosing-and-changing-layouts) you are in, not in `config.toml`. From then on it beats `theme.name` for that layout. So does anything else a layout file sets itself, such as a font. To drop the pick on a shipped layout, run **Reset layout** from the command palette (`Cmd+Shift+P`). That also resets its panel sizes and hidden sides.
 
-The canopy icon in the menu bar shows how much of each plan limit your agents have used. To read Claude's limits, canopy sets the status line in `~/.claude/settings.json`. Your previous status line still runs.
+## what keeps running after you quit
+
+Quitting canopy leaves your terminals and agents running in [herdr-core](https://herdr.dev/core). A chat turn of the [orchestrator](orchestrator) ends. See [what survives a restart](terminals#what-survives-a-restart).
+
+To keep canopy in the Dock while they run, turn on **Run in Background** under **General**. After you quit, a tile shows how many terminals are running. Its menu has **Open Canopy** and **Quit Completely**.
+
+> **Careful:** **Quit Completely** stops herdr-core, along with every terminal and agent in it. It asks first.
+
+## how much of your plan you have used
+
+The canopy icon in the menu bar lists each agent's plan limits and when they reset. The [spaces strip](spaces#usage-and-quick-commands-in-the-strip) has the same list.
+
+Claude Code reports its limits only to its status line. So when canopy starts, it sets `statusLine` in `~/.claude/settings.json` to its own command. A status line you already had still runs. A canopy started with its own app home leaves the file alone.
 
 ## config
 

@@ -41,4 +41,4 @@ In a narrow window the orchestrator covers the window instead of standing beside
 
 ## docked and islands
 
-The two shipped layouts hold the same tabs and panels. **docked** sets the panels edge to edge around the canvas, and **islands** floats them over it as rounded cards. In islands, hiding the left side takes the spaces strip with the files, and a corner icon brings it back. See [layouts](layouts-and-mods#layouts).
+The two shipped layouts hold the same tabs and panels. **docked** sets the panels edge to edge around the canvas, and **islands** floats them over it as rounded cards. In islands, hiding the left side takes the spaces strip with the files, and a corner icon brings it back. See [layouts](layouts-and-mods#choosing-and-changing-layouts).
