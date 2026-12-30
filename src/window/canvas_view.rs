@@ -4378,19 +4378,27 @@ impl AppWindow {
     /// An agent that just started in a terminal reports through its SessionStart hook. Its first
     /// finished turn is the check: by then SessionStart and UserPromptSubmit have both run, even
     /// after a slow folder-trust prompt. Driven by core listings, so nothing ticks while agents idle.
+    /// One started without a flag it needs to be told apart (`codex` without `--no-daemon` runs its
+    /// commands in a server its windows share) is known at once.
     pub(super) fn watch_integration(&mut self, previous: &HashMap<String, Value>, window: &mut Window, cx: &mut Context<Self>) {
+        let mut unlinked = Vec::new();
         let turn = |record: &Value| record.get("turn").and_then(Value::as_u64).unwrap_or(0);
         if self.person.agents_missing_integration_toast {
             for (addr, record) in &self.live {
                 let Some(key) = live_agent_key(record) else { continue };
                 if previous.get(addr).and_then(live_agent_key) == Some(key) || self.integration_warned.contains(key)
                     || crate::programs::hooks_expected(key).is_none() { continue; }
+                if lacks_run_flag(record, &crate::programs::startable()) {
+                    unlinked.push((addr.clone(), key.to_owned()));
+                    continue;
+                }
                 let seen = std::time::SystemTime::now() - INTEGRATION_SLACK;
                 self.integration_pending.insert(addr.clone(), (key.to_owned(), turn(record), seen));
             }
         } else {
             self.integration_pending.clear();
         }
+        for (addr, key) in unlinked { self.warn_unlinked(&addr, &key, window, cx); }
         let mut done = Vec::new();
         for (addr, (key, start, seen)) in &self.integration_pending {
             match self.live.get(addr) {
@@ -4408,16 +4416,25 @@ impl AppWindow {
     }
 
     fn check_integration(&mut self, addr: &str, key: &str, since: std::time::SystemTime, window: &mut Window, cx: &mut Context<Self>) {
-        if self.integration_warned.contains(key) { return; }
-        let Some(hint) = crate::programs::hooks_expected(key) else { return };
         let reported = crate::wire::read_session(addr).ok().flatten().is_some_and(|s| s.program.0 == key)
             && crate::wire::session_written(addr).is_some_and(|written| written >= since);
-        if reported { return; }
-        self.integration_warned.insert(key.to_owned());
+        if !reported { self.warn_unlinked(addr, key, window, cx); }
+    }
+
+    /// Says once per program that an agent has no working Canopy tools, and offers one that does.
+    /// The conversation stays where it is: nothing tells for sure which session a terminal runs.
+    fn warn_unlinked(&mut self, addr: &str, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(hint) = crate::programs::hooks_expected(key) else { return };
+        if !self.integration_warned.insert(key.to_owned()) { return; }
         let name = crate::programs::saved_program(&crate::programs::ProgramKey(key.into()))["name"].as_str().unwrap_or(key).to_owned();
-        let body = if hint.is_empty() { "Plan review, wiring and peer messages will not reach it. Start it in a new Canopy terminal.".to_owned() } else { hint };
-        self.toast(Toast { title: format!("{name} in {addr} started without Canopy's hooks"), body: Some(body),
-            level: Level::Warning, action: Some(("pane.focus".into(), json!({"pane":addr}))) }, window, cx);
+        let mut body = format!("Canopy's tools, wiring and plan review will not work in {addr}. Open linked starts a new session beside it; this conversation stays here.");
+        if !hint.is_empty() { body = format!("{body} {hint}"); }
+        let mut note = json!({"title": format!("{name} is not linked"), "body": body, "level": "warning", "timeout": 20_000,
+            "action": {"name": "pane.focus", "args": {"pane": addr}}});
+        if let Some(run) = self.live.get(addr).and_then(|record| like_run(record, &crate::programs::startable())) {
+            note["actions"] = json!([{"label": "Open linked", "name": "pane.split", "args": {"direction": "right", "pane": addr, "argv": run}}]);
+        }
+        self.open_overlay(mods::new_overlay_id(), json!({"kind": "toast", "notification": note}), window, cx);
     }
 
     fn paused_agent<'a>(&self, pane: &'a canvas::Pane) -> Option<&'a canvas::SavedAgent> {
@@ -6683,6 +6700,17 @@ fn like_run(rec: &Value, startable: &[Value]) -> Option<Vec<String>> {
     serde_json::from_value(entry["run"].clone()).ok()
 }
 
+/// Whether an agent runs without one of the flags its `run` in programs.json always has. Only for
+/// a plain start: a subcommand (`codex exec`) is left to the check after its first turn.
+fn lacks_run_flag(rec: &Value, startable: &[Value]) -> bool {
+    let Some(run) = like_run(rec, startable) else { return false };
+    let argv: Vec<String> = rec.as_object().and_then(super::running_argv).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    let Some((program, args)) = argv.split_first() else { return false };
+    let named = |path: &str| std::path::Path::new(path).file_name().map(|n| n.to_owned());
+    run.first().is_some_and(|first| named(first) == named(program)) && args.first().is_none_or(|a| a.starts_with('-'))
+        && run[1..].iter().any(|flag| !args.contains(flag))
+}
+
 /// The space a cell belongs to; unkept children have no pane, so they share their ancestor's.
 fn cell_space<'a>(model: &'a model::Model, live: &HashMap<String,Value>, terminal: &str) -> Option<&'a model::Space> {
     let mut address = terminal;
@@ -7471,9 +7499,9 @@ mod input_tests {
             assert!(this.may_run("t1", "wire.connect", &json!({"a":"t2","b":"t3"})).unwrap().1);
             assert!(this.allowance("t1", "wire.connect", &json!({"a":"t2","b":"t3"})).is_none());
             this.canvas_state.doc.wires = wires;
-            // A mod's command is held to the panes it names.
+            // A mod's command always asks: it may run what the agent wrote.
             let mut may = |name: &str, args: serde_json::Value| this.gate("t1", name, &args, window, cx).is_none();
-            assert!(may("quick-commands.run", json!({"name":"api","terminal":"t1"})));
+            assert!(!may("quick-commands.run", json!({"name":"api","terminal":"t1"})));
             assert!(!may("quick-commands.run", json!({"name":"api"})), "nothing named: the user is asked");
             assert!(!may("quick-commands.run", json!({"name":"api","terminal":"t2"})));
         });
@@ -8742,6 +8770,15 @@ mod input_tests {
             assert!(this.integration_warned.contains("claude"), "a finished turn without a report warns");
             assert!(this.integration_pending.is_empty());
         });
+    }
+
+    #[test]
+    fn a_plain_codex_is_known_to_be_unlinked_at_once() {
+        let startable = [json!({"key":"codex","run":["codex","--no-daemon"]}), json!({"key":"claude","run":["claude"]})];
+        let lacks = |key: &str, argv: &[&str]| super::lacks_run_flag(&json!({"program":{"key":key},"argv":["zsh"],"foreground":{"argv":argv}}), &startable);
+        assert!(lacks("codex", &["codex"]) && lacks("codex", &["/opt/bin/codex", "-m", "x"]));
+        assert!(!lacks("codex", &["codex", "--no-daemon", "-m", "x"]) && !lacks("codex", &["codex", "exec", "hi"]) && !lacks("claude", &["claude"]));
+        assert!(!lacks("codex", &["node", "codex.js"]) && !lacks("codex", &[]), "it cannot tell");
     }
 
     #[test]

@@ -651,7 +651,7 @@ The main ones:
   it opened or spawned) and on panes wired to it, what only opens something, and what only changes the view. Anything else asks
   the user first (the command waits for the answer; questions show one at a time, and one agent may have 3 waiting): another's pane or terminal, reading it included, closing a wired terminal you
   did not spawn, wiring anything that is not your own (never remembered by Always allow, since a wire gives rights), sending text to a
-  plain shell, even one you opened (it would run it), and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
+  plain shell, even one you opened (it would run it), a mod's own command such as `quick-commands.run`, and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
   focused pane is refused: name it. `agents.confirm` and `agents.allow` tune this. These rules guard agents from mistakes; they
   are not a security boundary, since any process can use the socket and raw `hc` skips them.
   Only the orchestrator or the user may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
@@ -886,7 +886,7 @@ successful reload.
 - `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
-- `agents.missing_integration_toast`: true (default) warns once per agent when it starts without reporting through Canopy's hooks.
+- `agents.missing_integration_toast`: true (default) warns once per agent program when a session is not linked to Canopy, such as `codex` typed without `--no-daemon`: its commands run in a server all its windows share, so Canopy cannot tell which one asks and refuses them. The notice offers **Open linked**, a new linked session beside it; the conversation does not move.
 - `agents.unknown_callers`: what a `canopy` command gets when it comes from a process outside Canopy's
   terminals, or detached from them (a daemon, a session started elsewhere). "refuse" (default) answers only
   `ping`, `status` and `commands`; "ask" puts each command to the user.
