@@ -499,7 +499,7 @@ pub fn hook(program: Option<&str>) {
     if fresh { let _ = crate::programs::load(); }
     // The orchestrator's memory (L0) rides along once, at session start. Other terminals get nothing.
     let memory_note = if fresh { crate::memory::boot_note(&terminal, None) } else { None };
-    let session_note = fresh.then(|| crate::programs::session_note(folder.as_deref())).map(|note| match memory_note { Some(m) => format!("{note}\n\n{m}"), None => note });
+    let session_note = fresh.then(|| crate::programs::session_note(program, folder.as_deref())).map(|note| match memory_note { Some(m) => format!("{note}\n\n{m}"), None => note });
     let Ok(doc) = load_doc() else {
         if let Some(note) = session_note {
             println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": note}}));
