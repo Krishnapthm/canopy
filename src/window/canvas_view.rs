@@ -5204,8 +5204,9 @@ impl AppWindow {
                     // where it would act: a device, a page or a visual.
                     .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         if e.button != MouseButton::Left { return; }
-                        // A pane being annotated takes its marks without being entered.
-                        let entered = this.canvas_state.entered() == Some(body_drag.as_str()) || this.annotating(&body_drag);
+                        // A pane being annotated takes its marks without being entered, and one
+                        // that asks for a device its clicks.
+                        let entered = this.canvas_state.entered() == Some(body_drag.as_str()) || this.annotating(&body_drag) || this.sim_asks(&body_drag);
                         // Law 12: a tile is worked in without being entered.
                         let at = if this.canvas_state.locked() { canophy::Placement::Tiled } else { canophy::Placement::Canvas { entered } };
                         match canophy::press_owner(at) {

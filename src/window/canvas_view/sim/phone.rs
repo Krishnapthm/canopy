@@ -215,7 +215,7 @@ impl AppWindow {
                 match session.map_or_else(|| Session::open(&person, &serial), Ok) {
                     Ok(session) => session.kill(how),
                     Err(_) if how == device::Kill::Connection => Ok(()),
-                    Err(error) => Err(format!("Canopy is disconnected, but could not turn debugging off on the phone: {error} Until you turn it off in Developer options, other programs may reach the phone.")),
+                    Err(_) => Err("Agents are cut off. Canopy could not reach the phone, so debugging may still be on: turn it off in the phone's Developer options.".into()),
                 }
             }).await;
             let say = match (&done, how) {
@@ -223,11 +223,10 @@ impl AppWindow {
                 (Ok(()), device::Kill::Phone) => "Disconnected, and debugging is off on the phone. To use it again, turn USB or Wireless debugging back on in its Developer options, then unlock.".to_owned(),
                 (Ok(()), device::Kill::Connection) => "Disconnected from Canopy. Debugging is still on, so other programs can reach the phone.".to_owned(),
             };
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update(cx, |this, cx| {
                 for pane in this.panes_of(&id) {
                     if let Some(view) = this.canvas_state.sims.get_mut(&pane) && matches!(view.screen, Screen::Killed(_)) { set_screen(view, Screen::Killed(say.clone()), cx); }
                 }
-                if let Err(error) = done { this.command_error("Cut off", &error, window, cx); }
                 cx.notify();
             });
             #[cfg(target_os = "macos")]
@@ -394,7 +393,7 @@ impl AppWindow {
     /// The line over the first device shown, until it is dismissed.
     pub(super) fn sim_explainer(&self, pane: &canvas::Pane, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.device_of(&pane.id)?;
-        if mods::shared(EXPLAINED).is_some() { return None; }
+        if mods::shared(EXPLAINED).is_some() || self.canvas_state.sims.get(&pane.id).is_some_and(|v| matches!(v.screen, Screen::Killed(_))) { return None; }
         Some(div().absolute().top(px(8.)).left(px(8.)).right(px(8.)).p(px(10.)).flex().flex_col().gap(px(8.)).occlude()
             .rounded(px(ui::RADIUS_SM)).border_1().border_color(c("border")).bg(c("popover")).text_size(px(12.)).text_color(c("foreground"))
             .child("An agent wired to this pane can see the screen, messages included. Act in the header lets it tap and type. The plug beside it cuts the device off at once.")

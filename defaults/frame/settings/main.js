@@ -601,9 +601,10 @@ export default class Settings extends View {
       .child(this.group(t, "Agents", [
         this.row(t, "Agents start in", "Look: they see the device. Act: they can use it. The switch in the pane's header changes it for one device.",
           this.choice(`simulator_${this.device}_agents`, [["look", "Look"], ["act", "Act"]], DEVICE_START[this.device])),
-        ...DEVICE_TOOLS.map(([id, title]) => this.row(t, title, null, this.toolSwitch(id))),
-      ], "What Act allows. Tools that erase things are off, and only config.toml can turn them on (simulator.risky_tools)."))
-      .children(android ? this.androidPage(t) : this.iosPage(t));
+      ]))
+      .children(android ? this.androidPage(t) : this.iosPage(t))
+      .child(this.group(t, "Tools", DEVICE_TOOLS.map(([id, title]) => this.row(t, title, null, this.toolSwitch(id))),
+        "What agents may use in Act. Tools that erase things are off, and only config.toml can turn them on (simulator.risky_tools)."));
   }
 
   // One entry of the platform's `tools` list. All on is the default and leaves config.toml.

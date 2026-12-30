@@ -253,6 +253,14 @@ impl AppWindow {
         true
     }
 
+    /// Whether a pane shows buttons in place of a device: which one to use, or what went wrong.
+    pub(super) fn sim_asks(&self, id: &str) -> bool {
+        self.canvas_state.sims.get(id).is_some_and(|v| match v.screen {
+            Screen::Pick(_) | Screen::Off | Screen::Gone | Screen::NoXcode | Screen::Failed(_) | Screen::Killed(_) => true,
+            Screen::Loading | Screen::Booting | Screen::Shot(_) | Screen::Live => false,
+        })
+    }
+
     /// Whether the pane is waiting on simctl, so a read should wait for the result.
     pub(super) fn sim_loading(&self, id: &str) -> bool {
         self.canvas_state.sims.get(id).is_some_and(|v| matches!(v.screen, Screen::Loading | Screen::Booting))

@@ -78,7 +78,8 @@ impl AppWindow {
     }
 
     /// Whether the terminal behind the request now running may do this to the pane's device. The
-    /// user's own shell is only held back from a phone, which answers nobody it is not wired to.
+    /// user's own shell is only held back from a phone, which answers nobody it is not wired to, and
+    /// from the tools that cannot be undone.
     pub(in crate::window) fn device_allows(&self, pane: &str, need: Need) -> Result<(), String> {
         self.allows(self.control_caller.as_deref(), self.lease_agent().is_some(), pane, need)
     }
@@ -87,7 +88,7 @@ impl AppWindow {
         let Some(id) = self.device_of(pane) else { return Ok(()) };
         let Some(platform) = Id::parse(id).platform() else { return Ok(()) };
         match platform {
-            Platform::Ios if !agent => return Ok(()),
+            Platform::Ios if !agent && !matches!(need, Need::Risk(_)) => return Ok(()),
             Platform::Ios => {}
             Platform::Android => {
                 let wires = crate::wire::neighbors(&self.canvas_state.doc.wires, pane);
@@ -283,17 +284,17 @@ impl AppWindow {
                 this.run("canvas.sim_control", json!({"pane": pane, "to": to}), window, cx);
             })
         };
-        let row = div().flex().flex_none().items_center().gap(wpx(4.)).text_size(wpx(12.))
+        let row = div().flex().flex_none().items_center().text_size(wpx(12.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         let choice = |label: &'static str, tip: &'static str, on: bool, to: &'static str| div()
             .id(SharedString::from(format!("sim-{}-{to}", pane.id))).debug_selector(move || format!("sim-{to}"))
             .role(gpui::Role::Button).aria_label(tip).aria_selected(on)
-            .px(wpx(7.)).h(wpx(20.)).flex().items_center().rounded(wpx(5.)).cursor_pointer()
+            .px(wpx(5.)).h(wpx(20.)).flex().items_center().rounded(wpx(5.)).cursor_pointer()
             .text_color(c(if on { "foreground" } else { "muted-foreground" })).when(on, |d| d.bg(c("hover")))
             .hover(|d| d.text_color(c("foreground"))).child(label)
             .tooltip(strip_tooltip(tip.into(), None)).on_click(click(to));
         if control == Control::Killed {
-            return Some(row.child(div().text_color(c("muted-foreground")).child("Cut off")).child(choice("Unlock", "Let agents see it again", true, "unlock")).into_any_element());
+            return Some(row.gap(wpx(6.)).child(div().text_color(c("muted-foreground")).child("Cut off")).child(choice("Unlock", "Let agents see it again", true, "unlock")).into_any_element());
         }
         let group = format!("sim-{}-kill", pane.id);
         let tip = if self.is_phone(&pane.id) { "Cut off: stop agents and disconnect the phone" } else { "Cut off: stop agents using this simulator" };

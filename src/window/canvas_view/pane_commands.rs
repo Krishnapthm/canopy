@@ -665,6 +665,10 @@ mod tests {
             this.canvas_state.doc.panes.push(canvas::Pane { id: "p9".into(), kind: canvas::Kind::Sim { udid: String::new() }, rect: [0., 0., 320., 720.].into(), z: 9, space: None, color: None, pinned: None });
             assert_eq!(this.pane_read(&json!({"pane":"p9"}), cx).unwrap()["text"], canvas::envelope("p9", "sim", &[("udid", "")], "No device picked yet."));
             assert_eq!(this.pane_open(&json!({"pane":"p9"}), window, cx).unwrap_err(), "canvas.pane_open needs target");
+            // Without an agent behind it a script uses a simulator freely, except to erase an app.
+            this.canvas_state.doc.panes.last_mut().unwrap().kind = canvas::Kind::Sim { udid: "U1".into() };
+            assert!(this.device_allows("p9", crate::device::Need::Act(crate::device::Tool::Tap)).is_ok());
+            assert!(this.device_allows("p9", crate::device::Need::Risk(crate::device::Risky::Uninstall)).unwrap_err().contains("config.toml"));
             // A real phone answers only the agent wired to it, does what its switch says, and no
             // agent can wire itself, move the switch or lift a cut off.
             let phone = "android:R5CT";
