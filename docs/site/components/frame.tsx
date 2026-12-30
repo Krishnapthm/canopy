@@ -12,9 +12,9 @@ export function Frame({ name, alt }: { name: FrameName; alt: string }) {
     const fit = new ResizeObserver(() => { view.style.transform = `scale(${el.clientWidth / width}) translate(${-x}px, ${-y}px)`; });
     fit.observe(el);
     view.onload = async () => {
-      const [{ fillAgents }] = await Promise.all([import("@/lib/agents"), (view.contentWindow as Window & { ready?: Promise<void> }).ready]);
+      const [{ fillPanes }] = await Promise.all([import("@/lib/panes"), (view.contentWindow as Window & { ready?: Promise<void> }).ready]);
       if (!view.contentDocument) return; // the reader has left the page
-      fillAgents(view.contentDocument, recipe(name).agents);
+      await fillPanes(view.contentDocument, recipe(name).panes);
       view.style.opacity = "1";
     };
     view.src = address(recipe(name));

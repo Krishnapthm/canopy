@@ -28,10 +28,10 @@ export function lay(root, panes, wires) {
 }
 
 /** Starts the agent in each pane named in `scripts` (the script language is in site/js/tui.js). They move only by step(). */
-export const agents = (root, panes, scripts) => Object.entries(scripts).map(([id, script]) => {
-  const { agent, w, h } = panes[id];
+export const agents = (root, panes, scripts, more) => Object.entries(scripts).map(([id, script]) => {
+  const { agent } = panes[id];
   const marks = root.querySelectorAll(`[data-id="${id}"] .st, [data-foot="${id}"] .st`);
-  return tui(root.querySelector(`[data-tui="${id}"]`), { kind: agent, script, cols: Math.floor((w - 34) / 8.5), rows: Math.floor((h - 52) / 18.5), banner: false, driven: true, loop: false,
+  return tui(root.querySelector(`[data-tui="${id}"]`), { kind: agent, script, banner: false, driven: true, loop: false, ...more,
     onState: (s) => marks.forEach((m) => { m.className = `st ${s}`; }) });
 });
 

@@ -29,7 +29,7 @@ export const scenes = {
   switcher: { size: [700, 260], load: () => import("./switcher.js") },
   home: { size: [700, 450], load: () => import("./home.js") },
   parts: { size: [940, 1020], load: () => import("./parts.js") },
-  terminal: { size: [900, 560], load: () => import("./terminal.js") },
+  terminal: { size: [1180, 560], load: () => import("./terminal.js") },
   wire: { size: [900, 920], load: () => import("./wire.js") },
 } satisfies Record<string, { size: [number, number]; load: () => Promise<{ default: (root: HTMLElement) => () => void }> }>;
 

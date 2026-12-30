@@ -1,4 +1,4 @@
-// The agent terminals: one engine for every Claude Code and Codex pane on the page.
+// The terminals: one engine for every Claude Code, Codex and zsh pane on the page.
 // A session is a short script (see content.js). compile() turns it into a timeline, claude() and codex() say
 // what is on screen at second t, paint() places it on the cell grid, and tui() plays it in an element.
 //
@@ -6,6 +6,10 @@
 // `read|search|write path`, `edit path` with an indented diff, `agent Name: task`, `plan [x] a | [>] b`,
 // `ask command` (or `ask plan.md`, the plan approval), `planned` (the plan file was written), `think 2`, `wait 2`, `done`, `<< message` (from a peer or an annotation, mid-turn; `\n` breaks a line in this and in `^`), `here` (the page opens at this
 // point and loops back to it; `age` and `tokens` count for what came before). Anything else is the agent talking. `[3s]` sets a duration.
+
+//
+// A zsh script is what the terminal shows: `$ command` is typed at the prompt, every other line is output, where
+// `{g|text}` colors text (g, y, c, r, d for dim). `here` works as above.
 
 import { ICONS } from './parts.js';
 
@@ -269,6 +273,30 @@ function codex(tl, t, o) {
   return { body, foot, rows };
 }
 
+/* ---------- zsh ---------- */
+function compileShell(src) {
+  const items = []; let t = 0, here;
+  for (const line of src.split('\n')) {
+    if (line === 'here') here = t;
+    else if (line.startsWith('$ ')) { const t0 = t + 2.4, t1 = t0 + (line.length - 2) * 0.09; t = t1 + 0.5; items.push({ k: 'type', t0, t1, till: t, x: line.slice(2) }); }
+    else items.push({ k: 'out', t0: t, t1: t, x: line });
+  }
+  return { items, turns: [], end: t, here };
+}
+// As macOS draws zsh with no setup: `user@host folder % `, and lines that break wherever the pane ends.
+function zsh(tl, t, { cols, rows, cwd }) {
+  const body = [], inks = { g: C.green, y: C.amber, c: '#2a93a8', r: C.red, d: C.dim }, prompt = `sam@MacBook-Air ${cwd.split('/').pop()} % `;
+  const put = (chars) => { for (let i = 0; i === 0 || i < chars.length; i += cols) body.push(segs(chars.slice(i, i + cols), 0)); };
+  const at = (typed) => { const n = (prompt + typed).length; put(rich(prompt + typed + ' ', C.fg)); body.at(-1).cur = { c: n % cols }; };
+  for (const i of tl.items) {
+    if (i.k === 'out') put([...i.x.matchAll(/\{(\w)\|([^}]*)\}|./g)].flatMap(([all, ink, x]) => rich(x ?? all, inks[ink] ?? C.fg)));
+    else if (t < i.till) { at(i.x.slice(0, Math.max(0, Math.floor((t - i.t0) / 0.09)))); return { body, foot: [], rows }; }
+    else put(rich(prompt + i.x, C.fg));
+  }
+  at('');
+  return { body, foot: [], rows };
+}
+
 /* ---------- cells -> positioned boxes ---------- */
 function paint(f, o) {
   const { rows, cols } = o, avail = Math.max(0, rows - f.foot.length), text = [], rects = [];
@@ -299,9 +327,11 @@ function paint(f, o) {
 const DEFAULTS = {
   claude: { version: '2.1.358', model: 'Opus 5.6', plan: 'Claude Pro', word: 'Grooving', pastWord: 'Cogitated', clockText: '7:04 PM', agents: 0, pr: '' },
   codex: { version: '0.177.3', model: 'GPT-6.3 Astra', thread: '', warnings: 0, update: false },
+  zsh: {},
 };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const VIEWS = { claude, codex, zsh };
 export const tuiSize = (cols, rows) => ({ w: Math.round(cols * CW + 34), h: Math.round(rows * RH + 50) });
 
 const playing = new Set();
@@ -321,11 +351,11 @@ function tick(now) {
   for (const t of playing) t.step(dt);
 }
 
-// Plays `script` in `el`. Only sessions on screen run. `onFrame(t, len)` follows its clock, so a scene
+// Plays `script` in `el`, on as many cells as fit it. Only sessions on screen run. `onFrame(t, len)` follows its clock, so a scene
 // (a quote flying in) stays in step with what the agent types. `onState` hears 'work', 'need', 'done' and '' (nothing asked yet).
-export function tui(el, { kind = 'claude', script, cols = 64, rows = 26, cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, pace = 1, beat = 1, age = 0, tokens = 0, preview = [], driven = false, onFrame, onState }) {
+export function tui(el, { kind = 'claude', script, cols = Math.floor((el.clientWidth - 32) / CW), rows = Math.floor((el.clientHeight - 8) / RH), cwd = '~/wren', banner = true, mode = 'auto', focused = false, hold = 6, loop = true, pace = 1, beat = 1, age = 0, tokens = 0, preview = [], driven = false, onFrame, onState }) {
   const o = { ...DEFAULTS[kind], mode, effort: 'medium', cols, rows, cwd, banner, focused, age, tokens, preview };
-  const tl = compile(script, pace, beat), len = tl.end + hold, view = kind === 'claude' ? claude : codex;
+  const tl = kind === 'zsh' ? compileShell(script) : compile(script, pace, beat), len = tl.end + hold, view = VIEWS[kind];
   const from = tl.here ?? 0; // a session that opens mid-task stays mid-task
   let t = calm && !driven ? tl.end + 1 : from, clock = t, html = '', state;
   // The logo stays put: an icon redrawn with every frame would never finish loading.

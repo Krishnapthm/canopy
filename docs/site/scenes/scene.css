@@ -2,13 +2,14 @@
 .ui { position: relative; width: 100%; height: 100%; overflow: hidden; }
 [data-theme="dark"] .ui { --mid: #1b1b1b; --side: #1b1b1b; --term: #111; }
 .canvas { background-image: radial-gradient(rgb(var(--f) / .09) 1px, #0000 1.2px); }
-.pane { border-radius: 9px; box-shadow: 0 30px 60px -18px rgb(0 0 0 / .65), 0 6px 16px rgb(0 0 0 / .3); }
-.pane > .body { border-radius: 0 0 8px 8px; }
+.pane { border-radius: 12px; box-shadow: 0 30px 60px -18px rgb(0 0 0 / .65), 0 6px 16px rgb(0 0 0 / .3); }
+.pane > .body { border-radius: 0 0 11px 11px; }
+/* The selected pane. */
+.pane.on { border-color: rgb(var(--f) / .6); }
 .wires path { stroke: rgb(var(--f) / .42); stroke-width: 1.5; }
 .wires circle { fill: rgb(var(--f) / .6); }
 .wires .live { stroke: rgb(var(--f) / .75); }
 .port { opacity: 1; }
-.ttl { font-weight: 500; }
 /* The app marks only an agent that works, needs you or is done. */
 .pane > header .st:not(.work, .need, .done) { display: none; }
 

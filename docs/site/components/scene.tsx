@@ -29,5 +29,5 @@ export function Scene({ name, alt }: { name: SceneName; alt: string }) {
     });
     return () => { gone = true; stop(); fit.disconnect(); };
   }, [name, width, height]);
-  return <figure className="shot"><div ref={host} className="scene" role="img" aria-label={alt} inert style={{ aspectRatio: `${width} / ${height}` }} /></figure>;
+  return <figure className={width > 1000 ? "shot wide" : "shot"}><div ref={host} className="scene" role="img" aria-label={alt} inert style={{ aspectRatio: `${width} / ${height}` }} /></figure>;
 }
