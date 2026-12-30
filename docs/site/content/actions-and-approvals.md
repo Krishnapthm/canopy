@@ -62,6 +62,7 @@ Every other agent is free on its own things and asks for the rest. Its own thing
 | Reads or changes any other pane or terminal | Asks you |
 | Wires anything that is not its own | Asks you every time, with no Always allow |
 | Types into a plain shell, even one it opened | Asks you |
+| Runs a mod's command, such as a quick command | Asks you every time, with no Always allow |
 | Closes a wired terminal it did not start | Asks you |
 | Changes something without naming a pane, such as layout, files, branches or updates | Asks you |
 | Leaves out the pane where canopy would use yours | Refused |

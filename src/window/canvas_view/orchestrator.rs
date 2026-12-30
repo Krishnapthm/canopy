@@ -299,7 +299,8 @@ impl AppWindow {
             "wire.connect" => targets.iter().any(|t| t.tier != tier::Tier::Own),
             // Typing into a plain shell runs commands, which the agent's own CLI would have asked about.
             "agent.send" => ids.iter().any(|id| !self.live.get(id).is_some_and(is_agent)),
-            _ => false,
+            // A mod's command may do anything: quick-commands.run runs a line the agent could have written.
+            _ => authority.is_none(),
         };
         match tier::agent_rule(authority, effect, tier::unnamed(name, args), &targets, self.person.agents_confirm) {
             tier::Verdict::Run => Ok((effect, widens)),
@@ -424,7 +425,7 @@ impl AppWindow {
         use crate::commands::Type;
         let record = self.live.get(caller)?;
         // An allowed wire would come back after the user removed it.
-        if args["target"].is_object() || name == "wire.connect" { return None; }
+        if args["target"].is_object() || name == "wire.connect" || crate::commands::find(name).is_none() { return None; }
         let agent = format!("{}@{}", record["program"]["key"].as_str()?, record["cwd"].as_str()?);
         let (ids, targets) = self.reach(caller, name, args);
         let mut acts_on: Vec<&str> = ids.iter().zip(&targets).filter(|(_, t)| t.tier != tier::Tier::Own).map(|(id, _)| id.as_str()).collect();
