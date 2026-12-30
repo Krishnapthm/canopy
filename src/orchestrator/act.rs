@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use super::{FileWrite, PaneKind, Scene, changed_lines, plan_instructions};
 use crate::canvas::Hue;
+use crate::commands::Type;
 use crate::programs::ProgramKey;
 use crate::sim::Device;
 use crate::tier::{self, Confirm, Effect, Gate, Origin, Tier};
@@ -46,52 +47,34 @@ pub(super) const MANY: usize = 3;
 /// The most instruction files one helper is given.
 const MOST_USED: usize = 3;
 
-/// The kind of one argument, as the schema and the parser read it.
-#[derive(Clone, Copy)]
-enum Field {
-    Pane,
-    Panes,
-    Text,
-    /// Text that may be empty.
-    Name,
-    List,
-    Kind,
-    Layout,
-    Change,
-    /// A switch, such as sync's `off`.
-    Flag,
-    Mode,
-    Any,
-}
-
 /// One action of the table: its name, what the model is told, and its arguments
 /// (name, kind, required).
 struct Spec {
     name: &'static str,
     about: &'static str,
-    fields: &'static [(&'static str, Field, bool)],
+    fields: &'static [(&'static str, Type, bool)],
 }
 
 const ACTIONS: &[Spec] = &[
-    Spec { name: "open", about: "Open a pane or a space, or voice: the user's form to set up dictation. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false), ("device", Field::Text, false), ("mod", Field::Text, false)] },
-    Spec { name: "go", about: "Take the user to a pane (any space) or a space (id, name or \"$n\"). One of the two.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
-    Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
-    Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Field::Layout, true)] },
-    Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Field::Panes, true), ("name", Field::Text, true)] },
-    Spec { name: "wire", about: "Connect two panes. A sim wired to an agent is the one it drives.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
-    Spec { name: "set", about: "Change a setting by section.name, e.g. canvas.color (#rrggbb), theme.appearance (system, light, dark), terminal.font_size. look setting <word> lists others.", fields: &[("key", Field::Text, true), ("value", Field::Any, true)] },
-    Spec { name: "delegate", about: "Start a helper agent in the shown space: for another project go there earlier in the list, never tell a helper to cd. brief: the work and what done looks like; omit if the user gave no task, never invent one. model: only if the user names one. use: instruction files for it.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, false), ("model", Field::Text, false), ("use", Field::List, false)] },
-    Spec { name: "message", about: "Send a running agent a message: pane, or panes for several. Models are delegate's model, never a slash command.", fields: &[("pane", Field::Pane, false), ("panes", Field::Panes, false), ("text", Field::Text, true)] },
-    Spec { name: "interrupt", about: "Cancel the turn a working agent is on. The agent keeps running.", fields: &[("pane", Field::Pane, true)] },
-    Spec { name: "stop", about: "End an agent and close its pane. To cancel only its turn: interrupt.", fields: &[("pane", Field::Pane, true)] },
-    Spec { name: "sync", about: "Sync input: the user's typing goes to all the panes (2+ terminals in the shown space), or off: true.", fields: &[("panes", Field::Panes, false), ("off", Field::Flag, false)] },
-    Spec { name: "unwire", about: "Remove the wire between two panes.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
-    Spec { name: "note", about: "Write in a note: add keeps its text, replace overwrites. look reads it.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true), ("mode", Field::Mode, true)] },
-    Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Field::Text, true)] },
-    Spec { name: "memory", about: "Change a remembered fact; an empty new forgets it. old: words of that fact.", fields: &[("old", Field::Text, true), ("new", Field::Name, true)] },
-    Spec { name: "rules", about: "Change how you behave (\"always\", \"from now on\", \"call me X\"; facts go to remember). file: rules or an instruction's name. old: exact text to replace, else new is added. Empty new removes (no old: deletes the file). description: new files only.", fields: &[("file", Field::Text, true), ("old", Field::Text, false), ("new", Field::Name, true), ("description", Field::Text, false)] },
-    Spec { name: "rename", about: "Name a terminal pane (its tab) or a space; an empty name is automatic.", fields: &[("target", Field::Text, true), ("name", Field::Name, true)] },
-    Spec { name: "pane", about: "Change how a pane shows. color (with change color): a name, #rrggbb or none. shutdown: a sim's device off.", fields: &[("pane", Field::Pane, true), ("change", Field::Change, true), ("color", Field::Text, false)] },
+    Spec { name: "open", about: "Open a pane or a space, or voice: the user's form to set up dictation. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Type::OneOf(&KINDS), true), ("path", Type::Text, false), ("url", Type::Text, false), ("folder", Type::Text, false), ("name", Type::Text, false), ("device", Type::Text, false), ("mod", Type::Text, false)] },
+    Spec { name: "go", about: "Take the user to a pane (any space) or a space (id, name or \"$n\"). One of the two.", fields: &[("pane", Type::Pane, false), ("space", Type::Text, false)] },
+    Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Type::Pane, false), ("space", Type::Text, false)] },
+    Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Type::OneOf(&LAYOUTS), true)] },
+    Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Type::List(&Type::Pane), true), ("name", Type::Text, true)] },
+    Spec { name: "wire", about: "Connect two panes. A sim wired to an agent is the one it drives.", fields: &[("from", Type::Pane, true), ("to", Type::Pane, true)] },
+    Spec { name: "set", about: "Change a setting by section.name, e.g. canvas.color (#rrggbb), theme.appearance (system, light, dark), terminal.font_size. look setting <word> lists others.", fields: &[("key", Type::Text, true), ("value", Type::Any, true)] },
+    Spec { name: "delegate", about: "Start a helper agent in the shown space: for another project go there earlier in the list, never tell a helper to cd. brief: the work and what done looks like; omit if the user gave no task, never invent one. model: only if the user names one. use: instruction files for it.", fields: &[("agent", Type::Text, true), ("name", Type::Text, true), ("brief", Type::Text, false), ("model", Type::Text, false), ("use", Type::List(&Type::Text), false)] },
+    Spec { name: "message", about: "Send a running agent a message: pane, or panes for several. Models are delegate's model, never a slash command.", fields: &[("pane", Type::Pane, false), ("panes", Type::List(&Type::Pane), false), ("text", Type::Text, true)] },
+    Spec { name: "interrupt", about: "Cancel the turn a working agent is on. The agent keeps running.", fields: &[("pane", Type::Pane, true)] },
+    Spec { name: "stop", about: "End an agent and close its pane. To cancel only its turn: interrupt.", fields: &[("pane", Type::Pane, true)] },
+    Spec { name: "sync", about: "Sync input: the user's typing goes to all the panes (2+ terminals in the shown space), or off: true.", fields: &[("panes", Type::List(&Type::Pane), false), ("off", Type::Flag, false)] },
+    Spec { name: "unwire", about: "Remove the wire between two panes.", fields: &[("from", Type::Pane, true), ("to", Type::Pane, true)] },
+    Spec { name: "note", about: "Write in a note: add keeps its text, replace overwrites. look reads it.", fields: &[("pane", Type::Pane, true), ("text", Type::Text, true), ("mode", Type::OneOf(&MODES), true)] },
+    Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Type::Text, true)] },
+    Spec { name: "memory", about: "Change a remembered fact; an empty new forgets it. old: words of that fact.", fields: &[("old", Type::Text, true), ("new", Type::Name, true)] },
+    Spec { name: "rules", about: "Change how you behave (\"always\", \"from now on\", \"call me X\"; facts go to remember). file: rules or an instruction's name. old: exact text to replace, else new is added. Empty new removes (no old: deletes the file). description: new files only.", fields: &[("file", Type::Text, true), ("old", Type::Text, false), ("new", Type::Name, true), ("description", Type::Text, false)] },
+    Spec { name: "rename", about: "Name a terminal pane (its tab) or a space; an empty name is automatic.", fields: &[("target", Type::Text, true), ("name", Type::Name, true)] },
+    Spec { name: "pane", about: "Change how a pane shows. color (with change color): a name, #rrggbb or none. shutdown: a sim's device off.", fields: &[("pane", Type::Pane, true), ("change", Type::OneOf(&CHANGES), true), ("color", Type::Text, false)] },
 ];
 
 /// `open`'s kinds; `sim`, the last, only on a Mac with Xcode.
@@ -109,14 +92,13 @@ pub(super) fn schema(sims: bool) -> Value {
         for (name, field, _) in spec.fields {
             if *name == "device" && !sims { continue; }
             props.insert((*name).into(), match field {
-                Field::Pane | Field::Text | Field::Name => json!({"type": "string"}),
-                Field::Panes | Field::List => json!({"type": "array", "items": {"type": "string"}}),
-                Field::Kind => json!({"enum": &KINDS[..KINDS.len() - usize::from(!sims)]}),
-                Field::Layout => json!({"enum": LAYOUTS}),
-                Field::Change => json!({"enum": &CHANGES[..CHANGES.len() - usize::from(!sims)]}),
-                Field::Flag => json!({"type": "boolean"}),
-                Field::Mode => json!({"enum": MODES}),
-                Field::Any => json!({}),
+                Type::Pane | Type::Text | Type::Name => json!({"type": "string"}),
+                Type::List(_) => json!({"type": "array", "items": {"type": "string"}}),
+                // Without simulators, their kind and change are not offered.
+                Type::OneOf(words) => json!({"enum": words.iter().filter(|w| sims || !matches!(**w, "sim" | "shutdown")).collect::<Vec<_>>()}),
+                Type::Flag => json!({"type": "boolean"}),
+                Type::Any => json!({}),
+                Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole | Type::TextOrObject => unreachable!("no action has such a field"),
             });
         }
         let required: Vec<&str> = std::iter::once("do").chain(spec.fields.iter().filter(|f| f.2).map(|f| f.0)).collect();
@@ -368,20 +350,23 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             if *required { return Err(format!("{verb} needs {key}")); }
             continue;
         };
+        // Stricter than a command's arguments: a model's blank text or empty pane list is refused,
+        // and `value` takes no object.
         let good = match field {
-            Field::Pane | Field::Text => value.as_str().is_some_and(|s| !s.trim().is_empty()),
-            Field::Panes => value.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_string)),
-            Field::Name => value.is_string(),
-            Field::List => value.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
-            Field::Change => value.as_str().is_some_and(|s| CHANGES.contains(&s)),
-            Field::Kind => value.as_str().is_some_and(|s| KINDS.contains(&s)),
-            Field::Layout => value.as_str().is_some_and(|s| LAYOUTS.contains(&s)),
-            Field::Flag => value.is_boolean(),
-            Field::Mode => value.as_str().is_some_and(|s| MODES.contains(&s)),
-            Field::Any => value.is_string() || value.is_number() || value.is_boolean() || value.is_array(),
+            Type::Pane | Type::Text => value.as_str().is_some_and(|s| !s.trim().is_empty()),
+            Type::List(Type::Pane) => field.accepts(value) && value.as_array().is_some_and(|a| !a.is_empty()),
+            Type::Any => !value.is_object(),
+            Type::Name | Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Flag | Type::List(_) | Type::Point | Type::OneOf(_) | Type::Object | Type::TextOrWhole | Type::TextOrObject => field.accepts(value),
         };
         if !good {
-            let hint = match field { Field::Kind => KINDS.join(", "), Field::Layout => LAYOUTS.join(", "), Field::Panes => "a list of pane ids".into(), Field::Pane | Field::Text | Field::Name => "text".into(), Field::List => "a list of names".into(), Field::Change => CHANGES.join(", "), Field::Flag => "true or false".into(), Field::Mode => MODES.join(", "), Field::Any => "a value".into() };
+            let hint = match field {
+                Type::List(Type::Pane) => "a list of pane ids".into(),
+                Type::List(_) => "a list of names".into(),
+                Type::OneOf(words) => words.join(", "),
+                Type::Flag => "true or false".into(),
+                Type::Any => "a value".into(),
+                Type::Pane | Type::Text | Type::Name | Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole | Type::TextOrObject => "text".into(),
+            };
             return Err(format!("{verb}: {key} must be {hint}"));
         }
     }

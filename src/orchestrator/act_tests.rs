@@ -263,7 +263,7 @@ fn the_schema_lists_every_action() {
         let mut action = json!({"do": name});
         for (key, field, required) in spec.fields {
             if !required { continue; }
-            action[*key] = match field { Field::Panes | Field::List => json!(["t1"]), Field::Change => json!("pin"), Field::Name => json!("x"), Field::Kind => json!("terminal"), Field::Layout => json!("tile"), Field::Pane => json!("t1"), Field::Flag => json!(true), Field::Mode => json!("add"), Field::Text | Field::Any => json!(if *key == "space" { "sp1" } else { "x" }) };
+            action[*key] = match field { Type::List(_) => json!(["t1"]), Type::OneOf(words) => json!(words[0]), Type::Name => json!("x"), Type::Pane => json!("t1"), Type::Flag => json!(true), _ => json!(if *key == "space" { "sp1" } else { "x" }) };
         }
         // close takes one of two, so the table requires neither; rename needs a real target.
         if name == "close" || name == "go" { action["pane"] = json!("t1"); }
