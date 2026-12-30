@@ -67,7 +67,7 @@ It stops at the first error, and finished steps stay done. `canopy run --show r7
 
 When an agent's run ends, its terminal pane shows a small pill, `3 steps` or `stopped at step 2`. Click it to list the steps. It goes once opened, or when the next run starts. `run.activity` can make it a toast or turn it off.
 
-The short names are `open`, `close`, `rename`, `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press` and `expect`. Terminals and spaces can be renamed, browser and file panes cannot.
+The short names are `open`, `close`, `rename`, `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press`, `expect` and `ask`, which [asks a question](orchestrator#questions-from-agents). Terminals and spaces can be renamed, browser and file panes cannot.
 
 For loops and conditions, `canopy run --js script.js` (or the script on stdin) runs JavaScript instead of a list.
 
