@@ -56,7 +56,7 @@ Read AGENTS.local.md too when present.
   docs/site/content/ (and docs/site/content/meta.json when adding one) and the
   doc comments in the same change. Every feature gets the same treatment, written
   from the code and not from other docs: what it is, why someone wants it, how to
-  use it with how it works explained inside the steps, and a picture drawn from the site's parts (docs/site/scenes) when
+  use it with how it works explained inside the steps, and a picture framed from the approved designs (the `canopy-photos` skill) when
   words can't show it. Use the `canopy-docs` skill (.agents/skills/canopy-docs) to write them. The docs cover macOS only until Linux is tested. Follow
   docs/canopy/doc-style.md, which holds the vision and the voice, and put each fact on the page
   docs/canopy/doc-owners.md names. The site is published from main to

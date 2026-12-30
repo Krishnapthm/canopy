@@ -16,7 +16,10 @@ Everything is in `docs/site/public/designs/`.
 - `docked.dc.html` and `islands.dc.html` are the maintainer's approved designs, copied from Claude Design. They are
   working apps at 1440x900. Never edit them, not even to fix something.
 - `support.js` runs them outside Claude Design, and `view.html` is the page that opens one.
-- `frames.json` has one recipe per picture. A recipe is all a new picture needs.
+- `frames.json` has one recipe per picture. Most new pictures need only that.
+
+`docs/site/lib/parts.ts` draws what the app has and the designs do not, such as a menu, a question or the Settings window, inside
+the running design.
 
 Every terminal, whether Claude Code, Codex or zsh, is drawn by one engine, `tui()` in `site/js/tui.js`, from the
 maintainer's "Agent TUI kit" design. Its text sits on the app's own cell grid, 14px medium. Never write terminal text as HTML.
@@ -39,8 +42,9 @@ Then pick the distance.
 | **region** | one panel or a group of panes with what is around it | 700 to 1000 | 11 to 16px |
 | **close-up** | one control, card, menu or line | 360 to 640 | 18 to 31px |
 
-A page about the canvas or the app gets the whole window with nothing cropped away. The close-up is a tool for
-small features, not a house style. When a subject is too wide for its row in this table, the size rule in step 3
+The whole window is only for a picture whose subject is the canvas, a layout or the whole app, or whose meaning is how several panes
+connect. There, nothing is cropped away. **Everything else is a close-up**, one feature, large, with the rest of the window running
+off the frame. A whole window around one card or menu is the most common mistake. When a subject is too wide for its row in this table, the size rule in step 3
 wins: a 560 wide card needs a frame about 750 wide.
 
 Use docked, which is what a new user sees. Use islands for the pages about islands, or when the maintainer asks.
@@ -98,8 +102,18 @@ makes it look like Codex. Ask only when the page is about approvals.
 Keep a session short enough that its first prompt is still whole at the top of the pane, and make it agree with the rest of
 the window, such as the wires, the status dots and what the orchestrator says.
 
-If no scene and no state gets there, the design does not have it. Stop and report what is missing. A
-picture that is not there yet is better than an invented one.
+### When the design does not have it
+
+Draw it in `docs/site/lib/parts.ts`, under the picture's name. Read the app's code first and copy its words, order, icons and
+sizes. Name the file you read in the comment above the part. Never invent a control. If the app does not have it either, stop and say so.
+
+- Build it from the design's own classes (`menu`, `card`, `btn solid`, `ib`, `seg`, `row`) and colors (`--raised`, `--line`, `--t1` to
+  `--t3`, `--sel`), so it follows the layout and the theme. New classes start with `x-`.
+- Something in the chat goes in with `say`. For a whole pane, give the recipe a pane with `"kind": "blank"` and fill it with `fill`.
+- Reuse what is there, such as `approval`, `annotate`, `billing` and `row`, before writing a new one.
+
+A window made for one feature can have fewer things in it. `"orchW": 440` widens the chat, `"orch": false` and `"tree": false` close the
+sides, and `panes` in `state` puts other panes on the canvas.
 
 ## 3. Find the subject, then try three frames
 
@@ -148,10 +162,9 @@ Then:
 
 1. Read the alt text on the page against the picture. It must describe what is there now, and so must the
    paragraph around it.
-2. Delete the drawn scene it replaced, `docs/site/scenes/<name>.js` and its line in `index.ts`, if no other scene imports it.
-3. Run `bun run check` in `docs/site`.
-4. Look at the page itself if a docs server is running. Do not start or stop one that is not yours.
-5. Mark the picture done in the list below.
+2. Run `bun run check` in `docs/site`.
+3. Look at the page itself if a docs server is running. Do not start or stop one that is not yours.
+4. Add a new picture to the list below.
 
 Hand back the page's address, the sentence from step 1, why this frame won over the other two, and anything in it
 that differs from the shipped app.
@@ -163,32 +176,17 @@ differs, stop and report it, because the reader would look for a button that is 
 name the difference when you hand it back. Never fix it in the design.
 
 - The app draws a grid of dots on the docked canvas (`canvas.canvas_dots`, on by default). The docked design has none.
-- The orchestrator's approval card says **Close pane**, **Keep it** and **Always allow** in the design. The app says
-  **Allow**, **Deny** and **Always allow** (`src/window/chat_view.rs`).
+- The orchestrator's approval card says **Close pane** and **Keep it** in the design. `lib/panes.ts` gives it the app's words,
+  **Allow**, **Deny** and **Always allow** (`src/window/chat_view.rs`), in every picture.
 - Islands glow more around a colored pane in the design than the strength approved for the app.
 
 ## The pictures
 
-| picture | distance | layout and scene | state |
-|---|---|---|---|
-| canvas | whole window | docked `all` | done |
-| empty-space | whole window | docked `all`, no panes | |
-| parts | region or whole window | docked `all` | |
-| tile-view | whole window | docked `grid` | |
-| islands | whole window | islands `all` | |
-| islands-closed | whole window | islands `zen` | |
-| wire | region | docked `wire` | |
-| orchestrator | region | docked `all` | |
-| files-panel | region | docked `md` | |
-| comment | region | docked `comment` | framed, waiting for the maintainer |
-| switcher | close-up | docked `switch` | |
-| toolbar | close-up | docked `all` | |
-| orchestrator-approval | close-up | docked `all` | blocked, the design has other button labels |
-| orchestrator-undo | close-up | docked `all` | |
-| toast | close-up | docked, sent by the comments' Send button | check that it can say an agent needs you |
-| home, settings, memory, model-menu, agent-menu, quick-commands | | | not in the designs |
-| question, attachments, helpers, plan-review, verification | | | not in the designs |
-| terminal | region | a pane on its own, `docs/site/scenes/terminal.js` | waiting for the maintainer |
-| annotate-web, annotate-ios, pdf, visual | | | not in the designs |
+| distance | pictures |
+|---|---|
+| whole window | canvas, empty-space, parts, home, tile-view, orchestrator, helpers, islands, islands-closed |
+| region | files-panel, comment, switcher, settings, visual, pdf, annotate-web |
+| close-up | toolbar, agent-menu, quick-commands, toast, model-menu, question, attachments, verification, orchestrator-approval, orchestrator-undo, plan-review, memory, annotate-ios |
+| moving, in `docs/site/scenes/` | terminal, wire |
 
-For a picture the designs do not have, ask the maintainer for a design or a screenshot of the app.
+A picture moves only when the page explains a gesture or an order of events. Every other picture is a frame.

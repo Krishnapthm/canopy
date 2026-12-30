@@ -96,8 +96,8 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - A page about the canvas or the app shows the whole window. A page about one feature shows that feature large, with the
   rest of the window running off the frame. The window's top left corner always has its traffic lights.
 - Text, tables, code and pictures share one column, between the sidebar and the list of headings, and end on the same edge.
-- Pictures not framed yet are still drawn live in `docs/site/scenes/`. Keep them until their frame exists. Add
-  no new ones, except for something that must move to be understood.
+- What the app has and the designs do not is drawn inside the design by `docs/site/lib/parts.ts`, from the app's code.
+- Only a picture that must move to be understood is drawn on its own, in `docs/site/scenes/`.
 - One picture per idea. Two that tell the same story become one.
 - It shows only what the app does. Check colors, labels and motion against the app's code.
 - Loops are slow enough to read and rest on their last frame. Pictures can't be selected, dragged or clicked.
