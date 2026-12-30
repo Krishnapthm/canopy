@@ -7261,6 +7261,24 @@ impl Window {
         self.a11y.is_active()
     }
 
+    /// HERDR: builds the accessibility tree from the next frame on, as when a screen reader
+    /// connects. Test tooling (`ui.look`, `ui.press`) has no screen reader to connect.
+    pub fn activate_a11y(&mut self) {
+        self.a11y.activate();
+        self.refresh();
+    }
+
+    /// HERDR: the accessibility tree of the last frame that built one.
+    pub fn a11y_tree(&self) -> Option<&accesskit::TreeUpdate> {
+        self.a11y.tree()
+    }
+
+    /// HERDR: runs an action on a node, as a screen reader asking for it would.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn perform_a11y_action(&mut self, request: accesskit::ActionRequest, cx: &mut App) {
+        self.handle_a11y_action(request, cx);
+    }
+
     /// Debug representation of the last frame's accessibility information.
     pub fn debug_a11y_tree_json(&self) -> Option<String> {
         self.a11y.debug_tree_json()
@@ -7331,6 +7349,9 @@ impl Window {
                 if let Some(focus_id) = self.a11y.focus_ids.get(&request.target_node).copied()
                     && let Some(handle) = FocusHandle::for_id(focus_id, &cx.focus_handles)
                 {
+                    // HERDR: focus moved by assistive technology is keyboard focus, so scroll
+                    // areas bring it into view.
+                    self.last_input_modality = InputModality::Keyboard;
                     self.focus(&handle, cx);
                 }
             }
