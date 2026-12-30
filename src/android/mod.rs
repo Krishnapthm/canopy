@@ -250,6 +250,15 @@ mod tests {
         assert_eq!(phones[1].state, State::Unauthorized);
     }
     #[test]
+    fn qr_is_pixels_only_with_white_quiet_zone() {
+        let pixels = qr_pixels(&["▀▄              ".into()]).unwrap();
+        assert_eq!(pixels.get_pixel(32, 32).0[0], 0);
+        assert_eq!(pixels.get_pixel(32, 36).0[0], 255);
+        assert_eq!(pixels.get_pixel(36, 36).0[0], 0);
+        assert_eq!(pixels.get_pixel(0, 0).0[0], 255);
+        assert!(qr_pixels(&["ignored terminal output".into()]).is_none());
+    }
+    #[test]
     fn reject_external_or_malformed_pairing() {
         for (addr, code) in [
             ("8.8.8.8:123", None),
@@ -320,7 +329,7 @@ fn qr_pixels(rows: &[String]) -> Option<image::RgbaImage> {
     }
     let h = rows.len() * 2;
     let mut img = image::RgbaImage::from_pixel((w + 16) as u32 * 4, (h + 16) as u32 * 4, image::Rgba([255; 4]));
-    let inverse = rows[0].trim().chars().all(|c| c == '█');
+    let inverse = rows[0].chars().all(|c| c == '█');
     for (y, row) in rows.iter().enumerate() {
         for (x, c) in row.chars().enumerate() {
             let pair = match c {

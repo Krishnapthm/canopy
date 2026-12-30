@@ -7,7 +7,7 @@ pub(in crate::window::canvas_view) struct Picker {
     pub(super) session: Option<Session>,
     setup: Setup,
     phones: Vec<Phone>,
-    grants: Vec<(String, Access)>,
+    pub(in crate::window::canvas_view) grants: Vec<(String, Access)>,
     focus: FocusHandle,
     entry: String,
     pub(super) pending: Option<PendingTool>,

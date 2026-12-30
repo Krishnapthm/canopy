@@ -774,10 +774,10 @@ canopy commands    # every command and its arguments
 
 ## The person
 
-In `[android]`, `adb` and `scrcpy` override discovery with absolute paths.
-`max_size` caps the longest edge in pixels, `max_fps` caps frames per second and
-`mbps` sets the H.264 bitrate. `wireless` offers pairing, `reconnect` allows one
-retry on the same transport and `agents` allows wired agents to request access.
+In `[android]`, `android.adb` and `android.scrcpy` override discovery with absolute paths.
+`android.max_size` caps the longest edge in pixels, `android.max_fps` caps frames per second and
+`android.mbps` sets the H.264 bitrate. `android.wireless` offers pairing, `android.reconnect` allows one
+retry on the same transport and `android.agents` allows wired agents to request access.
 The host manages both programs. Never install or update them for the user.
 
 Run `canopy config` for every setting's default and explanation. Settings live in

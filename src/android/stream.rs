@@ -97,7 +97,7 @@ fn play(
             .stderr(Stdio::null())
             .spawn()?,
     );
-    let mut video = (0..80).find_map(|_| {
+    let video = (0..80).find_map(|_| {
         if rx.is_closed() {
             return None;
         }
@@ -108,7 +108,7 @@ fn play(
     });
     let _ = run(session.command().args(["shell", "rm", "-f", &jar]), None);
     let mut video =
-        video.take().ok_or("scrcpy did not start. Check server compatibility and debugging permissions.")?;
+        video.ok_or("scrcpy did not start. Check server compatibility and debugging permissions.")?;
     let mut control = service(session.phone.transport, &name)?;
     video.set_read_timeout(None)?;
     *active.lock().unwrap() = Some(video.try_clone()?);

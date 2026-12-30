@@ -123,7 +123,7 @@ fn definitions_for(sims: bool) -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: Tool::Look.name().into(),
-            description: "Read something. Never changes anything. android: list Android panes and selection status. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane. changes: everything changed, by anyone, in the repository a terminal or agent pane started in, since it started. instructions: one of the user's instruction files.".into(),
+            description: "Read only. android: list phone panes. pane: contents. memory: search user memories. setting: read a key or find keys by word. screenshot: pane image. changes: all repository changes since a terminal or agent started. instructions: a user instruction file.".into(),
             schema: json!({"type": "object", "additionalProperties": false, "required": ["what"], "properties": {
                 "what": {"enum": kinds},
                 "target": {"type": "string", "description": "A pane id, search words, a setting's key or a file's name."}}}),

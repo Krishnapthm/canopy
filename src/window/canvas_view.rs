@@ -4204,6 +4204,12 @@ impl AppWindow {
     pub(super) fn canvas_changed(&mut self, cx: &mut Context<Self>) {
         // Closing a cell removes its wires and leaves its grid.
         self.canvas_state.doc.prune_wires();
+        for (id, view) in &mut self.canvas_state.sims {
+            if let Some(phone) = view.phone.as_mut().filter(|p| !p.grants.is_empty()) {
+                let wired = crate::wire::neighbors(&self.canvas_state.doc.wires, id);
+                phone.grants.retain(|(agent, _)| wired.contains(agent));
+            }
+        }
         self.canvas_state.doc.seat_grids();
         self.save_canvas(true, cx);
     }
