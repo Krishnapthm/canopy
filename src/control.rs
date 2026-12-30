@@ -359,7 +359,7 @@ pub fn client(args: &[String]) -> i32 {
         },
         [verb] if verb == "status" => json!({ "status": true }),
         [verb] if verb == "ls" => json!({ "ls": true }),
-        [verb, command, rest @ ..] if verb == "do" => match parse_args(rest) {
+        [verb, command, rest @ ..] if verb == "do" => match parse_args(command, rest) {
             Ok(a) => json!({ "do": command, "args": a }),
             Err(e) => return fail(&e),
         },
@@ -380,8 +380,11 @@ pub fn client(args: &[String]) -> i32 {
     if reply.get("error").is_some() { 1 } else { 0 }
 }
 
-/// `--name api --argv '["pi"]'` (values that parse as JSON are JSON), or one JSON object.
-fn parse_args(rest: &[String]) -> Result<Value, String> {
+/// `--name api --argv '["pi"]'`, or one JSON object. A flag the command declares as a string stays
+/// as typed (`--name 2024`); others that parse as JSON are JSON. `null` omits any argument.
+fn parse_args(command: &str, rest: &[String]) -> Result<Value, String> {
+    let name = crate::keys::current(command);
+    let spec = crate::commands::find(name.split(':').next().unwrap_or_default());
     match rest {
         [] => Ok(Value::Null),
         [raw] if raw.trim_start().starts_with('{') => serde_json::from_str(raw).map_err(|e| format!("args are not JSON: {e}")),
@@ -391,7 +394,8 @@ fn parse_args(rest: &[String]) -> Result<Value, String> {
             while let Some(flag) = it.next() {
                 let key = flag.strip_prefix("--").ok_or_else(|| format!("expected --<arg>, got {flag:?}"))?;
                 let value = it.next().ok_or_else(|| format!("--{key} needs a value"))?;
-                let v = serde_json::from_str::<Value>(value).ok().filter(|v| !v.is_string()).unwrap_or_else(|| Value::String(value.clone()));
+                let raw = value != "null" && spec.is_some_and(|c| c.args.iter().any(|a| a.name == key && a.ty.is_string()));
+                let v = serde_json::from_str::<Value>(value).ok().filter(|v| !raw && !v.is_string()).unwrap_or_else(|| Value::String(value.clone()));
                 out.insert(key.to_owned(), v);
             }
             Ok(Value::Object(out))
@@ -441,6 +445,15 @@ fn fail(message: &str) -> i32 {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flag_declared_as_a_string_stays_one() {
+        let flag = |command: &str, key: &str, value: &str| parse_args(command, &[format!("--{key}"), value.into()]).unwrap()[key].clone();
+        assert_eq!(flag("tab.rename", "name", "2024"), json!("2024"));
+        assert_eq!(flag("tab.rename", "name", "null"), Value::Null);
+        assert_eq!(flag("tab.move", "index", "2"), json!(2));
+        assert_eq!(flag("mymod.go", "name", "2"), json!(2));
+    }
 
     #[test]
     fn requests_from_a_terminal_name_their_caller() {

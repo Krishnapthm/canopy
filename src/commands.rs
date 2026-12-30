@@ -61,6 +61,11 @@ impl Type {
         }
     }
 
+    /// Any string is one of these, so the CLI never reads it as JSON.
+    pub fn is_string(self) -> bool {
+        matches!(self, Self::Text | Self::Name | Self::Pane | Self::Terminal | Self::Space | Self::Id | Self::Path | Self::Url | Self::OneOf(_))
+    }
+
     /// What a refused value should have been.
     fn expected(self) -> String {
         match self {
@@ -100,24 +105,6 @@ impl Type {
             Self::TextOrWhole => "text or whole".into(),
             Self::TextOrObject => "text or object".into(),
             Self::Any => "any".into(),
-        }
-    }
-
-    /// The JSON Schema of one value.
-    #[cfg_attr(not(test), allow(dead_code))]
-    fn schema(self) -> Value {
-        match self {
-            Self::Text | Self::Name | Self::Pane | Self::Terminal | Self::Space | Self::Id | Self::Path | Self::Url => json!({"type": "string"}),
-            Self::Whole => json!({"type": "integer"}),
-            Self::Number => json!({"type": "number"}),
-            Self::Flag => json!({"type": "boolean"}),
-            Self::List(of) => json!({"type": "array", "items": of.schema()}),
-            Self::Point => json!({"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}),
-            Self::OneOf(words) => json!({"enum": words}),
-            Self::Object => json!({"type": "object"}),
-            Self::TextOrWhole => json!({"type": ["string", "integer"]}),
-            Self::TextOrObject => json!({"type": ["string", "object"]}),
-            Self::Any => json!({}),
         }
     }
 }
@@ -291,7 +278,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.equalize", &[], "Give the selected panes (else the focused pane) the standard size (settings terminal_size); tile view re-tiles."),
     cmd("canvas.front", &[opt("terminal", Terminal)], "Bring the selected panes (else the focused pane, or a named terminal outside the selection) in front of every other pane; the order is saved."),
     cmd("canvas.back", &[opt("terminal", Terminal)], "Send the selected panes (else the focused pane, or a named terminal outside the selection) behind every other pane; the order is saved."),
-    cmd("wire.connect", &[req("a", Pane), req("b", Pane)], "Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:<parent>:<id>, or p<N> for a file pane). Panes in different spaces, and two file panes, are refused.").with(Authority::Peer, Effect::Changes),
+    cmd("wire.connect", &[req("a", Pane), req("b", Pane)], "Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:<parent>:<id>, or p<N> for a file pane). Panes in different spaces, and two file panes, are refused. An agent may only wire what it opened, started or is wired to.").with(Authority::Peer, Effect::Changes),
     cmd("wire.remove", &[req("a", Pane), req("b", Pane)], "Remove a drawn Wire edge between two cells.").with(Authority::Peer, Effect::Changes),
     cmd("quote.send", &[req("path", Text), opt("start", Whole), opt("end", Whole), req("text", Text), opt("message", Name), opt("terminal", Terminal), opt("argv", ARGV), opt("pane", Pane), opt("kind", Text), opt("page", Whole), opt("region", List(&Whole)), opt("crop", Path), opt("source", Object), opt("images", Any)], "Paste a quote and optional message into an agent prompt without submitting it. Browser and simulator annotations use canvas.pane_comment_send."),
     cmd("canvas.expand", &[opt("terminal", Terminal)], "Bring up the named or last selected terminal pane and enter it; a popped-out one comes back to its pane. An agent's call moves nothing."),
@@ -436,9 +423,20 @@ pub fn shorthand(c: &Command, value: &str) -> Value {
     }
 }
 
-/// A request as it will run: a 0.1.0 name renamed and `name:value` moved into the arguments.
+/// A request as it will run: a 0.1.0 name renamed, `name:value` moved into the arguments, and a
+/// number or bool given for plain text made text (released keys and mods may pass one).
 /// Resolve before anything checks a request, so no check sees less than the run does.
 pub fn resolve(name: &str, args: Value) -> Result<(String, Value), String> {
+    let (name, mut args) = expand(name, args)?;
+    if let (Some(c), Some(map)) = (find(&name), args.as_object_mut()) {
+        for a in c.args.iter().filter(|a| matches!(a.ty, Type::Text | Type::Name)) {
+            if let Some(v) = map.get_mut(a.name).filter(|v| v.is_number() || v.is_boolean()) { *v = Value::String(v.to_string()); }
+        }
+    }
+    Ok((name, args))
+}
+
+fn expand(name: &str, args: Value) -> Result<(String, Value), String> {
     let name = crate::keys::current(name);
     let Some((n, v)) = name.split_once(':') else { return Ok((name, args)) };
     let Some(c) = find(n) else { return Ok((name, args)) };
@@ -465,7 +463,9 @@ pub fn validate_args(c: &Command, args: &Value) -> Result<(), String> {
                 return Err(format!("{}: unknown argument(s): {}; valid arguments: {valid}", c.name, unknown.join(", ")));
             }
             for a in c.args {
-                if args.get(a.name).is_some_and(|v| !v.is_null() && !a.ty.accepts(v)) {
+                // `resolve` turns a number or bool given for plain text into text.
+                let as_text = |v: &Value| matches!(a.ty, Type::Text | Type::Name) && (v.is_number() || v.is_boolean());
+                if args.get(a.name).is_some_and(|v| !v.is_null() && !a.ty.accepts(v) && !as_text(v)) {
                     return Err(format!("{}: argument {} must be {} (or null to omit it)", c.name, a.name, a.ty.expected()));
                 }
             }
@@ -495,14 +495,6 @@ pub fn listing() -> Value {
             })
             .collect(),
     )
-}
-
-/// The JSON Schema of a command's arguments.
-#[cfg_attr(not(test), allow(dead_code))]
-pub fn schema(c: &Command) -> Value {
-    let props: serde_json::Map<String, Value> = c.args.iter().map(|a| (a.name.into(), a.ty.schema())).collect();
-    let required: Vec<&str> = c.args.iter().filter(|a| a.required).map(|a| a.name).collect();
-    json!({"type": "object", "additionalProperties": false, "properties": props, "required": required})
 }
 
 #[cfg(test)]
@@ -547,8 +539,9 @@ mod tests {
         assert_eq!(validate_args(find("canvas.tab").unwrap(), &json!({"index": "2"})),
             Err("canvas.tab: argument index must be a whole number (or null to omit it)".into()));
         assert_eq!(shorthand(find("canvas.new").unwrap(), "true"), json!({"like": true}));
-        assert_eq!(schema(find("space.move").unwrap()), json!({"type": "object", "additionalProperties": false,
-            "properties": {"id": {"type": "string"}, "index": {"type": "integer"}}, "required": ["id", "index"]}));
+        // A number or bool where plain text is declared still runs, as text.
+        assert_eq!(resolve("tab.rename", json!({"name": 2024})).unwrap().1, json!({"name": "2024"}));
+        assert_eq!(resolve("canvas.space:1", Value::Null).unwrap().1, json!({"direction": "1"}));
     }
 
     /// The literal `run(...)` calls of the shipped mods and frame, with a value in place of each

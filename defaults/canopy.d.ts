@@ -362,7 +362,8 @@ export function layouts(): string[];
  *  Mods' own `<mod>.<command>`s aren't listed. `type` is what `run` accepts for the argument:
  *  "text", "name" (may be blank), "pane", "terminal", "space", "id", "path", "url", "whole",
  *  "number", "flag", "point" ([x, y]), "object", "any", "list of <type>", "text or whole",
- *  "text or object", or the allowed words joined with "|". A wrong type is refused. */
+ *  "text or object", or the allowed words joined with "|". A wrong type is refused, except that a
+ *  number or boolean given for "text" or "name" is passed on as text. */
 export function commands(): { name: string; args: { name: string; required: boolean; type: string }[]; about: string }[];
 
 /** The window, for layouts that draw their own title bar (`"titlebar": "none"`). `buttons`:
