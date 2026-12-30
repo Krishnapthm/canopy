@@ -4479,6 +4479,12 @@ impl AppWindow {
             "app.update_check" => self.check_for_update(true, window, cx),
             "app.update" => if person { self.update_now(a, window, cx) } else { self.fail("only the person can update Canopy") },
             "app.quit" => cx.quit(),
+            "window.shot" => {
+                if self.shows_phone() { return self.fail("the window shows a real phone. Use canopy device see for a phone wired to you, or ask the user for a screenshot"); }
+                let path = Self::arg(a, "path").unwrap_or_default();
+                let saved = crate::control::save_shot(window, std::path::Path::new(path));
+                self.answer(saved.map(|()| json!({ "path": path })).map_err(|e| format!("cannot save screenshot: {e:#}")));
+            }
             "window.close" | "window.minimize" | "window.maximize" => return self.window_command(name, window, cx),
             // Hiding apps is macOS's (bound natively there).
             "app.hide" | "app.hide_others" | "app.show_all" => return,
@@ -4990,7 +4996,12 @@ impl AppWindow {
         Source::Unknown
     }
 
-    fn control(&mut self, cmd: Value, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Value {
+    fn control(&mut self, mut cmd: Value, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        // `canopy shot` shows every pane at once: a command like any other, so an agent asks first.
+        if let Some(path) = cmd.get("shot").cloned() {
+            cmd["do"] = json!("window.shot");
+            cmd["args"] = json!({ "path": path });
+        }
         // A second launch (`raise`) is a plain socket write; every CLI request names its build.
         if cmd.get("raise").is_none()
             && let Some(other) = crate::control::other_build(cmd.get("build").and_then(Value::as_str))
@@ -5003,7 +5014,7 @@ impl AppWindow {
             return json!({ "live": self.live.contains_key(terminal) });
         }
         // What any process may ask: nothing about the user's panes, and nothing that changes one.
-        let safe = ["commands", "raise", "status"].iter().any(|k| cmd.get(*k).is_some()) && cmd.get("shot").is_none() && cmd.get("ls").is_none();
+        let safe = ["commands", "raise", "status"].iter().any(|k| cmd.get(*k).is_some()) && cmd.get("ls").is_none();
         if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
         // `canopy run` (control.rs): the check before a list runs, its result, and reading it back.
         if let Some(steps) = cmd.get("run_check") {
@@ -5042,15 +5053,6 @@ impl AppWindow {
             let reply = self.run_checked(name, args, window, cx);
             self.control_caller = None;
             return reply;
-        }
-        if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
-            if self.shows_phone() {
-                return json!({"error":"the window shows a real phone. Use canopy device see for a phone wired to you, or ask the user for a screenshot"});
-            }
-            return match crate::control::save_shot(window, std::path::Path::new(path)) {
-                Ok(()) => json!({ "path": path }),
-                Err(error) => json!({ "error": format!("cannot save screenshot: {error:#}") }),
-            };
         }
         if cmd.get("commands").is_some() {
             return crate::commands::listing();

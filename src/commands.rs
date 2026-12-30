@@ -402,6 +402,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("panel.segment", Anyone, Changes, &[req("name", OneOf(&["files", "changes", "comments"]))], "Show Files, Changes or Comments in the file column."),
     cmd("window.fullscreen", User, Harmless, &[opt("on", Flag)], "Enter or leave full screen (default: toggle). Only the user can run it."),
     cmd("window.close", Orchestrator, Destroys, &[], "Close the window (on Linux, quits)."),
+    cmd("window.shot", Anyone, Changes, &[req("path", Path)], "Save a picture of the whole window to a PNG, as `canopy shot` does. canvas.pane_shot saves one pane."),
     cmd("window.minimize", Anyone, Changes, &[], "Minimize the window."),
     cmd("window.maximize", Anyone, Changes, &[], "Maximize the window, or back."),
     cmd("canvas.pane_quote", Anyone, Changes, &[], "Send the selected PDF text to its wired agent, or add a comment to the selected image."),

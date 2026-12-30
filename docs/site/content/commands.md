@@ -2090,6 +2090,14 @@ Close the window (on Linux, quits).
 
 No arguments.
 
+## `window.shot`
+
+Save a picture of the whole window to a PNG, as `canopy shot` does. canvas.pane_shot saves one pane.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+
 ## `window.minimize`
 
 Minimize the window.

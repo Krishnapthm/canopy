@@ -675,6 +675,7 @@ mod tests {
         "panel.segment Anyone Changes",
         "window.fullscreen User Harmless",
         "window.close Orchestrator Destroys",
+        "window.shot Anyone Changes",
         "window.minimize Anyone Changes",
         "window.maximize Anyone Changes",
         "canvas.pane_quote Anyone Changes",

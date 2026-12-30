@@ -126,7 +126,7 @@ fn await_timed(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow
 /// How long the window may take over one command, and whether it is one that can be slow.
 fn reply_timeout(cmd: &Value) -> (Duration, bool) {
     // A shot, a page loading, or a simulator booting or listing can take a while.
-    let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "agent.send" | "canvas.sim_shutdown" | "canvas.sim_devices"));
+    let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("window.shot" | "canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "agent.send" | "canvas.sim_shutdown" | "canvas.sim_devices"));
     // An operation on a device waits its turn, and installing a large app takes minutes.
     let device = matches!(cmd["do"].as_str(), Some("canvas.sim_op" | "canvas.sim_input" | "canvas.sim_home" | "canvas.sim_press"));
     // An expect answers by its own deadline.
@@ -489,7 +489,8 @@ pub fn client(args: &[String]) -> i32 {
     };
     let reply = match call(&cmd) { Ok(r) => r, Err(e) => return fail(&e) };
     if args.first().is_some_and(|v| v == "shot") {
-        if let Some(error) = reply.get("error") {
+        // Still waiting for the user's yes: nothing was saved.
+        if let Some(error) = reply.get("error").or(reply.get("asked")) {
             return fail(error.as_str().unwrap_or("screenshot failed"));
         }
         let Some(path) = reply.get("path").and_then(Value::as_str) else {

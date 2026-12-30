@@ -7330,6 +7330,10 @@ mod input_tests {
                 assert_eq!(this.source(Some(pids), Some("t3")), Source::Unknown, "{why}");
             }
 
+            // A picture of the window shows every pane: an agent asks first.
+            assert!(this.control(json!({"shot":"/nowhere/x.png"}), agent("t1"), window, cx)["asked"].is_string());
+            this.asks.clear();
+
             // It may ask how Canopy is, and nothing else.
             for cmd in [json!({"do":"canvas.tidy"}), json!({"do":"canvas.pane_list"}), json!({"do":"note.anything"}), json!({"ls":true}), json!({"shot":"/tmp/x.png"}), json!({"ls":true,"status":true})] {
                 assert!(this.control(cmd.clone(), Source::Unknown, window, cx)["error"].as_str().is_some_and(|e| e.contains("cannot tell which terminal")), "{cmd}");
