@@ -108,14 +108,13 @@ body {
 
 .get::after { content: ""; position: absolute; inset: -5px 0; }
 
-/* The sidebar: one flat list. Its text starts on the logo's edge, and the mark of the current page hangs in the gutter. */
+/* The sidebar: one flat list. Its text starts on the logo's edge, and the current page is a tinted bar behind its name. */
 :is(#nd-sidebar, #nd-sidebar-mobile) {
   & > div:has(> .find) { padding: 1.75rem 0 0.5rem; }
   & > :has(> [data-id$="-viewport"]) { width: calc(100% + 0.875rem); margin-left: -0.875rem; }
   & [data-id$="-viewport"] { padding: 1.25rem 0.4rem 3rem 0.875rem; mask-image: linear-gradient(transparent, #000 1.25rem, #000 calc(100% - 3rem), transparent); }
-  & a[data-active] { padding: 0.3rem 0 !important; border-radius: 4px; background: none; color: color-mix(in srgb, var(--ink) 78%, var(--paper)); line-height: 1.4; }
-  & a[data-active="true"] { color: var(--ink); }
-  & a[data-active="true"]::before { content: ""; position: absolute; left: -0.875rem; width: 3px; height: 1.05em; border-radius: 1px; background: var(--cobalt); }
+  & a[data-active] { margin-inline: -0.6rem; padding: 0.3rem 0.6rem !important; border-radius: 6px; background: none; color: color-mix(in srgb, var(--ink) 78%, var(--paper)); line-height: 1.4; }
+  & a[data-active="true"] { background: color-mix(in srgb, var(--cobalt) 22%, transparent); color: var(--ink); }
   & p { margin: 1.75rem 0 0.3rem; padding: 0 !important; color: var(--quieter); }
 }
 .find { width: 100%; height: 2.25rem; padding-inline: 0.7rem !important; border-color: var(--line) !important; background: var(--stage) !important; cursor: pointer; }
@@ -169,9 +168,9 @@ body {
 .settings td:last-child { min-width: 18rem; }
 .settings code { white-space: nowrap; }
 
-/* The picture itself is round: a backing or a clip behind it would show at the corners. */
+/* A screenshot brings its own corners, so nothing is drawn around it. */
 .shot { margin-block: 1.75rem !important; }
-.shot img { width: 100%; height: auto; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; }
+.shot img { width: 100%; height: auto; }
 
 /* A drawn picture: there to be looked at, so nothing in it can be selected, dragged or clicked. */
 .scene { overflow: hidden; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; background: #1b1b1b; pointer-events: none; user-select: none; -webkit-user-select: none; }

@@ -242,3 +242,6 @@
 .plan-split > span { padding: 0 8px; }
 .plan-split > span + span { display: flex; align-items: center; height: 100%; border-left: 1px solid var(--line); }
 .plan-split .i { width: 12px; height: 12px; }
+
+/* A narrow chat keeps its header on one line. */
+.orch .hd > * { white-space: nowrap; }

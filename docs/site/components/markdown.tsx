@@ -1,6 +1,7 @@
 import { CodeBlock, Pre } from "fumadocs-ui/components/codeblock";
 import Link from "next/link";
 import { Children, cloneElement, isValidElement, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import { find } from "@/lib/shots";
 import { text } from "@/lib/text";
 import { isScene } from "@/scenes";
 import { Scene } from "./scene";
@@ -29,7 +30,8 @@ function Paragraph({ children }: { children?: ReactNode }) {
 }
 function Image({ src, alt = "" }: ComponentProps<"img">) {
   const name = String(src).replace(/^(\.?\/)?shots\//, "");
-  return isScene(name) ? <Scene name={name} alt={alt} /> : <Shot name={name} alt={alt} />;
+  // A screenshot in public/shots replaces the drawn picture of the same name.
+  return isScene(name) && !find(name) && !find(`${name}-dark`) ? <Scene name={name} alt={alt} /> : <Shot name={name} alt={alt} />;
 }
 
 const CALLOUTS = {

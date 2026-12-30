@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { imageSize } from "image-size";
 
-const find = (name: string) => ["png", "jpg", "webp"].map((e) => `${name}.${e}`).find((f) => existsSync(`public/shots/${f}`));
+export const find = (name: string) => ["png", "jpg", "webp"].map((e) => `${name}.${e}`).find((f) => existsSync(`public/shots/${f}`));
 
 /** The file of a picture called `name` in public/shots. The site is dark only, so `<name>-dark` wins when there is one. */
 export function shotFile(name: string): string {

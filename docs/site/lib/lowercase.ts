@@ -4,9 +4,9 @@
 /** Names with one capital, which look like the start of a sentence. A name with a capital further in (macOS, PDFs, GitHub) is kept without being listed. */
 const NAMES = [
   // Longer names first, so "Claude Code" is found before "Claude".
-  "Claude Code", "Anthropic Messages", "Web Inspector", "Device Hub", "Developer ID", "MacBook Air", "Core Audio", "Speech framework", "macOS Preview",
-  "Amp", "Anthropic", "Apple", "Bun", "Chrome", "Chromium", "Claude", "Codex", "Copilot", "Cursor", "Electron", "Fable", "Finder", "Firefox", "Fridays",
-  "Gemini", "Ghostty", "Git", "Japanese", "Keychain", "Linux", "Mac", "Markdown", "Mondays", "Ollama", "Pi", "Rust", "Safari", "Swift", "Windows", "Xcode", "Zed", "Zig",
+  "Claude Code", "Anthropic Messages", "Web Inspector", "Device Hub", "Discussions", "Developer ID", "MacBook Air", "Core Audio", "Speech framework", "macOS Preview",
+  "3D", "Amp", "Android", "Anthropic", "Apple", "Bun", "Chrome", "Chromium", "Claude", "Codex", "Copilot", "Cursor", "Electron", "Fable", "Finder", "Firefox", "Fridays",
+  "Gemini", "Ghostty", "Git", "Japanese", "Keychain", "Linux", "Mac", "Markdown", "Mondays", "Ollama", "Pi", "Rust", "Safari", "Swift", "Ubuntu", "Windows", "Xcode", "Zed", "Zig",
   // Words that are a name or a key only in some places.
   "the Dock", "Dock tile", "Escape", "Esc", "press Enter", "until Enter", "Space held", "Option key", "macOS Option",
 ];
