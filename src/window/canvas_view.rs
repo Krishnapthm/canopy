@@ -7290,7 +7290,7 @@ mod input_tests {
             assert_eq!((this.asks.len(), this.overlays.len()), (4, toasts), "no toast");
             let first = up(this).unwrap();
             assert_eq!(first["title"], format!("Let {one} use the blank page (p1)?"));
-            assert_eq!(first["detail"], "A pane's text inside a <pane-content> envelope that marks it as untrusted, cut at 256 KiB.");
+            assert_eq!(first["detail"], "Read a pane's text.");
             assert_eq!(first["fine"], "canvas.pane_read · pane: p1");
             assert_eq!(first["dontAskLabel"], "Always allow Claude Code in app to do this with the blank page (p1)");
             assert_eq!(crate::mods::shared("confirm.waiting"), Some(json!(3)));

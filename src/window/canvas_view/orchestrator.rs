@@ -128,6 +128,18 @@ fn plain(text: &str, max: usize) -> String {
     out
 }
 
+/// The first thing a command's description says, without what is in brackets.
+fn does(about: &str) -> String {
+    let first = about.split_once(". ").map_or(about, |(first, _)| first).trim_end_matches('.');
+    let mut depth = 0u32;
+    let plain: String = first.chars().filter(|c| match c {
+        '(' => { depth += 1; false }
+        ')' => { depth = depth.saturating_sub(1); false }
+        _ => depth == 0,
+    }).collect();
+    plain.split_whitespace().collect::<Vec<_>>().join(" ").replace(" ,", ",").replace(" ;", ";").replace(" :", ":")
+}
+
 /// What an approval card says is approved: the command, then each argument it was given.
 fn shown_command(command: &str, args: &Value) -> String {
     const FIRST: [&str; 7] = ["key", "value", "terminal", "pane", "terminals", "panes", "id"];
@@ -355,8 +367,11 @@ impl AppWindow {
             if rest.is_empty() { first } else { format!("{first} and {} more", rest.len()) }
         });
         let who = self.terminal_name(caller);
-        let what = crate::commands::find(name).map_or_else(|| format!("Run {name}"),
-            |c| c.about.split_once(". ").map_or(c.about, |(first, _)| first).trim_end_matches('.').to_owned());
+        let what = match args["verb"].as_str().filter(|_| name == "agent.check") {
+            Some("read") => "Read what is on its screen".to_owned(),
+            Some("wait") => "Wait until its turn ends".to_owned(),
+            _ => crate::commands::find(name).map_or_else(|| format!("Run {name}"), |c| does(c.about)),
+        };
         let record = &self.live[caller];
         let program = record["program"]["name"].as_str().or(record["program"]["key"].as_str()).unwrap_or("this agent");
         let cwd = record["cwd"].as_str().unwrap_or_default();
@@ -1657,6 +1672,12 @@ mod tests {
     // Named imports: a glob would bring gpui's `test` macro with it.
     use super::start_refusal;
     use serde_json::{Value, json};
+
+    #[test]
+    fn a_question_leaves_out_what_a_description_has_in_brackets() {
+        assert_eq!(super::does("End a terminal (its (whole) tree); keep the tab. Replies with ok."), "End a terminal; keep the tab");
+        assert_eq!(super::does("Close a pane."), "Close a pane");
+    }
 
     #[test]
     fn an_agent_starts_only_installed_agents_and_plain_shells() {

@@ -203,7 +203,7 @@ No arguments.
 
 ## `canvas.close`
 
-Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking (an agent's list that names a mod pane holding text is refused whole). Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
+Close panes and terminals. It takes every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking (an agent's list that names a mod pane holding text is refused whole). Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
 
 | Argument | Required |
 |---|---|
@@ -317,7 +317,7 @@ Hand tool: while on, a left drag anywhere on the canvas pans, as with Space held
 
 ## `canvas.pane_read`
 
-A pane's text inside a &lt;pane-content> envelope that marks it as untrusted, cut at 256 KiB. Replies with text.
+Read a pane's text. It comes inside a &lt;pane-content> envelope that marks it as untrusted, cut at 256 KiB. Replies with text.
 
 | Argument | Required |
 |---|---|
@@ -1098,7 +1098,7 @@ No arguments.
 
 ## `canvas.front`
 
-Bring the selected panes (else the focused pane, or a named terminal outside the selection) in front of every other pane; the order is saved.
+Bring panes in front of every other. It takes the selected panes (else the focused pane, or a named terminal outside the selection); the order is saved.
 
 | Argument | Required |
 |---|---|
@@ -1106,7 +1106,7 @@ Bring the selected panes (else the focused pane, or a named terminal outside the
 
 ## `canvas.back`
 
-Send the selected panes (else the focused pane, or a named terminal outside the selection) behind every other pane; the order is saved.
+Send panes behind every other. It takes the selected panes (else the focused pane, or a named terminal outside the selection); the order is saved.
 
 | Argument | Required |
 |---|---|
@@ -1114,7 +1114,7 @@ Send the selected panes (else the focused pane, or a named terminal outside the 
 
 ## `wire.connect`
 
-Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:&lt;parent>:&lt;id>, or p&lt;N> for a file pane). Panes in different spaces, and two file panes, are refused. An agent may only wire what it opened, started or is wired to.
+Wire two panes together, so each may use the other. Both are in one space (pane ids: a terminal address, sub:&lt;parent>:&lt;id>, or p&lt;N> for a file pane). Panes in different spaces, and two file panes, are refused. An agent may only wire what it opened, started or is wired to.
 
 | Argument | Required |
 |---|---|
@@ -1479,7 +1479,7 @@ Give a running terminal without a pane (a parked helper) a pane: a new tab, or "
 
 ## `terminal.park`
 
-Take a terminal's pane away and disable core keep; it keeps running (a helper shows under its parent again).
+Take a terminal's pane away. Core keep goes off and it keeps running (a helper shows under its parent again).
 
 | Argument | Required |
 |---|---|
