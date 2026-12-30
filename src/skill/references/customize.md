@@ -7,6 +7,25 @@ or the generated `.d.ts` files; the app rewrites them on start.
 
 Make only the change asked for. Touch nothing else.
 
+## Propose the change
+
+Propose it instead of editing files: the user sees each old and new value or diff and applies all or nothing.
+
+```sh
+canopy do app.propose '{"title":"Roomier canvas","why":"You asked for more space.","changes":[
+  {"set":"canvas.gap","value":32},
+  {"key":"cmd-j","command":"canvas.fit"},
+  {"file":"themes/dusk.json","text":"<the whole file>"}]}'
+```
+
+- A change is `{set, value}` (`null` puts the default back), `{key, command, args?, section?}` (`""` unbinds,
+  `null` puts the shipped key back), `{file, text}` or `{file, delete: true}` under `themes/`, `layouts/` or
+  `mods/<name>/`. At most 20 changes, 256 KB in all. `text` is the whole new file.
+- A proposal with a problem comes back with all of them and the user sees nothing: fix and propose again.
+- The reply waits for the answer: `{applied: true, undo}` or a no. `canopy do app.propose_undo --id <undo>` takes it back
+  while nothing was edited since. "Changed since this was proposed" means read the file again and propose again.
+- `agents.propose = false` turns proposals off: then tell the user what to change.
+
 ## Files and how they apply
 
 | File | Decides | Applies |

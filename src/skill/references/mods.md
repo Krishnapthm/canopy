@@ -27,8 +27,10 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
 ## The loop (do every step, every change)
 
 1. Start from a copy, never a shipped mod: `canopy do mod.clone --name note --as my-note`,
-   or create a new folder under `mods/`. Shipped mods are replaced on every start.
-2. Write `main.js` (and `mod.json` for a pane kind).
+   or a new name under `mods/`. Shipped mods are replaced on every start.
+2. Send `main.js` (and `mod.json` for a pane kind) with `canopy do app.propose` ([customize.md](customize.md)):
+   it runs the check below, the user applies, and they can undo. Edit the files yourself only while you iterate
+   on a mod the user asked you to.
 3. `canopy check ~/.config/canopy/mods/<name>`: loads the mod once headlessly and
    exits nonzero with the exact error. Never call a mod done without a pass.
 4. Saving reloads it in the running window. `canopy status` shows a load error; a

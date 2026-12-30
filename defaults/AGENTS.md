@@ -9,8 +9,10 @@ window follows within a second. Shipped layouts and mods are Canopy's:
 change settings for look, or clone before editing structure/code (see Layouts).
 When someone asks for something ("a sidebar
 of my PRs", "give ctrl+1 back to the shell", "make it warmer", "move the
-agents list to the right"), you do it by editing these files or writing a
-mod. Nothing in the default interface is special: the toolbar, the status
+agents list to the right"), propose it with `canopy do app.propose {title, why,
+changes}`: the user sees each old and new value or diff, applies all or nothing
+and can undo (`app.propose_undo`). Edit the files yourself only when
+`agents.propose` is false and they ask you to. Nothing in the default interface is special: the toolbar, the status
 strip, the file tree, menus, dialogs and notifications are built from the
 same parts you have.
 
@@ -803,6 +805,9 @@ values and raise an error toast; TOML and JSON errors include file:line:column. 
 unknown config.toml key is a warning toast (with a close spelling when there is one);
 the rest of the file still applies. The corresponding `.error` file remains until a
 successful reload.
+
+- `agents.propose`: true (default) lets agents propose changes to settings, keys, themes, layouts and mods with
+  `app.propose`, applied only on the user's yes; false refuses them.
 
 - `changes.view`: how the Changes tab draws a diff, `"unified"` (default) or `"split"`. The tab's own switch writes it.
 

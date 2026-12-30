@@ -1864,6 +1864,24 @@ Use a theme (a preset or themes/&lt;name>.json).
 |---|---|
 | `name` | yes |
 
+## `app.propose`
+
+Ask the user to change Canopy. changes (1 to 20): {set, value} for a setting (null puts the default back), {key, command, args?, section?} for a shortcut, {file, text} or {file, delete: true} for themes/&lt;name>.json, layouts/&lt;name>.json or mods/&lt;name>/&lt;file>. The user sees each old and new value or diff and applies all or nothing; replies {applied, undo} or that they said no.
+
+| Argument | Required |
+|---|---|
+| `title` | yes |
+| `why` | yes |
+| `changes` | yes |
+
+## `app.propose_undo`
+
+Put back what an applied proposal (its undo id) replaced, while it is still as applied. For the user and the agent that proposed it.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
+
 ## `app.zoom_in`
 
 Make everything bigger.

@@ -3,13 +3,14 @@
 `canopy run` does a list of steps in one call: a JSON array on stdin, or a file (`canopy run steps.json`), at most 50.
 Each step is `do` plus that command's arguments beside it. `do` is a short name (`open`, `close`, `rename`,
 `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press`,
-`expect`) or any full command name. `canopy find <words>` shows names and arguments.
+`expect`, `propose`) or any full command name. `canopy find <words>` shows names and arguments.
 
 - `$1` is what step 1 made: its `pane`, else `terminal`, else `id`. `$1.url` is a reply field. Only earlier steps,
   and only as a whole string value, never inside text.
 - The whole list is checked first. Any problem and nothing runs: exit 1, one line each, `step 3 (rename): ...`.
 - Steps run in order under the same permission checks as `canopy do`. A step waiting for the user's approval
   waits; do not retry. That wait does not count toward `run.timeout` (60 s).
+- `propose` asks the user to change Canopy ([customize.md](customize.md)).
 - Your own and wired panes run at once; anything else asks the user. Name the pane: the focused one is theirs.
 - The first error stops the run: exit 1, later steps are `skipped`, finished steps stay done. Fix the cause the
   error names, then run only what is left. If your command is cancelled, the remaining steps do not run.
