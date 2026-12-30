@@ -168,9 +168,12 @@ body {
 .settings td:last-child { min-width: 18rem; }
 .settings code { white-space: nowrap; }
 
-/* A screenshot brings its own corners, so nothing is drawn around it. */
+/* A photograph (.agents/skills/canopy-photos) is wider than the text: it runs from the text's left edge to the page's
+   right edge, over the rail, which it covers as it scrolls past. --wide is that width; the media queries below set it
+   with the columns. A drawn picture was sized for the text column and stays there. */
 .shot { margin-block: 1.75rem !important; }
-.shot img { width: 100%; height: auto; }
+.shot:has(> img) { position: relative; z-index: 1; width: var(--wide, 100%); margin-block: 2.5rem !important; }
+.shot img { width: 100%; height: auto; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; }
 
 /* A drawn picture: there to be looked at, so nothing in it can be selected, dragged or clicked. */
 .scene { overflow: hidden; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; background: #1b1b1b; pointer-events: none; user-select: none; -webkit-user-select: none; }
@@ -233,7 +236,7 @@ body {
 @media (min-width: 768px) {
   .bar .narrow { display: none; }
   #nd-notebook-layout { --fd-sidebar-width: 14.5rem; }
-  #nd-page { padding: 2.5rem 0 6rem 3rem; }
+  #nd-page { --wide: calc(100vw - 2 * var(--gutter) - 14.5rem - 3rem); padding: 2.5rem 0 6rem 3rem; }
 }
 /* The stock layout waits for 1280px to show the rail. */
 @media (min-width: 1024px) {
@@ -242,7 +245,7 @@ body {
 }
 @media (min-width: 1280px) {
   #nd-notebook-layout:has(#nd-toc) { --fd-toc-width: 14rem; }
-  #nd-page { padding-left: 4rem; }
+  #nd-page { --wide: calc(100vw - 2 * var(--gutter) - 14.5rem - 4rem); padding-left: 4rem; }
 }
 @media (hover: hover) {
   :is(.bar .icon, .copy, #nd-toc a, #nd-sidebar a, #nd-sidebar-mobile a):hover { color: var(--ink); }

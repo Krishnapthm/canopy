@@ -1,7 +1,6 @@
 /** The pictures drawn live from the landing page's parts, by the name a page uses: `![what it shows](shots/wire)`.
  *  `size` is in app pixels. A name that is not here is an image file in public/shots. */
 export const scenes = {
-  canvas: { size: [1000, 1050], load: () => import("./canvas.js") },
   "empty-space": { size: [1000, 700], load: () => import("./empty-space.js") },
   islands: { size: [1000, 1050], load: () => import("./islands.js") },
   "islands-closed": { size: [1000, 1050], load: () => import("./islands-closed.js") },
