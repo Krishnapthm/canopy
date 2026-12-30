@@ -21,10 +21,10 @@ if (!shot || !(parts || (trying && dir))) throw new Error("usage: bun preview.ts
 const takes = Object.entries(parts ? {} : { crop: shot.crop, ...shot.try });
 for (const [take, [x, y, w, h]] of takes) if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > W || y + h > H) throw new Error(`${take}: the crop leaves the ${W}x${H} window`);
 
-const agents = await Bun.build({ entrypoints: [join(site, "lib/agents.ts")], target: "browser" });
+const panes = await Bun.build({ entrypoints: [join(site, "lib/panes.ts")], target: "browser" });
 const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async ({ url }) => {
   const name = new URL(url).pathname.split("/").at(-1)!, file = Bun.file(join(designs, name));
-  return name === "agents.js" ? new Response(agents.outputs[0]) : await file.exists() ? new Response(file) : new Response(null, { status: 404 });
+  return name === "panes.js" ? new Response(panes.outputs[0]) : await file.exists() ? new Response(file) : new Response(null, { status: 404 });
 } });
 const profile = mkdtempSync(join(tmpdir(), "canopy-photos-"));
 const chrome = Bun.spawn([process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stderr: "pipe", stdout: "ignore" });
@@ -58,7 +58,7 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   await send("Page.navigate", { url: new URL(address(shot), server.url).href });
   for (let i = 0; !(await run("!!window.app")); i++) { if (i > 100) throw new Error("the design did not open"); await Bun.sleep(100); }
-  await run(`(async () => { await window.ready; (await import("/agents.js")).fillAgents(document, ${JSON.stringify(shot.agents ?? {})}); })()`);
+  await run(`(async () => { await window.ready; await (await import("/panes.js")).fillPanes(document, ${JSON.stringify(shot.panes ?? {})}); })()`);
   // Without the design's own type every measure is wrong, so a missing font stops the preview.
   await run(`(async () => { for (const f of ["400 13px Geist", "400 13px 'Geist Mono'", "400 14px 'JetBrains Mono'"]) if (!(await document.fonts.load(f)).length) throw new Error(f + " did not load"); await document.fonts.ready; })()`);
   await Bun.sleep(900);

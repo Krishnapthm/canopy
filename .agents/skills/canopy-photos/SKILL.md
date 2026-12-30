@@ -18,8 +18,12 @@ Everything is in `docs/site/public/designs/`.
 - `support.js` runs them outside Claude Design, and `view.html` is the page that opens one.
 - `frames.json` has one recipe per picture. A recipe is all a new picture needs.
 
-The screens of Claude Code and Codex come from `site/js/tui.js`, the engine of the maintainer's "Agent TUI kit"
-design. `scripts/preview.ts` shows you a frame before it is on a page. It needs Bun and Google Chrome.
+Every terminal, whether Claude Code, Codex or zsh, is drawn by one engine, `tui()` in `site/js/tui.js`, from the
+maintainer's "Agent TUI kit" design. Its text sits on the app's own cell grid, 14px medium. Never write terminal text as HTML.
+For a picture of a pane on its own, `P.pane({ agent: 'claude' | 'codex' | 'zsh', ... })` in `site/js/parts.js` is the whole pane,
+with its header, buttons and the small connection dots. `docs/site/scenes/terminal.js` is the example to copy.
+
+`scripts/preview.ts` shows you a frame before it is on a page. It needs Bun and Google Chrome.
 
 ## 1. Say what the picture is about
 
@@ -43,7 +47,7 @@ Use docked, which is what a new user sees. Use islands for the pages about islan
 
 ## 2. Put the design in the right state
 
-A recipe is `{ "layout", "scene", "theme", "state", "agents", "crop", "try" }`. Only `layout` and `crop` are required.
+A recipe is `{ "layout", "scene", "theme", "state", "panes", "crop", "try" }`. Only `layout` and `crop` are required.
 
 `scene` is a state the design already has. The default is `all`.
 
@@ -69,9 +73,10 @@ in the design already reads, and only what a user could reach. A field that woul
 sentence that fits what is around it, because an empty box shows nobody using it. For example,
 `"state": { "draftText": "Round these to whole pixels so text stays sharp." }`.
 
-`agents` is the session in each agent pane, by pane number. In the designs these panes hold plain lines of text, so **every
-picture that shows pane 1 (Claude Code) or pane 2 (Codex) needs it**. Copy the ones in `canvas` and change them only when
-the page tells another story. A line of the script is one of these.
+`panes` says what runs in each terminal pane, by pane number, as `{ "script", "st" }`. In the designs these panes hold plain
+lines of text, so **every picture that shows pane 1 (Claude Code), 2 (Codex) or 3 (zsh) needs it**. Copy the ones in `canvas`
+and change them only when the page tells another story. `st` is the mark in the header, `work` or `need`, when it differs from the
+design's. A line of an agent's script is one of these.
 
 | line | shows |
 |---|---|
@@ -83,6 +88,12 @@ the page tells another story. A line of the script is one of these.
 | `ask command [60s]` | the agent asks for permission |
 | `think 60` | the agent is working |
 | `here` | everything above has already happened, and the picture stops just after it |
+
+A zsh script is what the terminal shows. `$ command` is typed at the prompt, and every other line is output, where
+`{g|ok}` colors text (g, y, c, r, and d for dim).
+
+Prefer Codex at work over Codex asking, because a permission question hides its input box and status line, which are what
+makes it look like Codex. Ask only when the page is about approvals.
 
 Keep a session short enough that its first prompt is still whole at the top of the pane, and make it agree with the rest of
 the window, such as the wires, the status dots and what the orchestrator says.
@@ -177,6 +188,7 @@ name the difference when you hand it back. Never fix it in the design.
 | toast | close-up | docked, sent by the comments' Send button | check that it can say an agent needs you |
 | home, settings, memory, model-menu, agent-menu, quick-commands | | | not in the designs |
 | question, attachments, helpers, plan-review, verification | | | not in the designs |
-| terminal, annotate-web, annotate-ios, pdf, visual | | | not in the designs |
+| terminal | region | a pane on its own, `docs/site/scenes/terminal.js` | waiting for the maintainer |
+| annotate-web, annotate-ios, pdf, visual | | | not in the designs |
 
 For a picture the designs do not have, ask the maintainer for a design or a screenshot of the app.
