@@ -3,7 +3,7 @@ title: drawings from agents
 description: Ask for a mockup or diagram, mark it up, and watch it redraw.
 ---
 
-A visual is anything an agent draws to show you: a screen mockup, a diagram, a chart, a 3D scene. It is a file in your project, shown in its own pane, and canopy keeps earlier versions so a redraw does not lose the last one.
+A visual is anything an agent draws to show you, such as a screen mockup, a diagram, a chart, a 3D scene. It is a file in your project, shown in its own pane, and canopy keeps earlier versions so a redraw does not lose the last one.
 
 ## asking for a drawing
 
@@ -41,7 +41,7 @@ To change when versions are kept and how many, see [config](#config).
 
 ## config
 
-`[visuals]` in `config.toml`:
+These settings are under `[visuals]` in `config.toml`.
 
 <!-- settings: visuals -->
 

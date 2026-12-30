@@ -7,10 +7,10 @@ The canvas is the open surface of a [space](spaces), where each [pane](panes) si
 
 ## panning and zooming
 
-- **Pan:** two-finger scroll, or hold `Space` and drag. The **Hand (pan)** tool drags with a plain click.
-- **Zoom:** pinch, or hold `Cmd` and scroll.
-- **Fit everything:** double-click empty canvas. Double-click again to go back.
-- **Fit the selection:** press `f` in [canvas mode](concepts#where-your-work-goes), or `Cmd+Shift+F` anywhere.
+- **Pan** with a two-finger scroll, or hold `Space` and drag. The **Hand (pan)** tool drags with a plain click.
+- **Zoom** by pinching, or hold `Cmd` and scroll.
+- **Fit everything** by double-clicking empty canvas. Double-click again to go back.
+- **Fit the selection** by pressing `f` in [canvas mode](concepts#where-your-work-goes), or `Cmd+Shift+F` anywhere.
 
 A scroll over a pane you [have entered](panes#working-inside-and-leaving) moves what is in it, and the canvas stays still. Over any other pane it pans the canvas. A pinch zooms the canvas, except over a browser or simulator you are inside, where it zooms the page or the device.
 
@@ -24,11 +24,11 @@ With two or more panes selected, the toolbar offers [**Grid**](grid) and [**Conn
 
 ## arranging panes
 
-Right-click empty canvas, choose **Arrange as**, then:
+Right-click empty canvas, choose **Arrange as**, then one of these.
 
-- **Tidy:** a grid that keeps wired panes together.
+- **Tidy** is a grid that keeps wired panes together.
 - **Row** or **Column**.
-- **By wires:** parents to the left of their helpers.
+- **By wires** puts parents to the left of their helpers.
 
 `Shift+A` in canvas mode repeats your last choice, and moves only the selected panes if you have some. `Cmd+Z` undoes the last move or arrange, one step only. It does not undo resizing a terminal.
 
@@ -46,7 +46,7 @@ To pick from cards, hold `Ctrl` and press `Tab`. Press `Tab` again to move, add 
 
 ## config
 
-`[canvas]` in `config.toml`:
+These settings are under `[canvas]` in `config.toml`.
 
 <!-- settings: canvas -->
 
@@ -68,7 +68,7 @@ To pick from cards, hold `Ctrl` and press `Tab`. Press `Tab` again to move, add 
 
 <!-- /settings -->
 
-`[bar]`, the list at the bottom:
+The list at the bottom is configured under `[bar]`.
 
 <!-- settings: bar -->
 

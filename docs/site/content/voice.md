@@ -3,13 +3,13 @@ title: dictating with your voice
 description: Dictate messages and comments in canopy, with Apple speech or your own provider.
 ---
 
-Voice in canopy is dictation: you speak, and your words appear as text in the orchestrator chat (the AI chat beside the canvas) or in a comment box. Audio goes only to the speech engine you use, only while the microphone is on, and canopy never saves or logs it.
+Voice in canopy is dictation. You speak, and your words appear as text in the orchestrator chat (the AI chat beside the canvas) or in a comment box. Audio goes only to the speech engine you use, only while the microphone is on, and canopy never saves or logs it.
 
 ## choose who turns speech into text
 
-On macOS 26 or later the default is Apple's on-device speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it: click **Download**.
+On macOS 26 or later the default is Apple's on-device speech recognition, which is free and needs no key. If your Mac does not have the speech model for your language yet, a message offers it. Click **Download**.
 
-On an older macOS dictation is off until you pick a provider. To pick one, open **Settings**, then **Voice**:
+On an older macOS dictation is off until you pick a provider. To pick one, open **Settings**, then **Voice**.
 
 - **OpenAI** and **ElevenLabs** need an API key and bill your account with them. An OpenAI key also adds its chat models to the [model menu](models).
 - **Local server** takes any OpenAI compatible URL, on your Mac or elsewhere. Give its address and model, and a key if it asks for one. An address outside your Mac must start with `https`.
@@ -52,7 +52,7 @@ If the connection drops or the provider refuses, a toast says why and the words 
 
 ## config
 
-**Settings**, **Voice** has all of these. In `config.toml` they are under `[voice]`:
+**Settings**, **Voice** has all of these. In `config.toml` they are under `[voice]`.
 
 <!-- settings: voice -->
 

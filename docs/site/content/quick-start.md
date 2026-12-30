@@ -7,7 +7,7 @@ In this walkthrough two agents work in your project folder and one reviews the o
 
 ## before you begin
 
-You need:
+You need the following.
 
 - a Mac with Apple silicon
 - a project folder
@@ -38,7 +38,7 @@ You get an empty canvas, with your space in the strip on the left and the toolba
 
 1. Click **Agent** on the toolbar and pick Claude Code or Codex.
 2. Double-click its pane so your typing goes to it. Answer any question the CLI asks on its first start.
-3. Ask for something small and real:
+3. Ask for something small and real.
 
 ```text
 Add a --verbose flag to the CLI and update the README.
@@ -59,7 +59,7 @@ A line joins them. That [wire](wiring) lets each agent find and message the othe
 
 ## asking for a review
 
-When the first agent finishes, double-click the second and type:
+When the first agent finishes, double-click the second and type this.
 
 ```text
 Review the diff from the agent you're wired to and send it your findings.
@@ -69,7 +69,7 @@ If an agent asks permission to run a `canopy` command, allow it. The findings ar
 
 ## letting the orchestrator add a third
 
-Press `Cmd+Shift+O` to open the [orchestrator](orchestrator) chat. It answers with a Claude Code or Codex you have installed, so this uses your plan. Ask:
+Press `Cmd+Shift+O` to open the [orchestrator](orchestrator) chat. It answers with a Claude Code or Codex you have installed, so this uses your plan. Ask it this.
 
 ```text
 Start a helper to write tests for --verbose, then tile everything.
@@ -79,6 +79,6 @@ A new agent appears and your panes snap into a grid. The chat shows one line of 
 
 ## next steps
 
-- [How canopy works](concepts): the words you just met.
-- [Browser panes](browser): put your app beside the agent building it.
-- [Plan review](plan-review): check the plan before any code is written.
+- [How canopy works](concepts) explains the words you just met.
+- [Browser panes](browser) puts your app beside the agent building it.
+- [Plan review](plan-review) lets you check the plan before any code is written.

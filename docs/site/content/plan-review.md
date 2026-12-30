@@ -3,7 +3,7 @@ title: reviewing a plan
 description: Read a plan, comment on it or edit it, then approve it or send it back.
 ---
 
-Plan review puts the plan Claude Code or Codex proposes on the canvas, where you can comment on it, edit it and answer it. canopy sends your answer back to the agent, and only you can give it: an agent can't approve a plan from canopy.
+Plan review puts the plan Claude Code or Codex proposes on the canvas, where you can comment on it, edit it and answer it. canopy sends your answer back to the agent, and only you can give it. An agent can't approve a plan from canopy.
 
 ![A plan open for review with a comment and the approval buttons](shots/plan-review)
 
@@ -37,11 +37,11 @@ After **Approve** or **Continue in Codex**, the plan stays on the canvas as a pa
 
 ## how long a review waits
 
-Switching to another view leaves the review waiting: up to four days for Claude and five minutes for Codex. After that the agent asks in its terminal.
+Switching to another view leaves the review waiting, for up to four days for Claude and five minutes for Codex. After that the agent asks in its terminal.
 
 Claude shows its own chooser in the terminal while the review waits. Approving there ends the review. If you reject the plan there, the buttons in canopy stay until the next plan or until you close this one.
 
-Closing the plan's pane or tab ends the review at once. It approves and rejects nothing: you answer in the agent's terminal instead. The same happens if you quit canopy.
+Closing the plan's pane or tab ends the review at once. It approves and rejects nothing. You answer in the agent's terminal instead. The same happens if you quit canopy.
 
 If the plan file changes outside canopy before you answer, your click sends no answer. A **Plan changed during review** toast sends you to the terminal.
 

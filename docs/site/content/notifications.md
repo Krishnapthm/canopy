@@ -11,7 +11,7 @@ canopy notifies you when an agent needs you or finishes, and says which, such as
 
 Inside canopy you get a toast, in the bottom corner beside the orchestrator. When canopy is in the background you get a macOS notification. If you turned those off, or macOS does not allow them, you get the toast.
 
-No toast or macOS notification appears for the agent you are looking at. The sound can still play: a question, a permission request or a hook's finished turn is heard even when its pane is in front of you.
+No toast or macOS notification appears for the agent you are looking at. The sound can still play, so a question, a permission request or a hook's finished turn is heard even when its pane is in front of you.
 
 Turn **Desktop notifications** and **Play sounds** on or off in **Settings** > **Alerts**.
 
@@ -31,7 +31,7 @@ Start Codex from the **Agent** menu, then run `/hooks` inside it once to trust c
 
 A [helper](helpers), an agent that another agent started, does not notify you of these events. A note it sends does reach you.
 
-You get one notification per agent for each event in a turn. `min_interval` spaces out only finished turns and notes: one that arrives too soon after the last is dropped, not delayed. Questions, permission requests, errors and usage limits always come through.
+You get one notification per agent for each event in a turn. `min_interval` spaces out only finished turns and notes. One that arrives too soon after the last is dropped, not delayed. Questions, permission requests, errors and usage limits always come through.
 
 ## when the orchestrator notifies you
 
@@ -39,7 +39,7 @@ The [orchestrator](orchestrator) notifies you when it finishes, asks, needs appr
 
 ## how an agent sends you a note
 
-An agent can add a short note of up to 15 words. Ask for it: "Notify me when the tests pass." The agent runs this in its terminal:
+An agent can add a short note of up to 15 words. Ask for it with "Notify me when the tests pass." The agent runs this in its terminal.
 
 ```sh
 canopy notify "Login fix done, tests pass"
@@ -49,7 +49,7 @@ A longer note is refused. A note takes the place of the same turn's finished not
 
 ## config
 
-`[notify]` in `config.toml`:
+These settings are under `[notify]` in `config.toml`.
 
 <!-- settings: notify -->
 

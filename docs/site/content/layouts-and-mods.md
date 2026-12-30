@@ -5,7 +5,7 @@ description: Rearrange the window with a JSON file, or draw part of it with your
 
 A **layout** is a JSON file that arranges canopy's window, and a **mod** is a JavaScript program that draws part of it or adds a kind of [pane](panes). Both are plain files in the [app home](files-and-folders), `~/.config/canopy`. canopy applies them when you save, and it does not overwrite your edits without keeping them.
 
-The quickest way to make one is to ask an agent in canopy:
+The quickest way to make one is to ask an agent in canopy.
 
 ```text
 Read ~/.config/canopy/AGENTS.md, then make a pane that lists my spaces.
@@ -15,7 +15,7 @@ That file is the guide to layouts and mods, installed with the app.
 
 ## what a mod can do on your Mac
 
-A mod is not sandboxed. It acts with your permissions, and it can:
+A mod is not sandboxed. It acts with your permissions, and it can do the following.
 
 - read and write your files,
 - run any program,
@@ -33,7 +33,7 @@ A dialog that runs whatever command it is given, such as the shipped `confirm`, 
 
 canopy ships two layouts with the same panels. **docked**, the default, sets them edge to edge around the canvas. **islands** floats them over it as rounded cards, and on the left has one card for the window buttons, the space's name, the spaces and the files.
 
-Pick one under **Look** in Settings, press `Cmd+Shift+L` for the next, or set it in `config.toml`:
+Pick one under **Look** in Settings, press `Cmd+Shift+L` for the next, or set it in `config.toml`.
 
 ```toml
 [app]
@@ -52,7 +52,7 @@ Hold anywhere along the top of the window to move it, even over the canvas betwe
 
 ## making a copy you can change
 
-The shipped layouts and mods belong to canopy, so change a copy. In the command palette (`Cmd+Shift+P`), run **Duplicate layout** or **Duplicate mod**. A copy is named `<name>-copy`, is yours, and is never updated. Or name it yourself:
+The shipped layouts and mods belong to canopy, so change a copy. In the command palette (`Cmd+Shift+P`), run **Duplicate layout** or **Duplicate mod**. A copy is named `<name>-copy`, is yours, and is never updated. Or name it yourself.
 
 ```sh
 canopy do layout.clone '{"name":"docked","as":"my-layout"}'
@@ -75,13 +75,13 @@ If a layout locks you out, press `Ctrl+Option+Shift+Esc`, which can't be rebound
 
 A mod is a folder in `mods/` with a `main.js`, and usually a `mod.json`. This one lists your spaces and jumps to the one you click. Put both files in `~/.config/canopy/mods/spaces-list/`.
 
-`mod.json` makes it a kind of pane:
+`mod.json` makes it a kind of pane.
 
 ```json
 { "place": "none", "pane": { "label": "Spaces", "icon": "icons/layers.svg" } }
 ```
 
-`main.js` draws it:
+`main.js` draws it.
 
 ```js
 import { View, div } from "gpui-kit";
@@ -100,7 +100,7 @@ export default class SpacesList extends View {
 }
 ```
 
-Then check it:
+Then check it.
 
 ```sh
 canopy check ~/.config/canopy/mods/spaces-list
@@ -110,7 +110,7 @@ The check loads the mod once but does not lay it out, so look at it in the app t
 
 ## your own pane
 
-The `pane` block above puts the mod on the canvas beside your agents. Open it from a terminal in canopy:
+The `pane` block above puts the mod on the canvas beside your agents. Open it from a terminal in canopy.
 
 ```sh
 canopy pane new mod:spaces-list
@@ -120,7 +120,7 @@ Without a `pane` block, a mod can be a part of a layout or a dialog. `place` (`r
 
 ## config
 
-`[window]` in `config.toml`:
+These settings are under `[window]` in `config.toml`.
 
 <!-- settings: window -->
 

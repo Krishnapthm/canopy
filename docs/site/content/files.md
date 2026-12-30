@@ -3,7 +3,7 @@ title: project files and changes
 description: Browse, edit and review a space's project folder, including what Git says changed.
 ---
 
-The file column shows the folder of your [space](spaces): its files, what has changed in Git and the comments you have not sent. It only reads from your Git repository, and saving a file never overwrites a change that something else made to it on disk.
+The file column shows the folder of your [space](spaces). It lists its files, what has changed in Git and the comments you have not sent. It only reads from your Git repository, and saving a file never overwrites a change that something else made to it on disk.
 
 The column stands left of your canvas. Drag its right edge to resize it, or click **Hide files** at its top to put it away. Its three segments are **Files**, **Changes** and **Comments** (every [comment](quotes-and-comments) not sent yet). At the foot are the branch and the line totals. Click the totals to open **Changes**.
 
@@ -59,7 +59,7 @@ Wire a file or note to an agent with **Connect**, and the agent can read it.
 
 ## config
 
-`[changes]` in `config.toml`:
+These settings are under `[changes]` in `config.toml`.
 
 <!-- settings: changes -->
 

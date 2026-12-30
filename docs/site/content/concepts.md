@@ -3,9 +3,9 @@ title: how canopy works
 description: How spaces, panes and agents fit together, and what keeps running when you quit.
 ---
 
-canopy is a Mac app that puts a project's agents, terminals, files and browsers on one canvas. The window draws them and remembers where they go. [herdr-core](https://herdr.dev/core), a separate background program, runs the terminals, so your agents keep working when you quit canopy.
+canopy is an agentic development environment that puts a project's agents, terminals, files and browsers on one canvas. The window draws them and remembers where they go. [herdr-core](https://herdr.dev/core), a separate background program, runs the terminals, so your agents keep working when you quit canopy.
 
-Each project gets a [space](spaces): a folder, and a [canvas](canvas) of its own. Everything you put on the canvas is a [pane](panes).
+Each project gets a [space](spaces), which is a folder with a [canvas](canvas) of its own. Everything you put on the canvas is a [pane](panes).
 
 ![In the wren space, the Canvas tab shows Claude Code and Codex in two panes joined by a wire. The side panel lists the project files.](shots/parts)
 
@@ -39,6 +39,6 @@ The agent reports its state to herdr-core. canopy shows **working** while the ag
 
 ## what canopy is built with
 
-canopy is an open source Mac app written in Rust. GPUI draws the window, libghostty-vt reads terminal output and QuickJS runs [mods](layouts-and-mods).
+canopy is open source and written in Rust. It runs on macOS today. GPUI draws the window, libghostty-vt reads terminal output and QuickJS runs [mods](layouts-and-mods).
 
 [Browser panes](browser) use WebKit. canopy controls the [iOS simulator](simulator) through Xcode's `simctl` and uses Apple's Speech framework for [on-device dictation](voice).

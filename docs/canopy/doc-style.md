@@ -36,6 +36,9 @@ seven questions, then write. In short:
 - Name the part that does the work. If herdr-core, a hook or another program is behind a feature, say so,
   say what it does there, and link it.
 - Never invent a reason. Say what a choice costs as well as what it gives.
+- Read like a technical manual, never like a pitch.
+- No colons in prose. Code, URLs and the callout marker are the exceptions.
+- canopy is a Rust and GPUI program that runs on macOS today, never a "native Mac app".
 - Plain and exact. "You" and active verbs. A section ends when the behavior is fully described.
 - Cut history and source paths. Say when a feature does not work, where the reader would hit it.
 - A page is as long as its subject needs. Every sentence helps someone use the feature or predict it.
@@ -98,7 +101,8 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 - Only a page about the window itself shows the window, in the docked layout.
 - It shows only what the app does. Check colors, labels and motion against the app's code.
 - Loops are slow enough to read and rest on their last frame. Pictures can't be selected, dragged or clicked.
-- Files in `public/shots` are the old pictures. Draw a page's pictures when you touch it, then delete its files.
+- A screenshot the maintainer took goes in `public/shots/<name>.png` and replaces the drawn picture of that name.
+  It keeps the window and its traffic lights.
 - Something missing or unclear: leave `<!-- gap: what is missing -->`.
 
 `bun scripts/docs.ts check` runs every `canopy` example against the binary, so

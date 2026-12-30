@@ -3,11 +3,11 @@ title: reviewing past runs
 description: See what the orchestrator did, what it cost, and whether a change helped.
 ---
 
-A trace is a local file that records the turns of canopy's orchestrator (the AI chat beside the canvas): how long each took, the tokens it used, what ran and what failed. An eval is a set of tasks with a right answer, run to see whether a change made the orchestrator better or worse.
+A trace is a local file that records the turns of canopy's orchestrator (the AI chat beside the canvas). It records how long each took, the tokens it used, what ran and what failed. An eval is a set of tasks with a right answer, run to see whether a change made the orchestrator better or worse.
 
 ## record a trace
 
-Tracing is off until you turn it on in `config.toml`:
+Tracing is off until you turn it on in `config.toml`.
 
 ```toml
 [trace]
@@ -24,7 +24,7 @@ Each turn records its model and effort, each model call with its tokens, each ac
 
 With `content = false`, your messages, the replies, and action arguments and results are left out. Error messages are still saved, and one can quote a name or text from your work. With `content = true`, the text is stored too. In both cases keys and long numbers are saved as `[redacted]`.
 
-One stored text holds up to 4 KB and an error 300 bytes. A thread's file for one day stops at 10 MB: later turns that day are not saved, and a toast says so.
+One stored text holds up to 4 KB and an error 300 bytes. A thread's file for one day stops at 10 MB. Later turns that day are not saved, and a toast says so.
 
 Files older than `keep_days` are deleted only when canopy starts a new trace file. With tracing off, old files stay until you delete them.
 
@@ -36,7 +36,7 @@ The viewer is a developer script, not part of the app. You need a [checkout of c
 scripts/trace-view --text
 ```
 
-For search and timelines, install [MLflow](https://mlflow.org) and run the script without `--text`:
+For search and timelines, install [MLflow](https://mlflow.org) and run the script without `--text`.
 
 ```sh
 uv tool install mlflow==3.19.0
@@ -47,7 +47,7 @@ It runs MLflow on your Mac only, with its telemetry off, and opens it in your br
 
 ## test a change with evals
 
-An eval runs tasks through the orchestrator on a pretend canvas, so your panes, settings and memory are not touched. It needs a [checkout that builds](build-from-source). This runs 82 tasks with a scripted stand-in for the model. It is free, and it checks canopy rather than any model:
+An eval runs tasks through the orchestrator on a pretend canvas, so your panes, settings and memory are not touched. It needs a [checkout that builds](build-from-source). This runs 82 tasks with a scripted stand-in for the model. It is free, and it checks canopy rather than any model.
 
 ```sh
 bun scripts/orchestrator-eval.ts
@@ -65,7 +65,7 @@ Writing your own tasks and comparing runs is covered in [the full guide](https:/
 
 ## config
 
-`[trace]` in `config.toml`:
+These settings are under `[trace]` in `config.toml`.
 
 <!-- settings: trace -->
 

@@ -3,7 +3,7 @@ title: tabs and side panels
 description: What opens in front of the canvas, how to move it there and back, and the side panels.
 ---
 
-The tab row switches what fills the middle of the window: your [canvas](canvas), which is the first tab, or something opened in front of it. A tab covers the canvas without moving or stopping anything on it. Each [space](spaces) has its own tabs.
+The tab row switches what fills the middle of the window. That is your [canvas](canvas), which is the first tab, or something opened in front of it. A tab covers the canvas without moving or stopping anything on it. Each [space](spaces) has its own tabs.
 
 ## what opens as a tab
 
@@ -31,7 +31,7 @@ A browser pane you expand also gets a tab. Closing that one puts the page back i
 
 ## the side panels
 
-The spaces strip and the [file column](files) are on the left, and the [orchestrator](orchestrator) is on the right. They are not tabs: they stay while you switch between tabs.
+The spaces strip and the [file column](files) are on the left, and the [orchestrator](orchestrator) is on the right. They are not tabs, so they stay while you switch between tabs.
 
 - `Cmd+B` shows or hides the files.
 - `Cmd+Shift+O` or `Cmd+Option+B` shows or hides the orchestrator.

@@ -9,7 +9,7 @@ canopy's orchestrator is an AI chat beside your canvas that opens panes, starts 
 
 ## how to open it, and what runs it
 
-Press `Cmd+Option+B` or `Cmd+Shift+O`, or choose **Orchestrator** from the arrow at the end of the tab row. What answers you is the brain: a Claude Code or Codex you have installed, or a model endpoint you added. To pick one, see [choosing a model](models).
+Press `Cmd+Option+B` or `Cmd+Shift+O`, or choose **Orchestrator** from the arrow at the end of the tab row. What answers you is the brain, which is a Claude Code or Codex you have installed, or a model endpoint you added. To pick one, see [choosing a model](models).
 
 ## what you can ask for
 
@@ -39,7 +39,7 @@ Take me to the billing agent and interrupt it.
 
 Each message goes with a list of your panes and their status, so it does not have to look first. What it did shows as one line, with [Undo](actions-and-approvals#what-undo-takes-back) where that can be taken back. Some actions [ask you first](actions-and-approvals#when-it-asks-first).
 
-When it needs a decision, it shows the choices as buttons. Click one, or type your own answer. That answer is text only: files cannot go with it.
+When it needs a decision, it shows the choices as buttons. Click one, or type your own answer. That answer is text only, so files cannot go with it.
 
 ![A question with two choices to click](shots/question)
 
@@ -61,7 +61,7 @@ Press **+** in the chat input, drop files on it, or paste. A copied picture work
 
 ![A message with a PDF and a picture attached, and the reply](shots/attachments)
 
-What each brain can read:
+This is what each brain can read.
 
 | Brain | Pictures | PDFs | Text files |
 |---|---|---|---|
@@ -69,7 +69,7 @@ What each brain can read:
 | Codex | Yes, unless the model is text only | No | Yes |
 | Other APIs | Yes, if the model can see | Only on `api.openai.com` | Yes |
 
-One message takes:
+One message takes the following.
 
 - Up to 20 files, and 24 MB of contents together.
 - A PDF up to 20 MB and 100 pages.
@@ -78,7 +78,7 @@ One message takes:
 
 If the brain cannot take a file, a file is over a limit, or it is not a picture, PDF or text, nothing is sent. A toast names the problem and your draft stays.
 
-The thread keeps each file's path, not its contents. Claude Code resumes its own session, which still has the files, until canopy summarizes older turns. Codex and API brains, and any brain you switch to, start from the thread: attach a file again if they still need it. A pasted picture is saved in canopy's own folder and is not deleted.
+The thread keeps each file's path, not its contents. Claude Code resumes its own session, which still has the files, until canopy summarizes older turns. Codex and API brains, and any brain you switch to, start from the thread, so attach a file again if they still need it. A pasted picture is saved in canopy's own folder and is not deleted.
 
 An API brain is sent the conversation with every message, files included, up to 24 MB of files. The oldest are left out first. If a request fails before the model takes your message, canopy drops that message and its files from what it sends later, so send it again.
 
@@ -86,7 +86,7 @@ An API brain is sent the conversation with every message, files included, up to 
 
 Each project folder has its own thread, and one General thread covers work with no folder. The chat follows the space you are in. Pick a project in the header to stay on it, or **Follow the active space** to let go. The list also keeps threads of spaces you closed, under their folder names, and threads you started over, with their first message.
 
-canopy folds older turns into a summary as a thread fills the model's context. If a thread is still too long, a toast says so. Send a shorter message, pick a model with a larger window, or press **Start over** on the toast: the thread is emptied, and what was said stays in the list.
+canopy folds older turns into a summary as a thread fills the model's context. If a thread is still too long, a toast says so. Send a shorter message, pick a model with a larger window, or press **Start over** on the toast. The thread is emptied, and what was said stays in the list.
 
 You can switch spaces while it works. The turn goes on in the same chat, and the files and helpers it starts use that thread's project folder. When the turn ends, the chat moves to the space you are in.
 
@@ -94,7 +94,7 @@ A project you pick in the header during a turn waits the same way. A toast says 
 
 ## what quitting canopy stops
 
-The chat runs in the canopy window, so quitting ends the turn in progress. A card or question still waiting is dropped, and nothing it proposed runs. The conversation and its summary stay on your Mac. **Undo** and the model you picked in the menu do not: the chat starts again with the configured brain. Helpers are ordinary terminals, so they [keep running](terminals#what-survives-a-restart).
+The chat runs in the canopy window, so quitting ends the turn in progress. A card or question still waiting is dropped, and nothing it proposed runs. The conversation and its summary stay on your Mac. **Undo** and the model you picked in the menu do not. The chat starts again with the configured brain. Helpers are ordinary terminals, so they [keep running](terminals#what-survives-a-restart).
 
 ## giving a terminal agent the role
 
@@ -102,7 +102,7 @@ An agent in a terminal can be the orchestrator too. Right-click it and choose **
 
 ## config
 
-`[orchestrator]` in `config.toml`:
+These settings are under `[orchestrator]` in `config.toml`.
 
 <!-- settings: orchestrator -->
 
@@ -125,7 +125,7 @@ An agent in a terminal can be the orchestrator too. Right-click it and choose **
 
 <!-- /settings -->
 
-`[chat]` in `config.toml`, how the chat looks:
+The look of the chat is configured under `[chat]` in `config.toml`.
 
 <!-- settings: chat -->
 

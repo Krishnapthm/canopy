@@ -60,7 +60,7 @@ Claude Code reports its limits only to its status line. So when canopy starts, i
 
 ## config
 
-`[app]` in `config.toml`, the whole app:
+Settings for the whole app are under `[app]` in `config.toml`.
 
 <!-- settings: app -->
 
@@ -77,7 +77,7 @@ Claude Code reports its limits only to its status line. So when canopy starts, i
 
 <!-- /settings -->
 
-`[theme]` in `config.toml`:
+These settings are under `[theme]` in `config.toml`.
 
 <!-- settings: theme -->
 

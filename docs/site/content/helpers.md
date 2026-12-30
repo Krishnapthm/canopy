@@ -9,7 +9,7 @@ A helper is a full agent session that another agent, its parent, starts with `ca
 
 ## asking for helpers
 
-Say how many, what each one does and how to finish:
+Say how many, what each one does and how to finish.
 
 ```text
 Start three helpers, one per package (api, web, cli). Each fixes the
@@ -17,7 +17,7 @@ failing tests in its package and reports back. When all are done,
 run the full suite and summarize.
 ```
 
-The agent starts each one like this:
+The agent starts each one like this.
 
 ```sh
 canopy spawn claude --name api-tests -- Fix the failing tests in packages/api.
@@ -27,7 +27,7 @@ The program can be `claude`, `codex` or another agent canopy knows how to start,
 
 ## how a helper reports back
 
-When the command has a task after `--`, canopy adds one sentence to it: when you are done or stuck, report to your parent with `canopy send`. That is an instruction to the helper, not something canopy enforces. A helper started without a task does not get that sentence.
+When the command has a task after `--`, canopy adds one sentence to it, asking the helper to report to its parent with `canopy send` when it is done or stuck. That is an instruction to the helper, not something canopy enforces. A helper started without a task does not get that sentence.
 
 [herdr-core](https://herdr.dev/core), the program that runs the terminals, also tells the parent when a helper is blocked, hits an error or exits. The parent can wait for its helpers with `hc wait --children any`.
 
@@ -42,4 +42,4 @@ When the command has a task after `--`, canopy adds one sentence to it: when you
 
 ## what closing the parent stops
 
-Quitting canopy leaves helpers running. A helper does end with its parent: when the parent's terminal closes or exits, herdr-core stops its helpers, and their helpers too. Closing a parent in canopy lists what would end and asks first. Those sessions may not be recoverable.
+Quitting canopy leaves helpers running. A helper does end with its parent. When the parent's terminal closes or exits, herdr-core stops its helpers, and their helpers too. Closing a parent in canopy lists what would end and asks first. Those sessions may not be recoverable.

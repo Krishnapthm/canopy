@@ -34,6 +34,17 @@ Join the builder and the writer into one agent when the picture is small. For a 
 both and write them yourself, but still have the reader confirm them first. If you can't start
 agents, do the same steps in the same order alone.
 
+## Voice
+
+Write like a technical manual from the early 2000s. State what the thing is and what it does, then stop.
+The reader already chose to open the page, so never sell, pitch or persuade.
+
+- **No colons in prose.** Punctuate as ordinary sentences. Introduce a list or a code block with a
+  full sentence that ends in a period. Colons inside code, commands and URLs stay, as does the
+  `> **Note:**` marker, which the site removes. `bun scripts/doc-style.ts` checks this.
+- **canopy is not a "Mac app".** It is written in Rust with GPUI and runs on macOS today. Ubuntu and
+  Windows are planned.
+
 ## 1. Read the code
 
 Trace the feature from the click or command to its effect, into herdr-core at the installed version

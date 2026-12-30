@@ -3,7 +3,7 @@ title: building from source
 description: Build canopy on macOS and run it without touching your setup.
 ---
 
-Building canopy yourself lets you try a change or the newest code. The development window it opens has its own home and herdr-core, so your installed canopy is left alone. You need:
+Building canopy yourself lets you try a change or the newest code. The development window it opens has its own home and herdr-core, so your installed canopy is left alone. You need the following.
 
 - [Rust](https://rustup.rs) 1.95 or newer
 - Zig 0.16

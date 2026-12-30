@@ -9,7 +9,7 @@ A terminal pane shows a shell or another program that [herdr-core](https://herdr
 
 Click **Terminal** on the toolbar, press `Cmd+T`, or press `n` in canvas mode. With a browser selected, `Cmd+T` opens another page instead. The new terminal starts in the space's folder.
 
-`Cmd+Shift+T` copies the selected pane instead: if it runs an agent that canopy can start, you get a new session of that agent. Otherwise you get a plain terminal.
+`Cmd+Shift+T` copies the selected pane instead. If it runs an agent that canopy can start, you get a new session of that agent. Otherwise you get a plain terminal.
 
 ![A terminal pane running zsh. It opens at an empty prompt, then runs git log and lists three commits](shots/terminal)
 
@@ -17,9 +17,9 @@ A click selects a terminal so you can move it. Double-click it, or press `Enter`
 
 ## closing a pane ends its terminal
 
-Closing a pane stops the program in it. canopy asks first for an agent, and by default for a plain terminal. **Don't ask again** in that question turns it off for plain terminals, which is the `confirm_close` setting. Closing the pane of a [saved command](quick-commands) is the exception: the command keeps running.
+Closing a pane stops the program in it. canopy asks first for an agent, and by default for a plain terminal. **Don't ask again** in that question turns it off for plain terminals, which is the `confirm_close` setting. Closing the pane of a [saved command](quick-commands) is the exception. The command keeps running.
 
-To move a terminal off the canvas without ending it, give it its own window: right-click it and choose **Pop out**. **Bring back** returns it.
+To move a terminal off the canvas without ending it, give it its own window. Right-click it and choose **Pop out**. **Bring back** returns it.
 
 `hc ls` in a canopy terminal lists the terminals herdr-core is running.
 
@@ -41,8 +41,8 @@ Drag any edge or corner of a terminal pane to resize it.
 
 | What stopped | A terminal running a program | A terminal at a shell prompt |
 | --- | --- | --- |
-| canopy: you quit or updated it | The program keeps running. The window reconnects to it, with its history. | The same shell keeps running. canopy shows a fresh prompt without the old output. |
-| herdr-core: your Mac restarted, or you chose **Quit Completely** | The program ends. A new shell opens in the folder it was last in. | A new shell opens in the folder it was last in. The old output is gone. |
+| canopy, when you quit or update it | The program keeps running. The window reconnects to it, with its history. | The same shell keeps running. canopy shows a fresh prompt without the old output. |
+| herdr-core, when your Mac restarts or you choose **Quit Completely** | The program ends. A new shell opens in the folder it was last in. | A new shell opens in the folder it was last in. The old output is gone. |
 
 In both cases each terminal returns to its place on the canvas. A terminal whose program had already exited does not.
 
@@ -52,7 +52,7 @@ Some programs tell herdr-core how to start them again, and those come back by th
 
 ## config
 
-`[terminal]` in `config.toml`:
+These settings are under `[terminal]` in `config.toml`.
 
 <!-- settings: terminal -->
 

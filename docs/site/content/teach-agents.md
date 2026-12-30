@@ -27,7 +27,7 @@ Claude Code sessions that canopy starts may also run `canopy wire` commands with
 
 canopy updates only skill files that carry its own mark. If you already have your own `canopy` skill there, canopy leaves it alone.
 
-For an agent without the skill, tell it to run this, which prints the whole guide:
+For an agent without the skill, tell it to run this, which prints the whole guide.
 
 ```sh
 canopy --skill
@@ -43,7 +43,7 @@ Set `integration = "off"` under `[agents]` to remove the skill and hooks, plan r
 
 ## config
 
-`[agents]` in `config.toml`:
+These settings are under `[agents]` in `config.toml`.
 
 <!-- settings: agents -->
 

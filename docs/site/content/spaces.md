@@ -3,7 +3,7 @@ title: spaces and projects
 description: A space per project folder, each with its own canvas, and worktrees for branches.
 ---
 
-A space is one project: a folder, a name, a color and its own [canvas](canvas). New terminals and agents start in that folder, and switching to another space stops nothing in the one you leave.
+A space is one project, with a folder, a name, a color and its own [canvas](canvas). New terminals and agents start in that folder, and switching to another space stops nothing in the one you leave.
 
 ## creating a space
 
@@ -25,7 +25,7 @@ Click a space in the strip. **Expand or collapse spaces**, at the foot of the st
 
 ## usage and quick commands in the strip
 
-Two tools stay at the foot of the strip:
+Two tools stay at the foot of the strip.
 
 - **Usage** shows, for each agent, how much of the plan limit closest to running out is used.
 - **Quick commands** is the bolt under it. See [saved commands](quick-commands).
@@ -61,7 +61,7 @@ When you're done, right-click the worktree's space and choose **Remove worktree*
 
 ## config
 
-`[spaces]` in `config.toml`:
+These settings are under `[spaces]` in `config.toml`.
 
 <!-- settings: spaces -->
 

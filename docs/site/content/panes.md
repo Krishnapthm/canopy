@@ -3,7 +3,7 @@ title: working inside a pane
 description: Open, enter and close panes, and what closing each kind stops.
 ---
 
-A pane is one item on a space's [canvas](canvas): a [terminal](terminals), an [agent](agents), a [file or note](files), an [image or PDF](images-and-pdfs), a [browser](browser), a [simulator](simulator) (needs Xcode), a [visual](visuals) or one a [mod](layouts-and-mods#your-own-pane) adds. Panes move, select and wire the same way. What closing one does depends on what is in it.
+A pane is one item on a space's [canvas](canvas). It can be a [terminal](terminals), an [agent](agents), a [file or note](files), an [image or PDF](images-and-pdfs), a [browser](browser), a [simulator](simulator) (needs Xcode), a [visual](visuals) or one a [mod](layouts-and-mods#your-own-pane) adds. Panes move, select and wire the same way. What closing one does depends on what is in it.
 
 ## opening a pane
 
@@ -34,7 +34,7 @@ Press an agent's number in the list along the bottom, or hold `Ctrl` and press `
 
 ## what a pane's header shows
 
-A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons, and hover a button to see its name and shortcut.
+A header shows the pane's number, icon, name, path and status, which is a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons, and hover a button to see its name and shortcut.
 
 You get **Pane color**, **Open as tab** (where the pane can be one), **Fit pane** and **Close**. A browser has its navigation row there. Right-click the pane for more, such as splitting a terminal, **Connect** to draw a [wire](wiring), or finding text in a file. `button_list` below puts those back in the header. Double-click a terminal's name to rename it.
 
@@ -55,11 +55,11 @@ Closing the pane of a [saved command](quick-commands) leaves the command running
 
 ## what canopy saves
 
-canopy saves each pane's place, size, color and space, plus note text and PDF highlights. Terminals and agents run in [herdr-core](https://herdr.dev/core), so quitting canopy does not stop them. A restart of your Mac does: see [what survives a restart](terminals#what-survives-a-restart).
+canopy saves each pane's place, size, color and space, plus note text and PDF highlights. Terminals and agents run in [herdr-core](https://herdr.dev/core), so quitting canopy does not stop them. A restart of your Mac does. See [what survives a restart](terminals#what-survives-a-restart).
 
 ## config
 
-`[pane.header]` in `config.toml`, the bar on top of a pane:
+The bar on top of a pane is configured under `[pane.header]` in `config.toml`.
 
 <!-- settings: pane.header -->
 
@@ -75,7 +75,7 @@ canopy saves each pane's place, size, color and space, plus note text and PDF hi
 
 <!-- /settings -->
 
-`[pane.helper]` in `config.toml`, the small bar of buttons beside a pane:
+The small bar of buttons beside a pane is configured under `[pane.helper]` in `config.toml`.
 
 <!-- settings: pane.helper -->
 
@@ -85,7 +85,7 @@ canopy saves each pane's place, size, color and space, plus note text and PDF hi
 
 <!-- /settings -->
 
-`[pane.title]` in `config.toml`, the name shown in the header:
+The name shown in the header is configured under `[pane.title]` in `config.toml`.
 
 <!-- settings: pane.title -->
 

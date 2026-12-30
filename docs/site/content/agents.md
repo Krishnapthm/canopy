@@ -16,7 +16,7 @@ It is the CLI you installed, with its own login and configuration. The CLI does 
 
 It starts in a new pane in your space's folder. Double-click the pane to type to it. For another of the same kind, press `Cmd+Shift+T`.
 
-The menu lists only the CLIs you have installed. canopy knows Claude Code, Codex, Pi, OpenCode, Cursor, Copilot, Amp, Gemini and more. Claude Code and Codex get the most: canopy teaches them how to use the canvas and can open their plans for [review](plan-review).
+The menu lists only the CLIs you have installed. canopy knows Claude Code, Codex, Pi, OpenCode, Cursor, Copilot, Amp, Gemini and more. Claude Code and Codex get the most. canopy teaches them how to use the canvas and can open their plans for [review](plan-review).
 
 ## telling which agent needs you
 

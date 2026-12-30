@@ -9,7 +9,7 @@ These docs cover macOS on Apple silicon only. Intel Macs are not supported by th
 
 ## installing
 
-Run this in a terminal:
+Run this in a terminal.
 
 ```sh
 curl -fsSL https://github.com/Krishnapthm/canopy/releases/latest/download/install.sh | sh
@@ -19,7 +19,7 @@ The app goes to `~/Applications/Canopy.app` and the command to `~/.local/bin/can
 
 Open canopy from your apps, or run `canopy`. If your shell cannot find the command, add `~/.local/bin` to your `PATH`.
 
-You also need at least one coding agent CLI, such as Claude Code or Codex, installed and signed in. Then start [your first two agents](quick-start). Running the install command again updates canopy: see [updating canopy](updating).
+You also need at least one coding agent CLI, such as Claude Code or Codex, installed and signed in. Then start [your first two agents](quick-start). Running the install command again updates canopy. See [updating canopy](updating).
 
 ## uninstalling canopy
 

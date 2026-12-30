@@ -19,7 +19,7 @@ In a tab, click the page to use it. On the canvas, double-click it. Click outsid
 
 ## commenting on a page
 
-Click **Annotate**, then:
+After you click **Annotate**, these tools are available.
 
 1. Click an element, or drag over an area, and type your note.
 2. Check the number beside **Send all**. It's the pane number of the agent that gets your notes. Click it to pick another agent.
@@ -33,7 +33,7 @@ canopy stores your comments itself, by the page's address, not in the page or yo
 
 ## what agents can do with a page
 
-An agent can open a page beside itself, then check its own work:
+An agent can open a page beside itself, then check its own work.
 
 ```sh
 canopy pane new browser localhost:3000 --wire
@@ -53,7 +53,7 @@ To stop other agents from steering it, one agent can run `canopy pane lease p2`.
 
 ## config
 
-`[browser]` in `config.toml`:
+These settings are under `[browser]` in `config.toml`.
 
 <!-- settings: browser -->
 

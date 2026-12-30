@@ -67,7 +67,7 @@ These work when the canvas has the keyboard, not a pane. Here a plain key with n
 | Key | Action |
 | --- | --- |
 | `Enter` | Enter the selected pane or space |
-| `Esc` | Step back: stop sync, cancel, deselect, then Home |
+| `Esc` | Step back through stop sync, cancel, deselect, then Home |
 | `h` `j` `k` `l` | Select the pane left, down, up, right |
 | `Tab` / `Shift+Tab` | Select the pane right / left |
 | Arrow keys | Move the selected pane |

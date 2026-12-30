@@ -25,7 +25,7 @@ A PDF opens with its whole page in view, and `Cmd+0` comes back to that. Press `
 
 ## quoting and highlighting text
 
-Drag across some text and pick from the small bar:
+Drag across some text and pick from the small bar.
 
 - **Highlight** (`m`) marks it and lets you add a note.
 - **Quote to agent** (`q`) sends it straight to a wired agent, with the page number. Wire an agent to the PDF first.

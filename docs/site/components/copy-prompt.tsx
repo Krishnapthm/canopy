@@ -1,7 +1,7 @@
 "use client";
 import { useCopyButton } from "fumadocs-ui/utils/use-copy-button";
 
-const ASK = "Here is a page from the docs of canopy, a Mac app for running coding agents on one canvas. Explain it to me in plain words, short and friendly, then ask what I want to know more about.";
+const ASK = "Here is a page from the docs of canopy, an open source agentic development environment. Explain it to me in plain words, short and friendly, then ask what I want to know more about.";
 
 /** Copies a ready question with the whole page under it, to paste into any AI. `url` is the page as Markdown. */
 export function CopyPrompt({ url }: { url: string }) {

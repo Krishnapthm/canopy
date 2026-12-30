@@ -7,7 +7,7 @@ canopy's orchestrator, the AI chat beside the canvas, changes your canvas throug
 
 ## what the orchestrator can do
 
-It has two tools: one looks, one acts. Looking changes nothing and never asks.
+It has two tools. One looks and one acts. Looking changes nothing and never asks.
 
 | It can | Including |
 |---|---|
@@ -30,15 +30,15 @@ The orchestrator keeps at most 4 helpers running (`orchestrator.max_helpers`). I
 
 ## when it asks first
 
-With the default `orchestrator.confirm = "destructive"`, you get a card before it:
+With the default `orchestrator.confirm = "destructive"`, you get a card before it does any of these things.
 
 - ends an agent, or closes a space
 - closes a terminal, plain shells included
-- closes a pane that Undo cannot bring back whole: an image, a PDF, a visual, a plan, most mod panes, or a browser with a fixed size or showing a local file
+- closes a pane that Undo cannot bring back whole, such as an image, a PDF, a visual, a plan, most mod panes, or a browser with a fixed size or showing a local file
 - shuts down a simulator it did not boot, or one a helper is holding
 - replaces words you wrote in a note
 - sends an agent text that starts with `/` or `!`, which the agent runs as a command
-- changes a guarded setting: anything under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace` or `voice`, or `browser.keep_cookies`
+- changes a guarded setting, which is anything under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace` or `voice`, or `browser.keep_cookies`
 - writes to memory, rules or instruction files
 
 Everything else runs without asking, including starting helpers and sending them messages. It closes files opened as documents, simulator panes and other browser panes without a card; a browser comes back at its address, not with its history.
@@ -55,7 +55,7 @@ If you let it load your own MCP servers or plugins (`orchestrator.inherit`), the
 
 > **Careful:** **Always allow** covers a kind of action, not the one pane on the card. Allow it on closing an image and every later close runs unasked, including terminals with programs still running.
 
-The card says what it covers, such as "every close" or "every stop". A setting is covered one key at a time. canopy saves it in `orchestrator.allow`: remove the entry to be asked again.
+The card says what it covers, such as "every close" or "every stop". A setting is covered one key at a time. canopy saves it in `orchestrator.allow`. Remove the entry to be asked again.
 
 It never covers guarded settings, memory, rules, instructions, closing a space, replacing your words, `/` or `!` text, or what asks because you dictated. On those cards it allows that one list, and you are asked again.
 
@@ -67,7 +67,7 @@ It never covers guarded settings, memory, rules, instructions, closing a space, 
 
 | Undo does this | What to know |
 |---|---|
-| Closes panes it opened, helpers and terminals included | No card: whatever runs in them ends |
+| Closes panes it opened, helpers and terminals included | No card, and whatever runs in them ends |
 | Reopens a file, browser, note or simulator pane it closed | A browser comes back at its address only |
 | Puts the layout back after tile, tidy, row or column | Tile view too, if it was on |
 | Reverses rename, color, pin, dock, pop out, group, wire and sync | |
@@ -75,7 +75,7 @@ It never covers guarded settings, memory, rules, instructions, closing a space, 
 | Restores a note, rules, instructions or memory | Not if it changed since |
 | Boots a simulator it shut down, returns to the space you were in | |
 
-These stay: a sent message, an interrupted turn, an ended agent, a closed terminal or space, a closed image, PDF, visual or most mod panes, and a space it opened, since you may have work in it. A file that was already open stays open. A toast lists anything that could not be undone.
+Some things stay. These are a sent message, an interrupted turn, an ended agent, a closed terminal or space, a closed image, PDF, visual or most mod panes, and a space it opened, since you may have work in it. A file that was already open stays open. A toast lists anything that could not be undone.
 
 ## what a helper's report can change
 
@@ -93,9 +93,9 @@ Agents can also run `canopy` commands from their terminals. canopy tells an agen
 | An agent, over wired panes | Message, read, group, close |
 | Any agent | List panes, and commands no rule limits |
 
-- Only you: approve a plan, ask for changes to it, or open its grid; send, approve or undo in the chat; give the orchestrator role.
-- Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
-- Also an agent wired to the pane: close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.
+- Only you can approve a plan, ask for changes to it, or open its grid; send, approve or undo in the chat; give the orchestrator role.
+- Only you and the orchestrator can close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
+- An agent wired to the pane can also close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.
 
 A terminal agent holding the [orchestrator role](orchestrator#giving-a-terminal-agent-the-role) gets a dialog before a destructive command or a guarded setting, under the same `orchestrator.confirm` and `orchestrator.allow`. An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
 

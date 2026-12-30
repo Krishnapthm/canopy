@@ -7,14 +7,14 @@ canopy held 80 to 88 MB with four shells, a streaming agent, a note, a file and 
 
 ## how much memory it holds
 
-Measured on 2026-12-24 with release builds on a MacBook Air (M2, 16 GB), macOS 27.2.1, window 2560x1640, herdr-core 0.1.23. Each figure is physical footprint, the number Activity Monitor shows: the mean of the runs, with the lowest and highest. "Before" is the build ahead of the memory work.
+Measured on 2026-12-24 with release builds on a MacBook Air (M2, 16 GB), macOS 27.2.1, window 2560x1640, herdr-core 0.1.23. Each figure is physical footprint, the number Activity Monitor shows. It is the mean of the runs, with the lowest and highest. "Before" is the build ahead of the memory work.
 
 | Stage | Before | After |
 | --- | --- | --- |
 | Launch, nothing open | 95 MB (94 to 96) | 54 MB (53 to 56) |
 | The scene above | 150 MB (144 to 162) | 85 MB (80 to 88) |
 | The scene plus a browser pane | 217 MB (208 to 238) | 151 MB (149 to 153) |
-| Still window: four shells, note, file, PDF | 125 MB (124 to 126) | 64 MB (60 to 71) |
+| Still window with four shells, note, file, PDF | 125 MB (124 to 126) | 64 MB (60 to 71) |
 | After zooming in and out | 140 MB (136 to 145) | 75 MB (70 to 78) |
 | Eight more terminals with full history | 366 MB (357 to 382) | 149 MB (143 to 159) |
 | Everything closed again | 222 MB (176 to 245) | 105 MB (100 to 114) |
@@ -49,7 +49,7 @@ Linux, frame time, CPU use of a release build and other apps while they work.
 
 ## measuring it yourself
 
-Build a release binary, keep the window visible and your Mac unlocked, then run:
+Build a release binary, keep the window visible and your Mac unlocked, then run this.
 
 ```sh
 cargo build --release --locked

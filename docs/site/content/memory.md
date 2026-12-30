@@ -3,11 +3,11 @@ title: instructions and memory
 description: Tell the orchestrator how you like things done, and what to remember.
 ---
 
-canopy keeps two kinds of Markdown file on your Mac for the [orchestrator](orchestrator): **instructions**, which say how it should behave, and **memory**, which holds facts about you and your work. They stay the same when you switch models, and the orchestrator chat changes them only after you allow the change.
+canopy keeps two kinds of Markdown file on your Mac for the [orchestrator](orchestrator). These are **instructions**, which say how it should behave, and **memory**, which holds facts about you and your work. They stay the same when you switch models, and the orchestrator chat changes them only after you allow the change.
 
 ## write instructions
 
-Instructions are rules the orchestrator follows, or hands to a helper it starts: how your canvas should look, what a reviewer checks, how commits read. Say one in the chat:
+Instructions are rules the orchestrator follows, or hands to a helper it starts, such as how your canvas should look, what a reviewer checks, how commits read. Say one in the chat.
 
 ```text
 From now on, call me Sam.
@@ -26,7 +26,7 @@ canopy shows a card with the change and writes it when you choose **Allow**. To 
     review.md       read when needed
 ```
 
-The orchestrator gets `rules.md` in full. Of each other file it gets only the name and description, and reads the rest when needed, so each one starts with a description:
+The orchestrator gets `rules.md` in full. Of each other file it gets only the name and description, and reads the rest when needed, so each one starts with a description.
 
 ```markdown
 ---
@@ -36,7 +36,7 @@ Check the error paths first, then look for code to delete.
 Report at most five findings. Do not edit files.
 ```
 
-Ask for a file by name and the helper gets its whole text with the task:
+Ask for a file by name and the helper gets its whole text with the task.
 
 ```text
 Have Codex review the login changes, using my review instructions.
@@ -58,7 +58,7 @@ A model can be talked into a change by text in a pane or from a helper. So every
 
 After you allow it, the chat shows what changed, with [Undo](actions-and-approvals#what-undo-takes-back). Nothing is overwritten while the file has unsaved edits in an open pane.
 
-The card guards the chat. These are ordinary files, so a program running under your account, an agent in a terminal included, can edit them. `canopy memory` commands also save without a card: from your own shell or a terminal you made the orchestrator they reach all of memory, and from a helper's terminal they write only to that helper's scratch folder.
+The card guards the chat. These are ordinary files, so a program running under your account, an agent in a terminal included, can edit them. `canopy memory` commands also save without a card. From your own shell or a terminal you made the orchestrator they reach all of memory, and from a helper's terminal they write only to that helper's scratch folder.
 
 ## what memory keeps
 
@@ -66,10 +66,10 @@ Memory is a folder of files in `~/.config/canopy/memory`. A fact saved while usi
 
 ![The Memory tab listing the profile, project cards and notes](shots/memory)
 
-- **Your profile:** preferences and habits.
-- **Project cards:** decisions and facts for each project.
-- **Notes:** longer references, found by search.
-- **Journal:** a line for each chat turn: what you asked and how it ended.
+- **Your profile** holds preferences and habits.
+- **Project cards** hold decisions and facts for each project.
+- **Notes** are longer references, found by search.
+- **Journal** has a line for each chat turn, saying what you asked and how it ended.
 
 When a session starts, the orchestrator gets your profile and a line for each project card and note, and looks up the rest when needed. `memory.boot = "full"` loads the project card and recent journal instead of those lines. `memory.boot_budget` caps the total, so memory never crowds out your task.
 
@@ -77,7 +77,7 @@ To turn memory off, set `memory.enabled = false`. Nothing is read or written, an
 
 ## save and forget facts
 
-Tell the orchestrator "remember that we deploy on Fridays", "we deploy on Mondays now" or "forget that I prefer Codex", and allow the card. A new fact from the chat goes in your profile. How it should behave goes in its [instructions](#write-instructions) instead. Or run:
+Tell the orchestrator "remember that we deploy on Fridays", "we deploy on Mondays now" or "forget that I prefer Codex", and allow the card. A new fact from the chat goes in your profile. How it should behave goes in its [instructions](#write-instructions) instead. Or run this.
 
 ```sh
 canopy memory remember "Prefers short answers"
@@ -90,14 +90,14 @@ To read or edit a file, choose **More** then **Open memory** in the chat and cli
 
 > **Careful:** right-click a file and choose **Forget**, and it is deleted at once, with no second question.
 
-To forget a single fact, run:
+To forget a single fact, run this.
 
 ```sh
 canopy memory forget "lives in Berlin"
 canopy memory forget "lives in Berlin" --yes
 ```
 
-The first command only lists the lines that would go. With `--yes`, they are removed from your profile, cards and notes, and text containing those words is not saved again. Past journals and chats keep their history. Only whole words match, in order, so `port` does not remove a line about a "report". Chinese and Japanese have no spaces between words, so there each character counts as a word. A file works the same way: `canopy memory forget notes/old.md` shows it, and `--yes` deletes it.
+The first command only lists the lines that would go. With `--yes`, they are removed from your profile, cards and notes, and text containing those words is not saved again. Past journals and chats keep their history. Only whole words match, in order, so `port` does not remove a line about a "report". Chinese and Japanese have no spaces between words, so there each character counts as a word. A file works the same way. `canopy memory forget notes/old.md` shows it, and `--yes` deletes it.
 
 ## how memory is tidied
 
@@ -107,7 +107,7 @@ A helper's own notes stay in its scratch folder until you or the orchestrator ru
 
 ## config
 
-`[memory]` in `config.toml`:
+These settings are under `[memory]` in `config.toml`.
 
 <!-- settings: memory -->
 

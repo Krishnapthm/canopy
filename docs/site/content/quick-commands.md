@@ -30,7 +30,7 @@ Click **Start**. A pulsing dot means the command is running, a red one means it 
 
 **Open** on a row shows the output. **Stop** ends the command and its terminal, output included. Closing a pane that shows the command only puts it back in the list.
 
-After a command finishes, its shell stays open, and **Start** runs it again there. **Remove** waits until that terminal is gone: **Open** it, choose **keep** if it opened over your current view, then press **Stop** on the pane.
+After a command finishes, its shell stays open, and **Start** runs it again there. **Remove** waits until that terminal is gone. **Open** it, choose **keep** if it opened over your current view, then press **Stop** on the pane.
 
 ## after a restart
 
@@ -38,7 +38,7 @@ Restarting your Mac or choosing **Quit Completely** stops your commands. For one
 
 ## config
 
-`[quick_commands]` in `config.toml`:
+These settings are under `[quick_commands]` in `config.toml`.
 
 <!-- settings: quick_commands -->
 

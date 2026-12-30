@@ -17,10 +17,10 @@ If you select two or more panes first, the grid holds those. Otherwise it holds 
 
 A grid's cells take your clicks and scrolling without being entered first. The cell you are in is lighter. Cells show no pane color unless you set `tile.pane_color` to `border` or `haze`.
 
-- **Swap or split:** drag a pane's dotted grip onto another. The middle swaps the two, and an edge puts the pane on that side.
-- **Resize:** drag a divider. `Cmd+Option+=`, or **Even out the grid** in the toolbar, splits it evenly again.
-- **Fill the grid with one pane:** press `Cmd+Shift+Enter`, and again to go back.
-- **Go to a pane:** press its number in the bottom list.
+- **Swap or split** by dragging a pane's dotted grip onto another. The middle swaps the two, and an edge puts the pane on that side.
+- **Resize** by dragging a divider. `Cmd+Option+=`, or **Even out the grid** in the toolbar, splits it evenly again.
+- **Fill the grid with one pane** by pressing `Cmd+Shift+Enter`, and again to go back.
+- **Go to a pane** by pressing its number in the bottom list.
 
 The toolbar tucks away below the grid, with its top edge showing. Move the pointer to the bottom edge, or reach it with the keyboard, to bring it up over the cells. Set `tile.toolbar` to `"shown"` to keep it up.
 
@@ -41,10 +41,10 @@ If you want zooming locked while in a grid, set `tile.zoom_out` to `"ungroup"`. 
 
 A kept grid sits next to your other panes, and is still there after a restart. You can keep as many as you like.
 
-- **Open it again:** click any of its panes. Set `tile.open_on` to `"double_click"` to need two.
-- **Move it:** drag any of its panes. The block moves whole and the others make room.
-- **Add to it:** select one of its panes together with others, or with another grid, then press `Cmd+Shift+G`. They become one grid, split evenly.
-- **Take it apart:** pick **Ungroup** in a pane's right-click menu, or open it and press `Cmd+Shift+G`. Each pane goes back to where it was, or to a free spot if that place is taken.
+- **Open it again** by clicking any of its panes. Set `tile.open_on` to `"double_click"` to need two.
+- **Move it** by dragging any of its panes. The block moves whole and the others make room.
+- **Add to it** by selecting one of its panes together with others, or with another grid, then press `Cmd+Shift+G`. They become one grid, split evenly.
+- **Take it apart** by picking **Ungroup** in a pane's right-click menu, or open it and press `Cmd+Shift+G`. Each pane goes back to where it was, or to a free spot if that place is taken.
 
 ## typing into several terminals at once
 
@@ -54,7 +54,7 @@ Select two or more terminals and press `Cmd+Enter` in [canvas mode](concepts#whe
 
 ## config
 
-`[tile]` in `config.toml`, for tile view:
+Tile view is configured under `[tile]` in `config.toml`.
 
 <!-- settings: tile -->
 

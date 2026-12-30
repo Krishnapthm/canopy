@@ -11,7 +11,7 @@ A mod, an add-on to canopy, is not sandboxed. It can read and write your files, 
 
 ## what stays on your Mac
 
-Settings, mod data, comments, memory, pasted pictures and [traces](traces-and-evals) sit in the [app home](files-and-folders), unencrypted. API keys do not: they are in your system keychain.
+Settings, mod data, comments, memory, pasted pictures and [traces](traces-and-evals) sit in the [app home](files-and-folders), unencrypted. API keys do not. They are in your system keychain.
 
 Browser cookies and site data are deleted when canopy quits or starts, unless you set `browser.keep_cookies` to `forever`.
 
@@ -19,7 +19,7 @@ Browser cookies and site data are deleted when canopy quits or starts, unless yo
 
 `canopy` commands reach the window through a local socket in the app home. canopy limits what an agent may do by the terminal it asks from, and keeps some actions for you, such as approving a plan. These rules catch agent mistakes. They are not a security boundary against other programs on your Mac. See [who may run which command](actions-and-approvals#who-may-run-which-command).
 
-canopy also adds to agent setups: a [skill and hooks](teach-agents) for Claude Code and Codex, and a status line in `~/.claude/settings.json` to read plan limits.
+canopy also adds to agent setups. It adds a [skill and hooks](teach-agents) for Claude Code and Codex, and a status line in `~/.claude/settings.json` to read plan limits.
 
 ## what canopy sends
 
@@ -33,4 +33,4 @@ A web page or file can contain text written to instruct an agent. `canopy pane r
 
 ## what the installer checks
 
-The installer checks the canopy download against the release's SHA-256 checksum. That catches a damaged file, but it is not an independent signature. Releases are not signed with an Apple Developer ID or notarized: the installer signs the app ad hoc, on your Mac. It installs a missing herdr-core with herdr's own installer from releases.herdr.dev.
+The installer checks the canopy download against the release's SHA-256 checksum. That catches a damaged file, but it is not an independent signature. Releases are not signed with an Apple Developer ID or notarized. The installer signs the app ad hoc, on your Mac. It installs a missing herdr-core with herdr's own installer from releases.herdr.dev.

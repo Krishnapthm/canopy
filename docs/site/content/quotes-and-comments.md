@@ -3,7 +3,7 @@ title: quoting and commenting
 description: Attach notes to code, pages and images, and send them to an agent with their location.
 ---
 
-A comment is a note attached to one spot: lines of a file, part of an image or PDF, or an element on a web page. canopy stores it apart from your files and sends it to an agent only when you say so, as plain text that names the spot.
+A comment is a note attached to one spot, such as lines of a file, part of an image or PDF, or an element on a web page. canopy stores it apart from your files and sends it to an agent only when you say so, as plain text that names the spot.
 
 ![A comment being written under a line of a file](shots/comment)
 
@@ -13,7 +13,7 @@ In a file, select the text, click **Comment**, type your note and click **Add co
 
 In [Changes](files#reviewing-every-uncommitted-change), click the **+** beside a line of the diff. A comment on a removed line says so when you send it.
 
-Other panes have their own ways to mark a spot: [images and PDFs](images-and-pdfs), [web pages](browser#commenting-on-a-page) and [visuals](visuals). A [simulator](simulator#sending-a-marked-up-screen) takes drawn marks and labels, which you send as a screenshot.
+Other panes have their own ways to mark a spot. See [images and PDFs](images-and-pdfs), [web pages](browser#commenting-on-a-page) and [visuals](visuals). A [simulator](simulator#sending-a-marked-up-screen) takes drawn marks and labels, which you send as a screenshot.
 
 **Ask**, beside **Comment**, is for a question. It puts the selected text and its location in the [orchestrator](orchestrator)'s prompt box and saves no comment. Selecting text in a terminal copies it.
 
@@ -25,7 +25,7 @@ The message goes to the agent you picked. If you picked none, it goes to the onl
 
 Sending types the message into the agent's prompt and submits it, then removes the comments from canopy. A failed send keeps them. If the toast says the comment is in the prompt but not submitted, press `Enter` in that terminal.
 
-A comment on a selection in a file arrives like this:
+A comment on a selection in a file arrives like this.
 
 ```text
 @/Users/you/app/src/api/login.rs

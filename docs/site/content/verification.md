@@ -9,13 +9,13 @@ A verification helper is an agent that gets a simulator or a browser pane, tries
 
 ## asking for a check
 
-Tell the [orchestrator](orchestrator):
+Tell the [orchestrator](orchestrator) this.
 
 ```text
 Check that sign-in works on a simulator and show me.
 ```
 
-Or start the helper yourself:
+Or start the helper yourself.
 
 ```sh
 canopy spawn claude --name login-check --device sim -- Check that sign-in works
@@ -46,7 +46,7 @@ A booted simulator uses over a gigabyte. With less than 1.5 GB of memory free, c
 
 ## config
 
-`[verify]` in `config.toml`:
+These settings are under `[verify]` in `config.toml`.
 
 <!-- settings: verify -->
 

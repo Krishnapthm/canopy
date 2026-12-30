@@ -20,7 +20,7 @@ Both panes have to be in the same space, and one end has to be a terminal or an 
 
 The wire itself carries nothing. canopy saves it as a pair of panes, and uses it to tell each agent who its peers are and to decide who `canopy send` may message. An agent can message only the ones it is wired to or started itself. The [orchestrator](orchestrator) can message any. This check catches mistakes. It is not a security wall, since a program can call [herdr-core](https://herdr.dev/core) directly.
 
-Claude Code and Codex learn about the wire from a hook, a command they run at set moments. When a session starts, and on your next prompt after the wires change, the hook adds a line like this:
+Claude Code and Codex learn about the wire from a hook, a command they run at set moments. When a session starts, and on your next prompt after the wires change, the hook adds a line like this.
 
 ```text
 Wired: +reviewer (Codex). `canopy wire` lists your peers and panes; the canopy skill explains them.
@@ -30,7 +30,7 @@ It stays silent the rest of the time. Everything an agent reads takes up space i
 
 ## sending messages between wired agents
 
-Ask in plain words, such as "ask the agent you're wired to for a review". The agent runs these commands, and you can run them too:
+Ask in plain words, such as "ask the agent you're wired to for a review". The agent runs these commands, and you can run them too.
 
 ```sh
 canopy wire                             # list who you are wired to
@@ -39,11 +39,11 @@ canopy wait t5                          # wait until its turn ends
 canopy read t5                          # read its screen
 ```
 
-herdr-core does the delivery. It is the background program that runs every terminal in canopy, so it can type into one and read the screen of another. This is what happens to a message:
+herdr-core does the delivery. It is the background program that runs every terminal in canopy, so it can type into one and read the screen of another. This is what happens to a message.
 
 1. The agent runs `canopy send`. canopy checks the wire, then hands the text to herdr-core with `hc send`.
 2. herdr-core waits until you have stopped typing in the other terminal for 3 seconds. If you left a half-written prompt there, it waits until you send or clear it, or for a minute after your last key.
-3. It adds the sender, pastes the text and presses `Enter`. The other agent gets a normal prompt: `<hc from="t1 claude">Please review my diff</hc>`.
+3. It adds the sender, pastes the text and presses `Enter`. The other agent gets a normal prompt such as `<hc from="t1 claude">Please review my diff</hc>`.
 4. The first agent runs `canopy wait`. Agents report when they start and stop working, and herdr-core keeps that status, so the wait ends when the other agent's turn does. It also ends as soon as a reply arrives. After 3 minutes it returns anyway, so the agent can check in and wait again.
 
 Messages are typed text, not a private channel. That way any agent that runs in a terminal can take part, and you can read the whole exchange in the two panes. The cost is that each message uses a turn of the agent that gets it.
@@ -52,7 +52,7 @@ If the other agent is waiting on a permission prompt, herdr-core refuses the mes
 
 ## having one agent review another
 
-Start Claude Code and Codex in the same space, wire them, and send this to Claude Code:
+Start Claude Code and Codex in the same space, wire them, and send this to Claude Code.
 
 ```text
 The Codex agent you're wired to is your reviewer.

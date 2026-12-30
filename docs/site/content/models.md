@@ -15,7 +15,7 @@ Click the model name under the chat input and choose a model, then **Effort** to
 
 ## what a switch carries over
 
-A new brain gets your memory, a summary of the thread, recent turns and open work such as running helpers, so you carry on. A new model or effort of the same brain restarts it: Claude Code resumes its session, while Codex and API brains get the summary and recent turns. [Attached files](orchestrator#attach-files) may need to be sent again.
+A new brain gets your memory, a summary of the thread, recent turns and open work such as running helpers, so you carry on. A new model or effort of the same brain restarts it. Claude Code resumes its session, while Codex and API brains get the summary and recent turns. [Attached files](orchestrator#attach-files) may need to be sent again.
 
 A switch during a turn waits for the turn to end. **Apply now** on the toast stops the turn and switches at once.
 
@@ -23,7 +23,7 @@ A switch during a turn waits for the turn to end. **Apply now** on the toast sto
 
 For OpenAI, save your key in **Settings**, **Voice**, or click **Set API key** on the **OpenAI API** row of the model menu. A key saved under **Voice** is used for [dictation](voice) too.
 
-Add other endpoints in `config.toml`. An endpoint on your Mac, such as Ollama, needs no key:
+Add other endpoints in `config.toml`. An endpoint on your Mac, such as Ollama, needs no key.
 
 ```toml
 [brain]
@@ -39,15 +39,15 @@ model = "qwen3-coder:30b"
 
 A local server often holds less than canopy assumes. Add `context_window = 8192` (the number of tokens it was started with) to its table, so older turns are folded in time.
 
-Any other endpoint needs a key: select it, then click **+** in the chat input and **Set API key…**. **Remove API key** is in the same menu.
+Any other endpoint needs a key. Select it, then click **+** in the chat input and **Set API key…**. **Remove API key** is in the same menu.
 
 ## when a brain fails or hits its limit
 
-canopy offers the next installed brain in `fallback`, skipping the one in use. Click the toast to switch, then send your message again: it is not resent for you. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told. A refused key, a wrong endpoint or a thread that is too long has its own fix on the toast instead.
+canopy offers the next installed brain in `fallback`, skipping the one in use. Click the toast to switch, then send your message again, because it is not resent for you. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told. A refused key, a wrong endpoint or a thread that is too long has its own fix on the toast instead.
 
 ## config
 
-`[brain]` in `config.toml`:
+These settings are under `[brain]` in `config.toml`.
 
 <!-- settings: brain -->
 
@@ -61,7 +61,7 @@ canopy offers the next installed brain in `fallback`, skipping the one in use. C
 
 <!-- /settings -->
 
-`[thread]` in `config.toml`, how long conversations are kept short enough:
+`[thread]` in `config.toml` controls how long conversations are kept short enough.
 
 <!-- settings: thread -->
 
@@ -74,7 +74,7 @@ canopy offers the next installed brain in `fallback`, skipping the one in use. C
 
 ## profiles
 
-`[brain]` names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
+`[brain]` names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless, which means `claude` and `codex`.
 
 ```toml
 [brain]
@@ -94,9 +94,9 @@ effort = "low"
 | `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
 | `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
-| `context_window` | tokens, 1000 to 10000000 | `api` profiles only: how much the model can hold, so older turns are folded in time. Unset assumes 128000, or 200000 for Anthropic. Set it to what a local server was started with. |
-| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. |
+| `context_window` | tokens, 1000 to 10000000 | For `api` profiles only, how much the model can hold, so older turns are folded in time. Unset assumes 128000, or 200000 for Anthropic. Set it to what a local server was started with. |
+| `base_url` | URL | For `api` profiles only, the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. |
 
-An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input: it goes to your system keychain.
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input. It goes to your system keychain.
 
 A mistake in a profile shows an error toast with the profile's name and keeps the last good settings.

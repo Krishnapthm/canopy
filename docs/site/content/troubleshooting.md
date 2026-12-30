@@ -49,9 +49,9 @@ canopy shows none for the agent you are looking at. Otherwise check [which event
 
 ## when the simulator, a page or a PDF does not show
 
-- Simulator: install Xcode and open it once.
-- Blank page: check that your server is running, then click **Reload**.
-- PDF: password-protected files are not supported.
+- For a simulator, install Xcode and open it once.
+- For a blank page, check that your server is running, then click **Reload**.
+- For a PDF, note that password-protected files are not supported.
 
 ## what exit 127 means
 

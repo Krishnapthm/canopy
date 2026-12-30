@@ -3,7 +3,7 @@ title: where canopy stores things
 description: The files canopy keeps on your Mac, and what you lose if you delete them.
 ---
 
-canopy keeps your settings, canvases and the orchestrator's history in one folder, the app home: `~/.config/canopy`. Your terminals are not in it. They run in [herdr-core](https://herdr.dev/core), so deleting canopy's files stops nothing that is running.
+canopy keeps your settings, canvases and the orchestrator's history in one folder called the app home, `~/.config/canopy`. Your terminals are not in it. They run in [herdr-core](https://herdr.dev/core), so deleting canopy's files stops nothing that is running.
 
 ## where the app home is
 
@@ -20,7 +20,7 @@ The older `HERDR_APP_HOME`, `HERDR_APP_LOG` and `HERDR_APP_NO_SOUND` still work.
 
 ## what you lose by deleting a file
 
-Quit canopy before you delete anything here. These hold your own work, and nothing brings them back:
+Quit canopy before you delete anything here. These hold your own work, and nothing brings them back.
 
 | Path in the app home | What goes with it |
 | --- | --- |
@@ -34,7 +34,7 @@ Quit canopy before you delete anything here. These hold your own work, and nothi
 | `chat-attachments/` | Pictures you pasted into the chat. canopy never deletes them. |
 | `traces/` | The orchestrator's [traces](traces-and-evals). |
 
-These hold what canopy remembers for you. It starts them empty again:
+These hold what canopy remembers for you. It starts them empty again.
 
 | Path | What you notice |
 | --- | --- |
@@ -44,7 +44,7 @@ These hold what canopy remembers for you. It starts them empty again:
 | `browser/` | The saved pictures of browser tabs are gone. |
 | `usage/` | Plan limits are blank until agents report again, and the copy of your old status line is gone. |
 
-canopy makes these again, so they are safe to delete: `AGENTS.md`, `canopy.d.ts`, `gpui-kit.d.ts`, `frame/`, `icons/`, `agents/`, `bin/`, `tmp/`, `wires/` and `installed.json`. Files ending in `.bad`, `.error`, or `.old-` or `.reset-` with a time are backups and error notes.
+canopy makes these again, so they are safe to delete. They are `AGENTS.md`, `canopy.d.ts`, `gpui-kit.d.ts`, `frame/`, `icons/`, `agents/`, `bin/`, `tmp/`, `wires/` and `installed.json`. Files ending in `.bad`, `.error`, or `.old-` or `.reset-` with a time are backups and error notes.
 
 > **Careful:** `usage/claude-statusline.json` is the only copy of the [status line](settings#how-much-of-your-plan-you-have-used) you had before canopy. canopy does not restore it when you uninstall. Copy its `original` value back into `~/.claude/settings.json` before you delete the folder.
 
@@ -64,7 +64,7 @@ If you delete the whole folder, your spaces and running terminals remain, becaus
 
 herdr-core is a background program of its own, and canopy is a window onto it. Quitting or updating canopy leaves your terminals running. They end when you close them, when their program exits, when you choose **Quit Completely** or when the Mac shuts down.
 
-Its command is `hc`, which works from any terminal:
+Its command is `hc`, which works from any terminal.
 
 ```sh
 hc ls          # running terminals
