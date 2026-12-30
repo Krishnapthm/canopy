@@ -19,7 +19,7 @@ Give every agent this skill's path, the page, and the previous agent's result.
 
 1. **Reader** (Codex `gpt-6-luna`; Haiku if Codex is unavailable). Does steps 1 and 2 below. Returns the seven answers and a numbered list of facts, each with
    `file:line` and the code that proves it, plus what it could not confirm. It writes no prose for the page.
-2. **Photographer** (Codex `gpt-6.1-terra`; Sonnet if Codex is unavailable), only if the page needs a picture. Takes it with the
+2. **Picture maker** (Codex `gpt-6.1-terra`; Sonnet if Codex is unavailable), only if the page needs a picture. Frames it with the
    `canopy-photos` skill, and shows only what the facts list confirms.
 3. **Writer** (Sonnet). Does step 3 from the facts list and the finished picture. A sentence with no fact behind it
    goes back to the reader, not onto the page.
@@ -29,7 +29,7 @@ Give every agent this skill's path, the page, and the previous agent's result.
 
 In every brief, say that no setting changes, so the agent does not stop to ask about config.toml.
 
-Join the photographer and the writer into one agent when the picture is small. For a few changed sentences, skip
+Join the picture maker and the writer into one agent when the picture is small. For a few changed sentences, skip
 both and write them yourself, but still have the reader confirm them first. If you can't start
 agents, do the same steps in the same order alone.
 

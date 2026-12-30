@@ -90,12 +90,13 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 
 - `![what it shows](shots/<name>)` on its own line. Show what words can't: a gesture, a
   layout, two agents taking turns. The words in brackets tell the whole story for someone who can't see it.
-- A picture is a photograph of the approved designs, taken with the `canopy-photos` skill
-  (`.agents/skills/canopy-photos`). It has the framing rules and the list of pictures. Never redraw the app for a picture.
+- A picture is the approved design itself, running live and seen through a crop, made with the `canopy-photos` skill
+  (`.agents/skills/canopy-photos`). It has the framing rules and the list of pictures. Never save the app as an image, because it blurs when
+  zoomed, and never redraw it.
 - A page about the canvas or the app shows the whole window. A page about one feature shows that feature large, with the
   rest of the window running off the frame. The window's top left corner always has its traffic lights.
-- A photograph takes the full width to the right of the sidebar, and the text keeps its own narrower column.
-- Pictures not photographed yet are still drawn live in `docs/site/scenes/`. Keep them until their photograph exists. Add
+- Text, tables, code and pictures share one column, between the sidebar and the list of headings, and end on the same edge.
+- Pictures not framed yet are still drawn live in `docs/site/scenes/`. Keep them until their frame exists. Add
   no new ones, except for something that must move to be understood.
 - One picture per idea. Two that tell the same story become one.
 - It shows only what the app does. Check colors, labels and motion against the app's code.

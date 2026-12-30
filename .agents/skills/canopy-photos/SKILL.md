@@ -1,36 +1,39 @@
 ---
 name: canopy-photos
-description: How to take the pictures in canopy's docs, as art-directed photographs of the approved docked and islands designs. Use this whenever you add, replace, crop, reframe or review a picture, screenshot, hero image or product shot of canopy for the docs, the site or a README, even if the request only says "this picture looks cramped", "zoom in on the toolbar" or "do the next one".
+description: How to make the pictures in canopy's docs, as art-directed frames of the approved docked and islands designs running live. Use this whenever you add, replace, crop, reframe or review a picture, screenshot, hero image or product shot of canopy for the docs, the site or a README, even if the request only says "this picture looks cramped", "zoom in on the toolbar" or "do the next one".
 ---
 
-# Photographing canopy
+# Framing canopy
 
-You are a product photographer, not a UI designer. The interface is a finished physical object, like a
-car in an early 2000s German catalog. You choose what to photograph, where to stand and where the frame
-ends. You never repaint the car.
+Work like a product photographer, not a UI designer. The interface is a finished object, like a car in an early
+2000s German catalog. You choose what to show and where the frame ends. You never repaint the car.
 
-That is why this skill has a camera and no drawing tools. The older pictures were redrawn by hand to fit the
-text column, so the window was squeezed, its type and spacing drifted, and it looked like a toy.
+A picture here is **never an image file**. It is the real design, running in the page and seen through a crop, so
+it stays sharp however far a reader zooms. Nobody can click, select or focus anything in it.
 
-- `assets/docked.dc.html` and `assets/islands.dc.html` are the maintainer's approved designs, copied from
-  Claude Design. They are working apps at 1440x900. Never edit them, not even to fix something.
-- `assets/support.js` runs them outside Claude Design.
-- `shots.json` has one recipe per picture.
-- `scripts/shoot.ts` is the camera. It needs Bun, Google Chrome and the network (for the design's fonts).
+Everything is in `docs/site/public/designs/`.
+
+- `docked.dc.html` and `islands.dc.html` are the maintainer's approved designs, copied from Claude Design. They are
+  working apps at 1440x900. Never edit them, not even to fix something.
+- `support.js` runs them outside Claude Design, and `view.html` is the page that opens one.
+- `frames.json` has one recipe per picture. A recipe is all a new picture needs.
+
+The screens of Claude Code and Codex come from `site/js/tui.js`, the engine of the maintainer's "Agent TUI kit"
+design. `scripts/preview.ts` shows you a frame before it is on a page. It needs Bun and Google Chrome.
 
 ## 1. Say what the picture is about
 
 Read the page the picture is on and the sentence around it, then finish this in one line, before you look at
-any coordinates: "This is a photograph of ___, and the reader should notice ___." One subject. If you need an
+any coordinates: "This is a picture of ___, and the reader should notice ___." One subject. If you need an
 "and", choose the half the page is about.
 
 Then pick the distance.
 
 | distance | for | crop width | 13px text reads as |
 |---|---|---|---|
-| **whole window** | the app, the canvas, a layout, Home | 1440, always `[0, 0, 1440, 900]` | 9.6px |
-| **region** | one panel or a group of panes with what is around it | 700 to 1000 | 14 to 20px |
-| **close-up** | one control, card, menu or line | 360 to 640 | 21 to 38px |
+| **whole window** | the app, the canvas, a layout, Home | 1440, always `[0, 0, 1440, 900]` | 7.8px |
+| **region** | one panel or a group of panes with what is around it | 700 to 1000 | 11 to 16px |
+| **close-up** | one control, card, menu or line | 360 to 640 | 18 to 31px |
 
 A page about the canvas or the app gets the whole window with nothing cropped away. The close-up is a tool for
 small features, not a house style. When a subject is too wide for its row in this table, the size rule in step 3
@@ -40,7 +43,7 @@ Use docked, which is what a new user sees. Use islands for the pages about islan
 
 ## 2. Put the design in the right state
 
-A recipe is `{ "layout", "scene", "theme", "setup", "crop", "try" }`. Only `layout` and `crop` are required.
+A recipe is `{ "layout", "scene", "theme", "state", "agents", "crop", "try" }`. Only `layout` and `crop` are required.
 
 `scene` is a state the design already has. The default is `all`.
 
@@ -61,21 +64,37 @@ A recipe is `{ "layout", "scene", "theme", "setup", "crop", "try" }`. Only `layo
 | `switch` | the pane switcher |
 | `color` | pane colors |
 
-`setup` is JavaScript run once the design is open, for a state between scenes. Use only what a user could do:
-click a button in the design, type in a field, or call `app.setState` with keys and values that
-`renderVals` in the asset already reads. A field that would be empty gets one short, believable sentence that fits
-what is around it, because an empty box shows nobody using it. For example,
-`document.querySelector('[aria-label="Connect"]').click()`. Never touch styles, classes, text or elements, because
-that is redrawing.
+`state` is a state between scenes, given to the design's own `setState`. Use only keys and values that `renderVals`
+in the design already reads, and only what a user could reach. A field that would be empty gets one short, believable
+sentence that fits what is around it, because an empty box shows nobody using it. For example,
+`"state": { "draftText": "Round these to whole pixels so text stays sharp." }`.
 
-If no scene and no click gets there, the design does not have it. Stop and report what is missing. A
+`agents` is the session in each agent pane, by pane number. In the designs these panes hold plain lines of text, so **every
+picture that shows pane 1 (Claude Code) or pane 2 (Codex) needs it**. Copy the ones in `canvas` and change them only when
+the page tells another story. A line of the script is one of these.
+
+| line | shows |
+|---|---|
+| `> text` | what the user asked |
+| `read path`, `write path +64` | a file read or written |
+| `edit path`, then `  - old` and `  + new` | an edit with its diff |
+| `$ command` | a command that ran |
+| `* text` | the agent's answer |
+| `ask command [60s]` | the agent asks for permission |
+| `think 60` | the agent is working |
+| `here` | everything above has already happened, and the picture stops just after it |
+
+Keep a session short enough that its first prompt is still whole at the top of the pane, and make it agree with the rest of
+the window, such as the wires, the status dots and what the orchestrator says.
+
+If no scene and no state gets there, the design does not have it. Stop and report what is missing. A
 picture that is not there yet is better than an invented one.
 
 ## 3. Find the subject, then try three frames
 
-Add the recipe with its scene and the whole window as `crop`, because the camera only opens pictures that have one. Then
+Add the recipe with its scene and the whole window as `crop`, because the preview only opens frames that have one. Then
 
-    bun .agents/skills/canopy-photos/scripts/shoot.ts <name> --parts
+    bun .agents/skills/canopy-photos/scripts/preview.ts <name> --parts
 
 prints where every part is, as `[x, y, width, height]`. Work from these numbers, never from a guess.
 
@@ -83,10 +102,10 @@ Put three crops that differ in idea, not by a few pixels, in the recipe: `crop` 
 example, one with the subject low in the frame, one closer, one with its neighbour. For a whole window there is
 only one frame, so skip this. Then
 
-    bun .agents/skills/canopy-photos/scripts/shoot.ts <name> --try <a temporary folder>
+    bun .agents/skills/canopy-photos/scripts/preview.ts <name> --try <a temporary folder>
 
 saves each one at the size a reader sees it. Open every file and look at it. Then move the best one's edges a little and
-look again, until nothing about it bothers you. The camera checks words only, so look at the edges yourself for a cut
+look again, until nothing about it bothers you. The preview checks words only, so look at the edges yourself for a cut
 button, card or highlight.
 
 What makes a frame good:
@@ -97,26 +116,22 @@ What makes a frame good:
   reader feels a larger machine around it. Keep one thing that says where in the window this is, such as the edge of the
   next panel or the top of the pane it belongs to.
 - **The subject is whole.** Its border, its corners and all its words are inside, with at least 16px around it.
-- **Edges cut through quiet places.** The camera lists the words an edge cuts. Move the edge between lines or
+- **Edges cut through quiet places.** The preview lists the words an edge cuts. Move the edge between lines or
   into empty space until that list is empty, or holds only words far from the subject.
-- **The window's top left corner always has its traffic lights.** The camera refuses a crop that starts there
+- **The window's top left corner always has its traffic lights.** The preview refuses a crop that starts there
   without all three. They are at the left on macOS.
 - **The shape is calm.** 16:10 for the window, between 16:9 and 2:1 for the rest. Never taller than it is wide,
   because a page would be all picture.
 
-Never add a backdrop, a shadow, a tilt, a glow, a device frame, a label or an arrow, and never sharpen or enlarge the file
-afterwards. The camera draws the crop at 2880 pixels directly from the design.
+Never add a backdrop, a shadow, a tilt, a glow, a device frame, a label or an arrow.
 
-## 4. Choose, shoot, look at it on the page
+## 4. Choose, then look at it on the page
 
 Choose by covering the caption and asking what the picture is of. If the answer is not the subject from step 1, no
-crop was right, so go back to step 3. Move the winner to `crop`, delete `try`, then
+crop was right, so go back to step 3. Move the winner to `crop` and delete `try`.
 
-    bun .agents/skills/canopy-photos/scripts/shoot.ts <name>
-
-This writes `docs/site/public/shots/<name>.webp`, which takes the place of the drawn picture of that name on
-the page. The page gives a photograph the full width to the right of the sidebar by itself, so never change the
-site's CSS for one picture.
+The page shows the frame wherever its Markdown says `![alt](shots/<name>)`, in place of the drawn picture of that name. The
+frame is as wide as the text and never reaches the list of headings on the right. Never change the site's CSS for one picture.
 
 Then:
 
@@ -127,13 +142,13 @@ Then:
 4. Look at the page itself if a docs server is running. Do not start or stop one that is not yours.
 5. Mark the picture done in the list below.
 
-Hand back the picture's path, the sentence from step 1, why this frame won over the other two, and anything in it
+Hand back the page's address, the sentence from step 1, why this frame won over the other two, and anything in it
 that differs from the shipped app.
 
 ## Where the designs differ from the app
 
-Compare the words and controls in your frame with the app's code before you shoot. If the page explains the thing that
-differs, stop and report it, because the reader would look for a button that is not there. Otherwise take the picture and
+Compare the words and controls in your frame with the app's code before you choose. If the page explains the thing that
+differs, stop and report it, because the reader would look for a button that is not there. Otherwise make the picture and
 name the difference when you hand it back. Never fix it in the design.
 
 - The app draws a grid of dots on the docked canvas (`canvas.canvas_dots`, on by default). The docked design has none.

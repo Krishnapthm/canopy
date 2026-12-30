@@ -1,28 +1,33 @@
-// The camera. It opens an approved design at its own 1440x900 and photographs part of it. It never changes the design.
-//   bun shoot.ts <name>            takes the picture in shots.json and saves docs/site/public/shots/<name>.webp
-//   bun shoot.ts <name> --parts       prints where each part of the window is, as [x, y, width, height]
-//   bun shoot.ts <name> --try <dir>   saves "crop" and every crop in the recipe's "try" to <dir>, at the size a reader sees
+// Shows a frame the way the docs page will, without a docs server. The frames themselves are live; these PNGs are only for looking.
+//   bun preview.ts <name> --parts       prints where each part of the window is, as [x, y, width, height]
+//   bun preview.ts <name> --try <dir>   saves "crop" and every crop in the recipe's "try" to <dir>, at the size a reader sees
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { address, type Recipe } from "../../../../docs/site/lib/frames";
 
 type Crop = [x: number, y: number, width: number, height: number];
-type Shot = { layout: "docked" | "islands"; scene?: string; theme?: "dark" | "light"; setup?: string; crop: Crop; try?: Record<string, Crop> };
+type Shot = Omit<Recipe, "crop"> & { crop: Crop; try?: Record<string, Crop> };
 
 const W = 1440, H = 900;
-/** How wide a picture is on the docs page in a 1440px browser window, and how many pixels the saved file has. */
-const PAGE = 1058, FILE = 2880;
+/** How wide a picture is on the docs page in a 1440px browser window. */
+const PAGE = 865;
 
-const skill = resolve(import.meta.dir, "..");
+const site = resolve(import.meta.dir, "../../../../docs/site"), designs = join(site, "public/designs");
 const [name, flag, dir] = process.argv.slice(2);
-const shot: Shot | undefined = (await Bun.file(join(skill, "shots.json")).json())[name];
+const shot: Shot | undefined = (await Bun.file(join(designs, "frames.json")).json())[name];
 const parts = flag === "--parts", trying = flag === "--try";
-if (!shot || (flag && !parts && !(trying && dir))) throw new Error("usage: bun shoot.ts <name in shots.json> [--parts | --try <dir>]");
-const takes = Object.entries(parts ? {} : trying ? { crop: shot.crop, ...shot.try } : { crop: shot.crop });
+if (!shot || !(parts || (trying && dir))) throw new Error("usage: bun preview.ts <name in frames.json> --parts | --try <dir>");
+const takes = Object.entries(parts ? {} : { crop: shot.crop, ...shot.try });
 for (const [take, [x, y, w, h]] of takes) if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > W || y + h > H) throw new Error(`${take}: the crop leaves the ${W}x${H} window`);
 
+const agents = await Bun.build({ entrypoints: [join(site, "lib/agents.ts")], target: "browser" });
+const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async ({ url }) => {
+  const name = new URL(url).pathname.split("/").at(-1)!, file = Bun.file(join(designs, name));
+  return name === "agents.js" ? new Response(agents.outputs[0]) : await file.exists() ? new Response(file) : new Response(null, { status: 404 });
+} });
 const profile = mkdtempSync(join(tmpdir(), "canopy-photos-"));
-const chrome = Bun.spawn([process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--allow-file-access-from-files", "about:blank"], { stderr: "pipe", stdout: "ignore" });
+const chrome = Bun.spawn([process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stderr: "pipe", stdout: "ignore" });
 try {
   let log = "", ws = "";
   const reader = chrome.stderr.getReader();
@@ -51,11 +56,11 @@ try {
   await send("Page.enable");
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: `file://${skill}/assets/${shot.layout}.dc.html?scene=${shot.scene ?? "all"}&theme=${shot.theme ?? "dark"}` });
-  for (let i = 0; !(await run("!!(window.app && app.root)")); i++) { if (i > 100) throw new Error("the design did not open"); await Bun.sleep(100); }
-  if (shot.setup) await run(`(async () => { ${shot.setup} })()`);
-  // Without the design's own type every measure is wrong, so a missing font stops the shoot.
-  await run(`(async () => { for (const f of ["400 13px Geist", "400 13px 'Geist Mono'"]) if (!(await document.fonts.load(f)).length) throw new Error(f + " did not load; the camera needs the network for fonts"); await document.fonts.ready; })()`);
+  await send("Page.navigate", { url: new URL(address(shot), server.url).href });
+  for (let i = 0; !(await run("!!window.app")); i++) { if (i > 100) throw new Error("the design did not open"); await Bun.sleep(100); }
+  await run(`(async () => { await window.ready; (await import("/agents.js")).fillAgents(document, ${JSON.stringify(shot.agents ?? {})}); })()`);
+  // Without the design's own type every measure is wrong, so a missing font stops the preview.
+  await run(`(async () => { for (const f of ["400 13px Geist", "400 13px 'Geist Mono'", "400 14px 'JetBrains Mono'"]) if (!(await document.fonts.load(f)).length) throw new Error(f + " did not load"); await document.fonts.ready; })()`);
   await Bun.sleep(900);
 
   if (parts) for (const line of await run(`(${list})()`)) console.log(line);
@@ -64,14 +69,14 @@ try {
     const look = await run(`(${inspect})(${JSON.stringify(crop)})`);
     if (look.lights === "cut") throw new Error(`${take}: the crop cuts through the traffic lights. Take all three or none.`);
     if (look.lights === "missing") throw new Error(`${take}: the crop starts at the window's top left corner, so it must show the traffic lights.`);
-    // A try is a PNG, because every viewer opens one.
-    const file = trying ? join(resolve(dir), `${name}-${take}.png`) : resolve(skill, `../../../docs/site/public/shots/${name}.webp`);
-    const { data } = await send("Page.captureScreenshot", { ...(trying ? { format: "png" } : { format: "webp", quality: 94 }), clip: { x, y, width, height, scale: (trying ? PAGE * 2 : FILE) / width } });
+    const file = join(resolve(dir), `${name}-${take}.png`);
+    const { data } = await send("Page.captureScreenshot", { format: "png", clip: { x, y, width, height, scale: (PAGE * 2) / width } });
     await Bun.write(file, Buffer.from(data, "base64"));
     const zoom = PAGE / width;
     console.log(`${file}\n  ${width}x${height} at ${zoom.toFixed(2)}x on the page, so 13px interface text reads as ${(13 * zoom).toFixed(1)}px\n  traffic lights ${look.lights}\n  words cut by the frame: ${look.cut.join(" | ") || "none"}`);
   }
 } finally {
+  server.stop(true);
   chrome.kill();
   await chrome.exited;
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
