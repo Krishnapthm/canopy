@@ -39,7 +39,7 @@ fn what_was_shown_is_written_and_undo_restores_the_bytes() {
         {"file": "mods/hello/main.js", "text": code},
     ]));
     let rows = ready.rows();
-    assert_eq!(rows[0]["note"], "8.0 \u{2192} 30", "{rows:?}");
+    assert_eq!(rows[0]["note"], "8 \u{2192} 30", "{rows:?}");
     assert!(rows[2]["diff"].as_str().unwrap().contains("+{\"background\":\"#444444\""), "{rows:?}");
     assert!(ready.has_mod());
     let (steps, config) = ready.apply(&home).unwrap();
