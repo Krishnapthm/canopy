@@ -9,7 +9,7 @@ A Simulator pane shows a device live: an iOS simulator, or your own Android phon
 
 Click **Simulator** on the toolbar, or **+** in the tab row, and pick a device. Simulators need Xcode. Phones need adb and scrcpy on your Mac: `brew install scrcpy android-platform-tools`.
 
-Double-click the pane to enter it. Click to tap, drag to swipe, scroll with two fingers and type. `Esc` leaves.
+Double-click the device to enter it. Click to tap, drag to swipe, scroll with two fingers and type. `Esc` leaves.
 
 ## android
 
@@ -41,7 +41,7 @@ Your hand comes first. Agents wait for two seconds after you touch the device, a
 
 The plug beside the switch stops every agent on that device at once. On a phone it also ends the connection and turns debugging off on the phone, so no other program on your Mac can reach it. Turn debugging back on, on the phone, before you click **Unlock**. If the phone does not obey, canopy tells you to unplug it.
 
-A simulator stays on for you. The switch covers canopy's own tools: an agent with a shell can still run `xcrun simctl`, or `adb` while debugging is on.
+A simulator stays on for you. The switch covers canopy's own tools. An agent with a shell can still run `xcrun simctl`, run `adb` while debugging is on, or edit `config.toml`.
 
 ## send
 
