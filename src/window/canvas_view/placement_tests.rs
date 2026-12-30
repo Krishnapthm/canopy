@@ -1,0 +1,84 @@
+//! Panes stay where the person is looking: opening one, and leaving a grid.
+use super::{AppWindow, canophy, json};
+use crate::window::tests::{in_own_process, open_window, running_alone};
+use gpui::{TestAppContext, VisualTestContext};
+
+const ADOPT: &str = "window::canvas_view::placement_tests::adopted";
+const EXIT: &str = "window::canvas_view::placement_tests::grid_exit";
+
+/// Whether pane `id` is on screen.
+fn on_screen(this: &AppWindow, id: &str) -> bool {
+    let pane = this.canvas_state.doc.panes.iter().find(|p| p.id == id).unwrap();
+    canophy::units::intersects(this.canvas_state.doc.camera.rect_to_screen(pane.footprint()), this.canvas_state.viewport.open)
+}
+
+fn terminals(this: &mut AppWindow, panes: &[(&str, [f32; 2])]) {
+    this.canvas_state.doc.panes = panes.iter().enumerate().map(|(z, (id, [x, y]))| serde_json::from_value(json!(
+        {"id":id,"kind":"terminal","props":{"size":[600,400]},"rect":[x,y,600,400],"z":z})).unwrap()).collect();
+    for (id, _) in panes { this.live.insert((*id).into(), json!({})); }
+}
+
+fn settle(view: &gpui::Entity<AppWindow>, cx: &mut VisualTestContext) {
+    view.update(cx, |this, cx| { this.canvas_state.settle_for_test(); this.canvas_state.finish_camera_for_test(); cx.notify(); });
+    cx.run_until_parked();
+}
+
+#[test]
+fn a_terminal_the_window_finds_opens_in_view() { in_own_process(ADOPT); }
+
+/// A terminal started elsewhere lands where the person is looking, not by far-off panes.
+#[gpui::test]
+fn adopted(cx: &mut TestAppContext) {
+    if !running_alone(ADOPT) { return; }
+    let (view, cx) = open_window(cx, "adopted", "", json!({"id":"root","type":"canvas"}));
+    cx.simulate_resize(gpui::size(gpui::px(1500.), gpui::px(900.)));
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        terminals(this, &[("far", [-6000., -6000.])]);
+        this.canvas_state.step(canophy::Intent::Camera(canophy::Camera::new(5000., 5000., 1.)));
+        this.model.add_space("s", "S", &crate::window::home(), crate::model::Tab::new("tab", "", "pane", "new"));
+        this.live.insert("new".into(), json!({"address":"new","state":"live"}));
+        this.canvas_state.doc.room = Some("s".into());
+        this.sync_canvas(window, cx);
+        assert!(on_screen(this, "new"), "{:?}", this.canvas_state.doc.panes);
+    });
+}
+
+#[test]
+fn leaving_a_grid_keeps_its_panes_in_view() { in_own_process(EXIT); }
+
+/// Zoom out of a grid, open it again and leave it: no pane flies off to where it once stood.
+#[gpui::test]
+fn grid_exit(cx: &mut TestAppContext) {
+    if !running_alone(EXIT) { return; }
+    let (view, cx) = open_window(cx, "grid-exit", "", json!({"id":"root","type":"canvas"}));
+    cx.simulate_resize(gpui::size(gpui::px(1500.), gpui::px(900.)));
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        terminals(this, &[("t1", [0., 0.]), ("t2", [700., 0.])]);
+        this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+        this.tile_canvas(true, window, cx);
+        this.canvas_state.settle_for_test();
+        this.canvas_command("canvas.fit_all", window, cx);
+    });
+    settle(&view, cx);
+    view.update_in(cx, |this, window, cx| {
+        // The block is moved far from where its panes stood, and looked at there.
+        this.canvas_state.step(canophy::Intent::Move { ids: vec!["t1".into()], world: [8000., 8000.], screen: [0., 0.] });
+        let at = this.canvas_state.doc.panes[0].rect;
+        this.canvas_state.step(canophy::Intent::Camera(canophy::Camera::new(at.x - 50., at.y - 50., 1.)));
+        this.canvas_state.selected = vec!["t1".into()];
+        this.open_grid("t1", window, cx);
+        assert!(this.canvas_state.locked());
+        this.canvas_state.settle_for_test();
+    });
+    settle(&view, cx);
+    view.update_in(cx, |this, window, cx| this.tile_canvas(true, window, cx));
+    settle(&view, cx);
+    view.update(cx, |this, _| {
+        assert!(!this.canvas_state.locked() && this.canvas_state.doc.grids.is_empty());
+        assert!(on_screen(this, "t1") && on_screen(this, "t2"), "{:?}", this.canvas_state.doc.panes);
+        let [a, b] = [0, 1].map(|i| this.canvas_state.doc.panes[i].footprint());
+        assert!(!canophy::units::intersects(a, b), "side by side, not stacked: {a:?} {b:?}");
+    });
+}

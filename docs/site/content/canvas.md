@@ -46,6 +46,12 @@ Right-click empty canvas, choose **Arrange as**, then:
 
 `Shift+A` repeats your last choice. `Cmd+Z` undoes the last move or arrange, one step only.
 
+## where new panes go
+
+A new pane lands under your mouse. From a menu or the toolbar it lands beside the pane you are using, or in the middle of the view. It takes the nearest free spot, so no other pane moves. A helper lands beside the agent that started it.
+
+Set `canvas.new_pane_at` to `"focus"` or `"view_center"` to ignore the mouse. With `canvas.push` set to `"off"`, a new pane may cover others instead.
+
 ## tile view
 
 Press `Cmd+Shift+G` to see the panes on your canvas as one grid at full size. Select two or more first to tile only those. Popped out and pinned panes stay out of the grid. Wires are hidden while it is up.
@@ -65,9 +71,9 @@ Zoom out and the grid stays on your canvas as one block, next to your other pane
 - **Open it again:** click any of its panes. Set `tile.open_on` to `"double_click"` to need two.
 - **Move it:** drag any of its panes. The block moves whole and the others make room.
 - **Add to it:** select one of its panes with others, or with another grid, then press `Cmd+Shift+G`. They become one grid, split evenly. A pane you open while the grid is up joins it too.
-- **Take it apart:** press `Cmd+Shift+G` in the open grid, or pick **Ungroup** in a pane's right-click menu. Each pane goes back to where it was, or to a free spot if that place is taken.
+- **Take it apart:** press `Cmd+Shift+G` in the open grid, or pick **Ungroup** in a pane's right-click menu. The panes stay where the grid was, side by side, each at its own size.
 
-If you would rather have zooming locked in a grid, set `tile.zoom_out` to `"ungroup"`. Then only **Grid** leaves it, and your panes go back.
+If you would rather have zooming locked in a grid, set `tile.zoom_out` to `"ungroup"`. Then only **Grid** leaves it.
 
 ## sync typing
 
@@ -88,6 +94,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `fit_padding` | `64.0` | Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
 | `pane_color` | `"auto"` | How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light). |
+| `new_pane_at` | `"cursor"` | Where a new pane lands: cursor (under the mouse), focus (beside the pane in use) or view_center. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With canvas.push = off it may cover panes, else it takes the nearest free spot. |
 | `new_browser` | `"tab"` | Where a new browser or simulator opens when nothing says where: tab, or canvas. |
 | `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |

@@ -481,6 +481,7 @@ person_settings! {
     canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";
+    canvas_new_pane_at: NewPaneAt = NewPaneAt::Cursor, "canvas" => "Where a new pane lands: cursor (under the mouse), focus (beside the pane in use) or view_center. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With canvas.push = off it may cover panes, else it takes the nearest free spot.";
     canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
     canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
@@ -1089,6 +1090,29 @@ impl TilePaneColor {
     pub fn tint(self) -> Option<ai_elements::Tint> {
         match self { Self::Off => None, Self::Border => Some(ai_elements::Tint::Border), Self::Haze => Some(ai_elements::Tint::Haze) }
     }
+}
+
+/// Where a new pane lands (`canvas.new_pane_at`). Each falls back to the next one down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewPaneAt {
+    /// Under the mouse.
+    #[default]
+    Cursor,
+    /// Beside the pane in use.
+    Focus,
+    /// The middle of the view.
+    ViewCenter,
+}
+
+/// Which side of its agent a plan stands on (`plan.side`); also the side one pane opens on
+/// beside another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    #[default]
+    Right,
+    Left,
 }
 
 /// Where a new browser or simulator opens.

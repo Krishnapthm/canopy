@@ -113,6 +113,18 @@ pub fn reveal(camera: Camera, rect: impl Into<Rect>, open: Rect, zoom: f32) -> O
     Some(to)
 }
 
+/// `camera`, moved only as far as it takes to show all of `rects` in `open`: it pans to their
+/// middle when they fit at its zoom, and zooms out to fit them when they do not.
+pub fn keep_in_view(camera: Camera, rects: &[Rect], open: Rect) -> Camera {
+    let Some(all) = super::units::union(rects) else { return camera };
+    if all[2] * camera.zoom <= open[2] && all[3] * camera.zoom <= open[3] {
+        return reveal(camera, all, open, camera.zoom).unwrap_or(camera);
+    }
+    let mut to = camera;
+    focus_fit(&mut to, &mut None, &[all], open);
+    to
+}
+
 /// Toggle a space fit in the visible canvas (`[x, y, w, h]` screen px, the part no chrome
 /// covers): a second press restores the camera from before the fit, unless the camera moved
 /// since, in which case it fits again.

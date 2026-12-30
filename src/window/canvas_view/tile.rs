@@ -15,21 +15,49 @@ pub(super) struct Dock {
     pub files: bool,
 }
 
+/// What leaving the open grid does with its panes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::window) enum Leave {
+    /// It stays on the canvas as one block (law 14).
+    Keep,
+    /// The person takes it apart: its panes stay where the grid was.
+    Gather,
+    /// The app takes it apart (undo, a plan that was answered, a save): every pane and the view
+    /// go back as they were.
+    Restore,
+}
+
+impl From<TileZoomOut> for Leave {
+    fn from(how: TileZoomOut) -> Self {
+        match how { TileZoomOut::Keep => Self::Keep, TileZoomOut::Ungroup => Self::Restore }
+    }
+}
+
 /// Ends the open grid on `doc`; leaving runs it, and so does every save made while tiled. The
-/// space cards and (`restore_dock`) the files it hid come back. `Keep` leaves the grid standing as
-/// one block (law 14); `Ungroup`, or a grid of one pane, puts the camera and each member's place,
-/// open size and z back. Returns how far the grid had to step aside for the panes around it.
-pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, how: TileZoomOut, restore_dock: bool) -> canophy::Point {
+/// space cards and (`restore_dock`) the files it hid come back. `how` says what happens to the
+/// members; a grid of one pane kept is restored. Returns how far the grid had to step aside for the panes around it.
+pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, how: impl Into<Leave>, restore_dock: bool) -> canophy::Point {
     use canophy::Intent;
+    let how = how.into();
     if restore_dock && tile.dock.files { doc.panel.tree_hidden = false; }
     for (id, rect) in &tile.cards {
         if let Some(card) = doc.spaces.iter_mut().find(|s| s.space == *id) { card.rect = *rect; }
     }
-    let kept = tile.tree.as_ref().filter(|tree| how == TileZoomOut::Keep && matches!(tree, Split::Node { .. }));
+    let kept = tile.tree.as_ref().filter(|tree| how == Leave::Keep && matches!(tree, Split::Node { .. }));
     let Some(tree) = kept else {
         let cells = tile.tree.as_ref().map(|tree| tree.cells(tile.area, tile.gap, tile.scale)).unwrap_or_default();
-        doc.scatter(&cells, &tile.before, tile.kept);
-        canophy::step(doc, Intent::Camera(tile.camera), viewport);
+        let camera = match how {
+            Leave::Gather => {
+                doc.gather(&cells, &tile.before);
+                let rects: Vec<_> = doc.panes.iter().filter(|p| cells.iter().any(|(id, _)| *id == p.id)).map(canvas::Pane::footprint).collect();
+                canophy::keep_in_view(tile.camera, &rects, viewport.open)
+            }
+            Leave::Keep | Leave::Restore => {
+                doc.scatter(&cells, &tile.before, tile.kept);
+                tile.camera
+            }
+        };
+        canophy::step(doc, Intent::Camera(camera), viewport);
         return [0., 0.];
     };
     // A pane that left the open grid goes back alone.
@@ -159,10 +187,10 @@ impl AppWindow {
         }
     }
 
-    /// Leaves the open grid. `Keep` zooms out and leaves it standing on the canvas (law 14);
-    /// `Ungroup` puts every pane back.
-    pub(super) fn leave_tile(&mut self, how: TileZoomOut, window: &mut Window, cx: &mut Context<Self>) {
+    /// Leaves the open grid, its panes as `how` says.
+    pub(super) fn leave_tile(&mut self, how: impl Into<Leave>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.canvas_state.locked() { return; }
+        let how = how.into();
         self.end_canvas_drag(cx);
         let state = &mut self.canvas_state;
         let (before, from) = (state.doc.clone(), state.doc.camera);
@@ -237,7 +265,7 @@ impl AppWindow {
         let Some(id) = Self::arg(args, "pane").map(str::to_owned).or_else(|| state.selected.last().cloned()) else {
             return self.fail("Select a pane of the grid first");
         };
-        if state.tile.as_ref().is_some_and(|tile| tile.contains(&id)) { return self.leave_tile(TileZoomOut::Ungroup, window, cx); }
+        if state.tile.as_ref().is_some_and(|tile| tile.contains(&id)) { return self.leave_tile(Leave::Gather, window, cx); }
         let Some(at) = state.doc.grids.iter().position(|g| g.tree.contains(&id)) else {
             return self.fail(format!("Pane {id:?} is in no grid"));
         };
@@ -247,7 +275,7 @@ impl AppWindow {
         // Undo would put panes back into a grid that is gone.
         state.undo = None;
         let grid = state.doc.grids.remove(at);
-        state.doc.scatter(&grid.cells(), &grid.before, true);
+        state.doc.gather(&grid.cells(), &grid.before);
         self.sync_tile_text(cx);
         self.animate_layout(window, cx);
     }

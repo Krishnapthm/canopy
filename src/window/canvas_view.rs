@@ -14,6 +14,10 @@ mod chat_pictures;
 mod docs_pictures;
 mod wire_view;
 mod keyboard;
+mod placement;
+#[cfg(all(test, unix))]
+mod placement_tests;
+use placement::Spawn;
 mod tile;
 pub(in crate::window) use tile::Tuck;
 use tile::rounded;
@@ -576,10 +580,11 @@ impl State {
 
     /// Turns tile view off: the grid stays on the canvas or its panes go back (`tile::put_back`,
     /// whose step aside this returns). Call before leaving a place.
-    pub(super) fn untile(&mut self, how: settings::TileZoomOut, restore_dock: bool, gap: f32) -> canophy::Point {
+    pub(super) fn untile(&mut self, how: impl Into<tile::Leave>, restore_dock: bool, gap: f32) -> canophy::Point {
+        let how = how.into();
         let Some(mut tile) = self.tile.take() else { return [0., 0.] };
         // The layout undo would go back to is from before the grid.
-        if tile.kept || how == settings::TileZoomOut::Keep { self.undo = None; }
+        if tile.kept || how == tile::Leave::Keep { self.undo = None; }
         (self.settling, self.tools_pointer) = (None, false);
         (tile.restore_dock, tile.gap) = (restore_dock, gap);
         // An open tab is the user's later choice: it stays, and so does the hidden tree.
@@ -1399,7 +1404,7 @@ impl AppWindow {
     /// selection joins it. With
     /// `toggle` false it reconciles the split tree with the panes still shown in that place.
     pub(super) fn tile_canvas(&mut self, toggle: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if toggle && self.canvas_state.locked() { return self.leave_tile(settings::TileZoomOut::Ungroup, window, cx); }
+        if toggle && self.canvas_state.locked() { return self.leave_tile(tile::Leave::Gather, window, cx); }
         let started = !self.canvas_state.locked();
         if !toggle && started { return; }
         if started {
@@ -2784,16 +2789,15 @@ impl AppWindow {
         }
         // A plain preview of this file has no plan comments.
         if beside.is_some() { self.canvas_state.previews.remove(&path); }
-        let (point, space) = wire.as_ref().and_then(|address| {
+        let (spawn, space) = wire.as_ref().and_then(|address| {
             let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == address.0 && pane.terminal().is_some())?;
-            let rect = self.wire_cell(&self.canvas_state.doc, &address.0).unwrap_or(pane.rect.array());
-            Some(([rect[0] + rect[2] + self.person.canvas_gap, rect[1]], pane.space.clone()))
+            Some((Spawn::Beside(address.0.clone(), settings::Side::Right), pane.space.clone()))
         }).unwrap_or_else(|| {
             let space = opener.as_ref().and_then(|address| cell_space(&self.model, &self.live, &address.0))
                 .map(|space| space.id.clone()).or(space).or_else(|| self.canvas_state.active_dock_space().map(str::to_owned));
-            (self.view_center(window), space)
+            (Spawn::User { cursor: None }, space)
         });
-        let (pane, path, _) = self.add_file_pane(Path::new(&path), point, space, canvas::FileRole::Plan, false, window, cx)?;
+        let (pane, path, _) = self.add_file_pane(Path::new(&path), &spawn, space, canvas::FileRole::Plan, false, window, cx)?;
         if beside.is_some() { return self.show_open_plan(OpenPlan::Card(pane), path, opener, wire, intent, beside, window, cx); }
         self.open_preview(json!({"path":path,"role":"plan","opener":opener,"pane_id":pane}), false, window, cx);
         let wired = wire.as_ref().is_some_and(|address| {
@@ -2935,6 +2939,12 @@ impl AppWindow {
             },
             None => self.view_center(window),
         };
+        let spawn = match args.get("point") {
+            Some(Value::Null) | None => self.user_spawn(person, window),
+            Some(_) => Spawn::Exact(point),
+        };
+        // The file picker answers later: it places the pane by what was asked, not by where the view was.
+        let asked = args.get("point").cloned().unwrap_or(Value::Null);
         let Some(path) = args["path"].as_str() else {
             let paths = cx.prompt_for_paths(PathPromptOptions {
                 files: true,
@@ -2946,7 +2956,7 @@ impl AppWindow {
                 if let Ok(Ok(Some(paths))) = paths.await {
                     if let Some(path) = paths.first() {
                         let _ = this.update_in(cx, |this, window, cx| {
-                            this.open_preview(json!({"path":path,"point":point}), true, window, cx)
+                            this.open_preview(json!({"path":path,"point":asked}), true, window, cx)
                         });
                     }
                 }
@@ -2969,7 +2979,7 @@ impl AppWindow {
             }
             if kind.uses_pane_in_dock() {
                 let space = self.canvas_state.active_dock_space().map(str::to_owned);
-                match self.add_file_pane(path, point, space.clone(), role, true, window, cx) {
+                match self.add_file_pane(path, &spawn, space.clone(), role, true, window, cx) {
                     Ok((id, canonical, _)) => {
                         let state = &mut self.canvas_state;
                         if !state.remove_active_panel_file_owner(&canonical) {
@@ -3055,7 +3065,7 @@ impl AppWindow {
             return;
         }
         let room = self.canvas_state.doc.room.clone();
-        match self.add_file_pane(std::path::Path::new(path), point, room, role, false, window, cx) {
+        match self.add_file_pane(std::path::Path::new(path), &spawn, room, role, false, window, cx) {
             Ok((id, ..)) => {
                 if role == canvas::FileRole::Plan {
                     self.canvas_state.doc.undock(&id, point);
@@ -3211,7 +3221,7 @@ impl AppWindow {
     }
 
     /// Opens or moves a file-backed pane, returning its id, canonical path and kind.
-    pub(super) fn add_file_pane(&mut self, path: &std::path::Path, point: canophy::Point, space: Option<String>, role: canvas::FileRole, docked: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(String, String, String), String> {
+    pub(super) fn add_file_pane(&mut self, path: &std::path::Path, spawn: &Spawn, space: Option<String>, role: canvas::FileRole, docked: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<(String, String, String), String> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let canonical = path.canonicalize().map_err(|e| format!("Can't open {name}: {e}"))?
             .to_string_lossy().into_owned();
@@ -3243,7 +3253,7 @@ impl AppWindow {
         let mut reload = None;
         let (id, kind_name, parsed) = if let Some(pane) = reuse.and_then(|id| doc.panes.iter_mut().find(|p| p.id == id)) {
             // A reopened file pane moves to where it was opened.
-            let (id, rect) = (pane.id.clone(), canophy::WorldRect { x: point[0], y: point[1], ..pane.rect });
+            let id = pane.id.clone();
             let kind_name = pane.kind_name().to_owned();
             if let canvas::Kind::File { role: current, .. } = &mut pane.kind && role == canvas::FileRole::Plan {
                 *current = role;
@@ -3258,7 +3268,6 @@ impl AppWindow {
                 pane.space = space;
                 doc.wires.retain(|w| w.a != id && w.b != id);
             }
-            self.canvas_state.step(canophy::Intent::Place(vec![(id.clone(), rect)]));
             (id, kind_name, None)
         } else {
             let parsed = if let canvas::Kind::Pdf { path, .. } = &kind {
@@ -3270,11 +3279,12 @@ impl AppWindow {
             let size = canophy::open_size(&canophy::traits(&kind), natural, &self.canvas_state.viewport);
             let id = doc.next_file_id();
             let z = doc.panes.iter().map(|p| p.z).max().unwrap_or(0) + 1;
-            let pane = canvas::Pane { id: id.clone(), kind, rect: canophy::WorldRect::at(point.into(), size), z, space, color: None, pinned: None };
+            let pane = canvas::Pane { id: id.clone(), kind, rect: canophy::WorldRect::at(Default::default(), size), z, space, color: None, pinned: None };
             let kind_name = pane.kind_name().to_owned();
             doc.panes.push(pane);
             (id, kind_name, parsed)
         };
+        self.seat_new(&id, spawn);
         if docked { self.canvas_state.doc.dock(&id); }
         if kind_name == "file" && file_view::is_browser_file(&path)
             && self.canvas_state.file_mode(&FileHost::Card { pane: id.clone() }, &path) == FileMode::Preview
@@ -4092,22 +4102,15 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // No point (the menu bar): the world point at the middle of the view.
-        let point = match args.get("point") {
-            None => {
-                let size = self.bounds.borrow().get("canopy-canvas").map(|b| b.size);
-                let [w, h] = size
-                    .map(|s| [f32::from(s.width), f32::from(s.height)])
-                    .unwrap_or([1200., 800.]);
-                Some(self.canvas_state.doc.camera.to_world([w / 2., h / 2.]))
-            }
-            Some(v) => serde_json::from_value::<canophy::Point>(v.clone())
-                .ok()
-                .filter(|p| p.iter().all(|v| v.is_finite())),
+        // No point (the menu bar, a key): `placement` picks the spot.
+        let asked = match args.get("point") {
+            None => None,
+            Some(v) => match serde_json::from_value::<canophy::Point>(v.clone()) {
+                Ok(p) if p.iter().all(|v| v.is_finite()) => Some(p),
+                _ => return self.fail("invalid canvas point"),
+            },
         };
-        let Some(point) = point else {
-            return self.fail("invalid canvas point");
-        };
+        let point = asked.unwrap_or_else(|| self.view_center(window));
         if args["kind"] == "space" {
             if args.get("folder").is_none() {
                 // Asked again while it is open: never a second dialog or picker.
@@ -4155,6 +4158,8 @@ impl AppWindow {
             return self.fail(error);
         }
         let argv = Self::argv(&args);
+        // Asked before the new terminal takes the focus or the camera moves.
+        let spawn = asked.map(Spawn::At).unwrap_or_else(|| self.user_spawn(person, window));
         let space = space.or_else(|| {
             self.model
                 .spaces
@@ -4172,10 +4177,9 @@ impl AppWindow {
             Ok(value) => {
                 if let Some(addr) = value["terminal"].as_str() {
                     let size = self.default_pane_size(window);
-                    // A free spot, at the point asked for or beside it: opening pushes nothing off.
                     let room = cell_space(&self.model, &self.live, addr).filter(|s| !root_space(s)).map(|s| s.id.clone());
                     let point = if self.canvas_state.locked() { point } else {
-                        self.canvas_state.doc.clear_spot(point, size, room.as_deref(), self.person.canvas_gap, |id| id == addr)
+                        self.canvas_state.spawn_spot(&self.person, &spawn, addr, size, room.as_deref())
                     };
                     self.canvas_state.pending_points.insert(addr.to_owned(), point);
                     if let Some(mut quote) = args["quote"].as_object().cloned() {
@@ -4619,16 +4623,10 @@ impl AppWindow {
                         Some(TerminalChange::Park) | None => None,
                     },
                 };
-                // A helper opens beside its parent, anything else from the place's top left, on a
-                // spot clear of every pane there.
-                let at = match parent.and_then(|p| state.doc.panes.iter().find(|c| c.terminal() == Some(p))) {
-                    Some(p) => { let [x, y, w, _] = p.footprint(); [x + w + 80., y] }
-                    None => {
-                        let there: Vec<_> = state.doc.panes.iter().filter(|c| c.space == room).map(canvas::Pane::footprint).collect();
-                        canophy::union(&there).map_or([0., 0.], |u| [u[0], u[1]])
-                    }
-                };
-                let r = state.doc.clear_spot(at, default_size, room.as_deref(), self.person.canvas_gap, |_| false);
+                // A helper opens beside its parent, anything else where the person is looking.
+                let spawn = parent.filter(|p| *p != addr && state.doc.panes.iter().any(|c| c.terminal() == Some(p)))
+                    .map_or(Spawn::User { cursor: None }, |p| Spawn::Beside(p.to_owned(), settings::Side::Right));
+                let r = state.spawn_spot(&self.person, &spawn, addr, default_size, room.as_deref());
                 state.step(canophy::Intent::Adopt { id: addr.clone(), point: r, size: default_size });
                 if parent.is_some_and(|p| p != addr) { helpers.push(addr.clone()); }
                 if let Some(card) = state.doc.panes.iter_mut().find(|c| c.terminal() == Some(addr.as_str())) { card.space = room; }
@@ -7547,7 +7545,7 @@ mod input_tests {
             assert!(this.orchestrator_undo(&tidied.undo, window, cx).is_empty());
             assert_eq!(members(this), Some(3));
             this.tile_canvas(true, window, cx);
-            assert_eq!(rects(this), free);
+            assert_eq!(members(this), None);
 
             // Undo of opening a file that was open leaves its pane.
             let opened = this.run_as("canvas.pane_new", json!({"kind":"file","path":file,"place":"canvas"}), true, window, cx);
@@ -9136,6 +9134,15 @@ mod tile_tests {
     use gpui::{point, px, Modifiers, MouseButton, MouseDownEvent};
     use super::super::tests::{in_own_process, open_window, running_alone};
     const TEST: &str = "window::canvas_view::tile_tests::tile_toggles";
+
+    /// No pane covers another: what leaving a grid by hand must leave.
+    fn assert_apart(doc: &crate::canvas::Document) {
+        for (i, a) in doc.panes.iter().enumerate() {
+            for b in &doc.panes[i + 1..] {
+                assert!(!crate::canophy::units::intersects(a.footprint(), b.footprint()), "{} covers {}", a.id, b.id);
+            }
+        }
+    }
     const ENTER: &str = "window::canvas_view::tile_tests::enter_tiled_pane";
     const TEXT: &str = "window::canvas_view::tile_tests::tiles_share_one_text_zoom";
 
@@ -9457,10 +9464,12 @@ mod tile_tests {
             assert_eq!(disk.camera, this.canvas_state.tile.as_ref().unwrap().camera);
             let new = disk.panes[3].rect.array();
             assert!(disk.panes[..3].iter().all(|p| { let r = p.rect.array(); new[0] >= r[0] + r[2] || r[0] >= new[0] + new[2] || new[1] >= r[1] + r[3] || r[1] >= new[1] + new[3] }), "the new one lies clear: {new:?}");
-            // Leaving does the same.
+            // The Grid button keeps them where the grid is instead, at their own sizes.
             this.tile_canvas(true, window, cx);
             this.canvas_state.settle_for_test();
-            assert_eq!(geometry(&this.canvas_state.doc), geometry(&disk));
+            let sizes = |doc: &crate::canvas::Document| doc.panes.iter().map(|p| (p.id.clone(), p.size(), p.z)).collect::<Vec<_>>();
+            assert_eq!(sizes(&this.canvas_state.doc)[..3], sizes(&disk)[..3]);
+            assert_apart(&this.canvas_state.doc);
         });
     }
 
@@ -9519,7 +9528,10 @@ mod tile_tests {
             assert_eq!(this.canvas_state.doc.grids.len(), 1, "one grid now");
             this.run_key("canvas.ungroup", json!({"pane":"t0"}), window, cx);
             this.canvas_state.settle_for_test();
-            assert_eq!(this.canvas_state.doc.panes.iter().map(|p| p.rect.array()).collect::<Vec<_>>(), start, "and each pane still knows where it stood");
+            assert!(this.canvas_state.doc.grids.is_empty());
+            let sizes: Vec<_> = this.canvas_state.doc.panes.iter().map(|p| [p.rect.w, p.rect.h]).collect();
+            assert_eq!(sizes, start.iter().map(|r| [r[2], r[3]]).collect::<Vec<_>>(), "each takes back its own size");
+            assert_apart(&this.canvas_state.doc);
         });
     }
 
@@ -9603,7 +9615,10 @@ mod tile_tests {
             this.ungroup(&json!({"pane":"t1"}), window, cx);
             this.canvas_state.settle_for_test();
             assert!(this.canvas_state.doc.grids.is_empty());
-            assert_eq!(rects(this), start, "every pane is back");
+            let own = |r: &[[f32; 4]]| r.iter().map(|r| [r[2], r[3]]).collect::<Vec<_>>();
+            assert_eq!(own(&rects(this)), own(&start), "every pane has its own size back");
+            assert_eq!(rects(this)[2], start[2], "a pane outside the grid never moved");
+            assert_apart(&this.canvas_state.doc);
         });
     }
 
@@ -9726,7 +9741,8 @@ mod tile_tests {
         view.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert!(needs_focus(cx), "outside tile view the wheel pans over an unentered terminal again");
-        assert_eq!(rects, vec![[0., 0., 600., 400.].into(), [700., 0., 600., 400.].into(), [5000., 5000., 300., 180.].into()], "panes go back where they were");
+        assert_eq!(rects[2], [5000., 5000., 300., 180.].into(), "a pane outside the grid never moved");
+        view.read_with(cx, |this, _| assert_apart(&this.canvas_state.doc));
         view.update(cx, |this, _| { this.canvas_state.step(Intent::Pan([5., 5.])); });
         assert_ne!(state(cx).1, free, "the canvas pans again");
 
@@ -10153,14 +10169,16 @@ mod tile_tests {
             this.canvas_state.settle_for_test();
             let cards = &this.canvas_state.doc.panes;
             assert!(cards[0].rect.x < cards[1].rect.x && cards[0].rect.y == cards[1].rect.y, "same slots after jitter");
-            // Off: everything is back where it was.
+            // Off: the panes stay where the grid was, at their own sizes.
             this.tile_canvas(true, window, cx);
             this.canvas_state.settle_for_test();
             assert!(this.canvas_state.tile.is_none());
             assert_eq!(this.canvas_state.motion_target_for_test(), crate::canophy::Camera::new(300., -40., 0.5), "the camera goes back too");
-            let after: Vec<_> = this.canvas_state.doc.panes.iter().map(|c| (c.rect, c.size())).collect();
-            assert_eq!(after, before);
-            // Two selected cells tile alone: the others stay put, under them, and everything returns on exit.
+            let sizes = |doc: &crate::canvas::Document| doc.panes.iter().map(|c| c.size()).collect::<Vec<_>>();
+            assert_eq!(sizes(&this.canvas_state.doc), before.iter().map(|p| p.1).collect::<Vec<_>>());
+            assert_apart(&this.canvas_state.doc);
+            for (pane, (rect, _)) in this.canvas_state.doc.panes.iter_mut().zip(&before) { pane.rect = *rect; }
+            // Two selected cells tile alone: the others stay put, under them.
             this.canvas_state.selected = vec!["t1".into(), "t3".into()];
             this.tile_canvas(true, window, cx);
             this.canvas_state.settle_for_test();
@@ -10170,8 +10188,10 @@ mod tile_tests {
             assert!(cards[0].z > cards[1].z && cards[2].z > cards[1].z, "members draw above the rest");
             this.tile_canvas(true, window, cx);
             this.canvas_state.settle_for_test();
-            let after: Vec<_> = this.canvas_state.doc.panes.iter().map(|c| (c.rect, c.size())).collect();
-            assert_eq!(after, before);
+            let cards = &this.canvas_state.doc.panes;
+            assert_eq!((cards[1].rect, cards[3].rect), (before[1].0, before[3].0), "non-members never moved");
+            assert_eq!(cards.iter().map(|c| c.size()).collect::<Vec<_>>(), before.iter().map(|p| p.1).collect::<Vec<_>>());
+            assert_apart(&this.canvas_state.doc);
         });
     }
 }

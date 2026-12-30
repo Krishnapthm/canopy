@@ -1317,14 +1317,12 @@ impl AppWindow {
         let made = last.is_none();
         let id = last.unwrap_or_else(|| {
             let doc = &self.canvas_state.doc;
-            let (at, space) = match self.wire_cell(doc, terminal).zip(doc.panes.iter().find(|p| p.id == terminal)) {
-                Some(([x, y, w, _], pane)) => ([x + w + settings::get().canvas_gap, y], pane.space.clone()),
-                None => {
-                    let [x, y] = self.view_center(window);
-                    ([x - SIZE[0] / 2., y - SIZE[1] / 2.], doc.room.clone())
-                }
+            let (spawn, space) = match doc.panes.iter().find(|p| p.id == terminal) {
+                Some(pane) => (Spawn::Beside(terminal.to_owned(), crate::settings::Side::Right), pane.space.clone()),
+                None => (Spawn::User { cursor: None }, doc.room.clone()),
             };
-            let id = self.add_browser_pane(url.clone(), at, space, None, cx);
+            let id = self.add_browser_pane(url.clone(), Default::default(), space, None, cx);
+            self.seat_new(&id, &spawn);
             self.solve_layout(Some(&id), None, cx);
             id
         });

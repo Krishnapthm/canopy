@@ -187,19 +187,16 @@ impl AppWindow {
         let reuse: Option<bool> = serde_json::from_value(a["reuse"].clone())
             .map_err(|_| "canvas.pane_new: reuse must be a boolean")?;
         let doc = &self.canvas_state.doc;
-        let (point, space) = if let Some(crate::comments::AgentAddr(t)) = &wire {
+        let (spawn, space) = if let Some(crate::comments::AgentAddr(t)) = &wire {
             let pane = doc.panes.iter().find(|p| &p.id == t && p.terminal().is_some()).ok_or_else(|| format!("{t} is not a terminal pane on the canvas"))?;
-            let r = self.wire_cell(doc, t).unwrap_or(pane.rect.array());
-            ([r[0] + r[2] + self.person.canvas_gap, r[1]], pane.space.clone())
+            (Spawn::Beside(t.clone(), crate::settings::Side::Right), pane.space.clone())
         } else {
-            let point = match a.get("point") {
+            let spawn = match a.get("point") {
                 Some(p) => match serde_json::from_value::<canophy::Point>(p.clone()) {
-                    Ok(p) if p.iter().all(|v| v.is_finite()) => p,
+                    Ok(p) if p.iter().all(|v| v.is_finite()) => Spawn::Exact(p),
                     _ => return Err("invalid canvas point".into()),
                 },
-                // A browser pane is large: centre it in the view rather than hang it from the middle.
-                None if kind == "browser" => { let [x, y] = self.view_center(window); [x - super::browser::SIZE[0] / 2., y - super::browser::SIZE[1] / 2.] }
-                None => self.view_center(window),
+                None => self.user_spawn(person, window),
             };
             let space = if !a["space"].is_null() {
                 let id = a["space"].as_str().filter(|id| self.model.space(id).is_some()).ok_or("canvas.pane_new: space must be a space ID")?;
@@ -209,7 +206,7 @@ impl AppWindow {
             } else {
                 doc.room.clone()
             };
-            (point, space)
+            (spawn, space)
         };
         let url = if kind == "browser" {
             Some(match &a["url"] {
@@ -268,10 +265,12 @@ impl AppWindow {
         let arranged = kind == "file";
         let before = (home == Home::Pinned && arranged).then(|| canvas::Rest::capture(doc));
         let (id, path, kind) = if let Some(url) = url.clone() {
-            (self.add_browser_pane(url, point, space, None, cx), None, kind.to_owned())
+            let id = self.add_browser_pane(url, Default::default(), space, None, cx);
+            self.seat_new(&id, &spawn);
+            (id, None, kind.to_owned())
         } else if kind == "file" {
             let path = a["path"].as_str().filter(|p| std::path::Path::new(p).is_absolute()).ok_or("canvas.pane_new: path must be absolute")?;
-            match self.add_file_pane(Path::new(path), point, space, canvas::FileRole::Doc, false, window, cx) {
+            match self.add_file_pane(Path::new(path), &spawn, space, canvas::FileRole::Doc, false, window, cx) {
                 Ok((id, path, kind)) => (id, Some(path), kind),
                 Err(error) => {
                     self.file_preview_error(Path::new(path), error.clone(), window, cx);
@@ -281,10 +280,14 @@ impl AppWindow {
         } else if kind == "sim" {
             // A new simulator is the memory-hungry thing: look first, and refuse a helper's.
             if target.is_some() { self.memory_gate(device, window, cx)?; }
-            (self.add_sim_pane(target, sim_url, point, space, window, cx), None, kind.to_owned())
+            let id = self.add_sim_pane(target, sim_url, Default::default(), space, window, cx);
+            self.seat_new(&id, &spawn);
+            (id, None, kind.to_owned())
         } else {
             let drawn = canvas::Kind::Mod { kind: kind.to_owned(), props: Default::default() };
-            (self.add_app_pane(drawn, point, space, cx), None, kind.to_owned())
+            let id = self.add_app_pane(drawn, Default::default(), space, cx);
+            self.seat_new(&id, &spawn);
+            (id, None, kind.to_owned())
         };
         if let Some(before) = before { self.canvas_state.step(canophy::Intent::Restore(before)); }
         match home {

@@ -812,6 +812,7 @@ successful reload.
 - `window.drag_strip`: in a layout with floating panels, holding anywhere along the top moves the window (default true). Off: only the bare parts of the panels do.
 - `bar.panes`: what the list at the bottom shows, `"agents"` (default) or `"all"` panes.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
+- `canvas.new_pane_at`: where a new pane lands, `"cursor"` (default, under the mouse), `"focus"` (beside the pane in use) or `"view_center"`. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With `canvas.push = "off"` it may cover panes, else it takes the nearest free spot. Panes you open land beside you or in view; a command's `point` is taken as given.
 - `canvas.new_browser`: "tab" (default) opens a new browser or simulator as a tab, "canvas" puts it on the canvas. A command that names a `place` wins.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
 - `canvas.dots`: the dot grid on the canvas (default true).
@@ -822,7 +823,7 @@ successful reload.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
-- `tile.zoom_out`: what zooming out of a grid does. `"keep"` (default) leaves it on the canvas as one block; `"ungroup"` locks zooming, so only the Grid button leaves it and its panes go back to their places.
+- `tile.zoom_out`: what zooming out of a grid does. `"keep"` (default) leaves it on the canvas as one block; `"ungroup"` locks zooming, so only the Grid button leaves it. The Grid button and Ungroup leave the panes where the grid was, side by side at their own sizes.
 - `tile.open_on`: what opens a grid left on the canvas, a `"click"` (default) or a `"double_click"` on any of its panes.
 - `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
 - `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). Tile view has its own, `tile.focus_border_color`.
