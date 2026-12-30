@@ -641,7 +641,7 @@ The main ones:
   up to `within` seconds, default 10, at most 120). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`). The orchestrator
   may run every command but the user's own. Every other agent runs at once what acts on its own panes and terminals (itself, what
   it opened or spawned) and on panes wired to it, what only opens something, and what only changes the view. Anything else asks
-  the user first (the command waits for the answer): another's pane or terminal, reading it included, closing a wired terminal you
+  the user first (the command waits for the answer; questions show one at a time, and one agent may have 3 waiting): another's pane or terminal, reading it included, closing a wired terminal you
   did not spawn, and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
   focused pane is refused: name it. `agents.confirm` and `agents.allow` tune this. These rules guard agents from mistakes; they
   are not a security boundary, since any process can use the socket and raw `hc` skips them.

@@ -472,6 +472,8 @@ pub struct AppWindow {
     runs: canvas_view::Runs,
     /// Commands agents wait on the user's answer for, by dialog overlay id.
     asks: std::collections::HashMap<String, canvas_view::Ask>,
+    /// Questions not shown yet, oldest first: their overlay id and dialog.
+    ask_queue: std::collections::VecDeque<(String, Value)>,
     /// Panes showing another terminal for now (pane → address), e.g. a sub-agent
     /// looked at in place of its parent. Not saved; the pane keeps its own.
     swapped: HashMap<String, String>,
@@ -672,6 +674,7 @@ impl AppWindow {
             agent_focused: None,
             warned_build: false,
             asks: Default::default(),
+            ask_queue: Default::default(),
             runs: Default::default(),
             activity: Default::default(),
             swapped: HashMap::new(),
@@ -4854,6 +4857,8 @@ impl AppWindow {
             let o = self.overlays.remove(i);
             // A question closed without a yes is a no.
             if let Some(ask) = self.asks.remove(&o.id) { self.ask_closed(ask, window, cx); }
+            // After this one is gone.
+            if !self.ask_queue.is_empty() { cx.defer_in(window, Self::show_next_ask); }
             if self.win_drag.as_ref().is_some_and(|d| d.id == o.id) {
                 self.win_drag = None;
             }

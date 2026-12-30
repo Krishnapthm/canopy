@@ -65,9 +65,11 @@ Every other agent is free on its own things and asks for the rest. Its own thing
 | Leaves out the pane where canopy would use yours | Refused |
 | Something only you or the orchestrator may do | Refused |
 
-The card has **Allow** and, where it can, **Always allow**. Always allow covers one agent (the program and the folder it started in), one command and one target, and saves it in `agents.allow`.
+The card names the agent and what it wants to use, says what the command does, and shows the command in small print. It has **Allow** and, where it can, a box to always allow it. That covers one agent (the program and the folder it started in), one command and one target, and is saved in `agents.allow`.
 
-Before an agent opens a page or a simulator next to one nobody is using, you choose **Use it** or **Open a new one**.
+You see one card at a time, in the order they were asked, with a count of how many more wait. One agent can have 3 waiting, and the next one is refused.
+
+Before an agent opens a page or a simulator while one is free, on the canvas or docked at the side, you choose **Use it** or **Open a new one**. A docked one stays docked.
 
 canopy asks macOS which program is calling and finds the terminal it runs in, so an agent cannot act under another's name by mistake. A shell or script that an agent started counts as that agent. A shell you opened counts as you.
 

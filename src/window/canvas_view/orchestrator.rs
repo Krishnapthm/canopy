@@ -93,6 +93,8 @@ const TELL_TIME: std::time::Duration = std::time::Duration::from_secs(60);
 /// The most of one argument, and of all of them, an approval card shows.
 const SHOWN_VALUE: usize = 80;
 const SHOWN_LINE: usize = 240;
+/// How many questions one asker may have waiting: past it, the next command is refused.
+const WAITING_ASKS: usize = 3;
 
 /// The user's answer as the asking command reads it, with the line typed into its terminal when
 /// it has stopped reading: `about` and ids only, never the result's or the agent's words.
@@ -136,6 +138,16 @@ fn shown_command(command: &str, args: &Value) -> String {
         format!("{line} · {name}: {}", plain(&value, SHOWN_VALUE))
     });
     plain(&line, SHOWN_LINE)
+}
+
+/// The orchestrator's and an unknown program's question: who is named in the title, who asks in
+/// the detail, and what the choice means.
+fn run_question(who: &str, by: &str, choice: &str, name: &str, args: &Value, always: Option<String>, destructive: bool) -> Value {
+    json!({
+        "title": format!("Let {who} run {name}?"),
+        "detail": format!("{by} asks to run {}\n{choice}", shown_command(name, args)),
+        "destructive": destructive, "accept": "Allow", "dontAsk": always.is_some(), "dontAskLabel": always,
+    })
 }
 
 /// Why an agent may not start the program its command names: it may ask for a plain shell (no
@@ -257,7 +269,8 @@ impl AppWindow {
         let (authority, effect) = crate::commands::find(name).map_or((None, tier::Effect::Changes), |c| (Some(c.authority), c.effect));
         let key = args["key"].as_str().filter(|_| name == "config.set");
         if let Some(key) = key.filter(|k| orchestrator::never_set(k)) { return Err((format!("only the user can change {key}"), false)); }
-        let refuse = |refusal: tier::Refusal| (refusal.message(name, caller), true);
+        // Told to the user only when it is theirs alone: they can do nothing about an agent's slip.
+        let refuse = |refusal: tier::Refusal| (refusal.message(name, caller), refusal == tier::Refusal::UserOnly);
         if self.orchestrator().as_deref() == Some(caller) {
             // It may run anything but what is the user's; what it asks about is `tier::asks`.
             return if authority == Some(tier::Authority::User) { Err(refuse(tier::Refusal::UserOnly)) } else { Ok((effect, false)) };
@@ -293,7 +306,7 @@ impl AppWindow {
         if !tier::asks(self.person.orchestrator_confirm, tier::Tier::Orchestrator, effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
         let args = match self.pinned(name, args.clone()) {
             Ok(args) => args,
-            Err(error) => return Some(self.refuse(caller, name, error, window, cx)),
+            Err(error) => return Some(json!({"error": error})),
         };
         let allow = tier::Allowed::try_from(kind).ok().filter(|_| !guarded);
         let choice = match &allow {
@@ -305,14 +318,15 @@ impl AppWindow {
         let who = self.terminal_name(caller);
         let destructive = guarded || effect == tier::Effect::Destroys;
         let always = allow.map(|a| format!("Always allow {}", a.covers()));
-        Some(self.ask_first(asker, [&who, "The orchestrator", &choice], name, args, always, destructive, None, window, cx))
+        let props = run_question(&who, "The orchestrator", &choice, name, &args, always, destructive);
+        Some(self.ask_first(asker, props, name, args, None, window, cx))
     }
 
     /// An ordinary agent's command that needs the user's yes, unless one "Always allow" covers it.
     fn ask_for_agent(&mut self, caller: &str, name: &str, args: &Value, effect: tier::Effect, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
         let args = match self.pinned(name, args.clone()) {
             Ok(args) => args,
-            Err(error) => return Some(self.refuse(caller, name, error, window, cx)),
+            Err(error) => return Some(json!({"error": error})),
         };
         // Only the user opens a dialog that runs commands: a yes would not change that, so run and refuse.
         if self.dialog_named(name, &args).is_some() { return None; }
@@ -323,15 +337,57 @@ impl AppWindow {
         if refused.is_some() { return refused; }
         let entry = self.allowance(caller, name, &args);
         if entry.as_ref().is_some_and(|e| self.person.agents_allow.contains(e)) { return None; }
-        let who = self.terminal_name(caller);
-        let choice = match &entry {
-            Some(entry) => format!("Allow it once, or choose Always allow to stop asking about this (agents.allow: {}).", plain(&String::from(entry.clone()), SHOWN_LINE)),
-            None => "Allow it once.".to_owned(),
-        };
         let asker = Asker::of(caller, &self.live[caller]);
-        let always = entry.as_ref().map(|_| "Always allow this".to_owned());
+        let props = self.plain_question(caller, name, &args, entry.is_some(), effect == tier::Effect::Destroys);
         let agent = Some(AgentAsk { entry, reuse: None });
-        Some(self.ask_first(asker, [&who, &who, &choice], name, args, always, effect == tier::Effect::Destroys, agent, window, cx))
+        Some(self.ask_first(asker, props, name, args, agent, window, cx))
+    }
+
+    /// An ordinary agent's question in plain words: who and what, what the command does, and the
+    /// command itself in small print.
+    fn plain_question(&self, caller: &str, name: &str, args: &Value, always: bool, destructive: bool) -> Value {
+        let (ids, _) = self.reach(caller, name, args);
+        // What is not the agent's own is what is asked about; `agents.confirm` also asks about its own.
+        let mut about: Vec<&String> = ids.iter().filter(|id| !self.owns(id, caller)).collect();
+        if about.is_empty() { about = ids.iter().filter(|id| *id != caller).collect(); }
+        let target = about.split_first().map(|(first, rest)| {
+            let first = self.shown_target(first);
+            if rest.is_empty() { first } else { format!("{first} and {} more", rest.len()) }
+        });
+        let who = self.terminal_name(caller);
+        let what = crate::commands::find(name).map_or_else(|| format!("Run {name}"),
+            |c| c.about.split_once(". ").map_or(c.about, |(first, _)| first).trim_end_matches('.').to_owned());
+        let record = &self.live[caller];
+        let program = record["program"]["name"].as_str().or(record["program"]["key"].as_str()).unwrap_or("this agent");
+        let cwd = record["cwd"].as_str().unwrap_or_default();
+        let folder = std::path::Path::new(cwd).file_name().and_then(|f| f.to_str()).unwrap_or(cwd);
+        let with = target.as_ref().map(|t| format!(" with {t}")).unwrap_or_default();
+        json!({
+            "title": match &target { Some(t) => format!("Let {who} use {t}?"), None => format!("Let {who} change Canopy?") },
+            "detail": format!("{what}."),
+            "fine": shown_command(name, args),
+            "destructive": destructive, "accept": "Allow", "dontAsk": always,
+            "dontAskLabel": format!("Always allow {} in {} to do this{with}", plain(program, SHOWN_VALUE), plain(folder, SHOWN_VALUE)),
+        })
+    }
+
+    /// What a question calls `id`: its header's title, then the id.
+    pub(super) fn shown_target(&self, id: &str) -> String {
+        let name = match self.canvas_state.doc.panes.iter().find(|p| p.id == id) {
+            Some(pane) => match &pane.kind {
+                canvas::Kind::Terminal { .. } => self.header_name(pane),
+                canvas::Kind::Browser { page, .. } if page.url.is_empty() => "the blank page".into(),
+                canvas::Kind::Browser { .. } => self.browser_title(pane).0,
+                canvas::Kind::Sim { udid } if udid.is_empty() => "the empty simulator".into(),
+                canvas::Kind::Sim { .. } => self.sim_device(pane).map_or_else(|| pane_title(pane), |d| d.name.clone()),
+                canvas::Kind::Mod { .. } => self.mod_pane_hint(pane).map_or_else(|| pane_title(pane), |hint| hint.label.clone()),
+                canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Visual { .. } => pane_title(pane),
+            },
+            None if self.live.contains_key(id) => self.terminal_name(id),
+            None => String::new(),
+        };
+        let (name, id) = (plain(&name, SHOWN_VALUE), plain(id, SHOWN_VALUE));
+        if name.is_empty() || name == id { id } else { format!("{name} ({id})") }
     }
 
     /// What "Always allow" would remember for this request: the targets that are not the agent's
@@ -377,11 +433,14 @@ impl AppWindow {
     fn free_for(&self, caller: &str, pane: &canvas::Pane) -> bool {
         let doc = &self.canvas_state.doc;
         let id = pane.id.as_str();
-        let space = doc.panes.iter().find(|p| p.id == caller).and_then(|p| p.space.as_ref());
+        // A page docked from Home carries the root space's id, a pane on its canvas none.
+        let home = self.canvas_state.home_dock_space().map(|s| s.0.as_str());
+        let place = |p: &canvas::Pane| p.space.clone().filter(|s| Some(s.as_str()) != home);
+        let space = doc.panes.iter().find(|p| p.id == caller).and_then(place);
         let noted = self.annotation_comment_target(id).is_some_and(|t| {
             self.canvas_state.comment_sets.get(&t).is_some_and(|s| !s.comments.is_empty()) || self.canvas_state.comment_drafts.contains_key(&t)
         });
-        pane.space.as_ref() == space && crate::wire::neighbors(&doc.wires, id).is_empty() && self.leases.holder(id).is_none()
+        place(pane) == space && crate::wire::neighbors(&doc.wires, id).is_empty() && self.leases.holder(id).is_none()
             && !self.page_loading(id) && !self.sim_loading(id) && !self.canvas_state.annotations.contains_key(id) && !noted
             && !self.asks.values().any(|ask| ask.agent.as_ref().and_then(|a| a.reuse.as_deref()) == Some(id))
     }
@@ -429,18 +488,45 @@ impl AppWindow {
             return Some(self.hold_ask(id, window, cx));
         }
         let pane = self.suitable_free(caller, args)?;
-        let title = self.canvas_state.doc.panes.iter().find(|p| p.id == pane).map(pane_title).unwrap_or_default();
+        // Too many waiting already: a new pane needs no question.
+        if self.crowded(&asker) { return None; }
+        let name = self.shown_target(&pane);
         let who = self.terminal_name(caller);
         let kind = if args["kind"] == "sim" { "simulator" } else { "browser" };
-        let id = mods::new_overlay_id();
-        self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
-            "title": format!("Let {who} use {pane}?"),
-            "detail": format!("{who} is opening a {kind}, and {pane} ({}) is wired to nobody. Use it wires the two.", plain(&title, SHOWN_VALUE)),
+        let props = json!({
+            "title": format!("Use {name} for {who}?"),
+            "detail": format!("{who} is opening a {kind}. This one is free. Using it wires it to {who}."),
             "accept": "Use it", "cancel": "Open a new one",
-            "command": {"name": "orchestrator.run", "args": {"command": request.0, "args": request.1, "ask": id}}}}), window, cx);
-        let agent = Some(AgentAsk { entry: None, reuse: Some(pane.clone()) });
-        self.asks.insert(id.clone(), Ask { reply: None, asker, about: format!("canvas.pane_new ({kind})"), request, waits: 0, agent });
-        Some(self.hold_ask(id, window, cx))
+        });
+        let agent = Some(AgentAsk { entry: None, reuse: Some(pane) });
+        let ask = Ask { reply: None, asker, about: format!("canvas.pane_new ({kind})"), request, waits: 0, agent };
+        Some(self.enqueue(ask, props, window, cx))
+    }
+
+    fn crowded(&self, asker: &Asker) -> bool {
+        self.asks.values().filter(|ask| ask.asker == *asker).count() >= WAITING_ASKS
+    }
+
+    /// Puts a question in line, shows it if none is up, and holds the command for its answer.
+    fn enqueue(&mut self, ask: Ask, mut props: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let id = mods::new_overlay_id();
+        let (command, args) = &ask.request;
+        props["command"] = json!({"name": "orchestrator.run", "args": {"command": command, "args": args, "ask": id}});
+        self.asks.insert(id.clone(), ask);
+        self.ask_queue.push_back((id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":props})));
+        self.show_next_ask(window, cx);
+        self.hold_ask(id, window, cx)
+    }
+
+    /// One question at a time: opens the oldest waiting one once none is up, and tells the dialog
+    /// how many wait behind it. A question no longer asked (answered, or its agent gone) is skipped.
+    pub(in crate::window) fn show_next_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_queue.retain(|(id, _)| self.asks.contains_key(id));
+        if !self.overlays.iter().any(|o| self.asks.contains_key(&o.id))
+            && let Some((id, spec)) = self.ask_queue.pop_front() {
+            self.open_overlay(id, spec, window, cx);
+        }
+        mods::set_shared("confirm.waiting".into(), json!(self.ask_queue.len()));
     }
 
     /// A question closed without a yes: a no, except that a declined reuse opens a new pane.
@@ -507,32 +593,27 @@ impl AppWindow {
         if let Some(error) = start_refusal(&args, installed_agents) { return json!({"error": error}); }
         let args = match self.pinned(name, args) { Ok(args) => args, Err(error) => return json!({"error": error}) };
         let choice = "Canopy cannot tell which program this is. Allow it only if you just ran it yourself.";
-        self.ask_first(Asker::outside(), ["an unknown program", "A program outside Canopy's terminals", choice], name, args, None, true, None, window, cx)
+        let props = run_question("an unknown program", "A program outside Canopy's terminals", choice, name, &args, None, true);
+        self.ask_first(Asker::outside(), props, name, args, None, window, cx)
     }
 
-    /// Holds a command for the user's yes or no. `words`: who is named in the title, who asks in
-    /// the detail, and what the choice means.
+    /// Holds a command for the user's yes or no, asked with the confirm dialog's `props`.
     #[allow(clippy::too_many_arguments)]
-    fn ask_first(&mut self, asker: Asker, [who, by, choice]: [&str; 3], name: &str, args: Value, always: Option<String>, destructive: bool, agent: Option<AgentAsk>, window: &mut Window, cx: &mut Context<Self>) -> Value {
+    fn ask_first(&mut self, asker: Asker, props: Value, name: &str, args: Value, agent: Option<AgentAsk>, window: &mut Window, cx: &mut Context<Self>) -> Value {
         let request = (name.to_owned(), args);
         // Killed and tried again: the same question waits on, and one yes runs it once.
         if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
             return self.hold_ask(id, window, cx);
+        }
+        if self.crowded(&asker) {
+            return json!({"error": format!("{name}: {WAITING_ASKS} of your questions already wait for the user. Wait for their answers before you ask for more")});
         }
         let args = &request.1;
         // Ids that name something here, so typing them back types nothing else.
         let ids: Vec<String> = tier::named(name, args, "").into_iter().map(|id| id.into_owned()).filter(|id| !id.is_empty()).chain(args["id"].as_str().map(str::to_owned))
             .filter(|id| crate::caller::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
         let about = if ids.is_empty() { name.to_owned() } else { format!("{name} on {}", ids.join(", ")) };
-        let id = mods::new_overlay_id();
-        self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
-            "title": format!("Let {who} run {name}?"),
-            "detail": format!("{by} asks to run {}\n{choice}", shown_command(name, args)),
-            "destructive": destructive, "accept": "Allow", "dontAsk": always.is_some(),
-            "dontAskLabel": always,
-            "command": {"name": "orchestrator.run", "args": {"command": name, "args": args, "ask": id}}}}), window, cx);
-        self.asks.insert(id.clone(), Ask { reply: None, asker, request, about, waits: 0, agent });
-        self.hold_ask(id, window, cx)
+        self.enqueue(Ask { reply: None, asker, request, about, waits: 0, agent }, props, window, cx)
     }
 
     /// Tells an agent why its command was not run, and the person with it.
@@ -605,6 +686,8 @@ impl AppWindow {
             self.close_overlay(&id, window, cx);
             self.toast(Toast { title: format!("Closed a question about {}", ask.request.0), body: Some("The agent that asked is gone. Nothing was run.".into()), level: Level::Info, action: None }, window, cx);
         }
+        // A waiting one that went leaves the count, and the next one may show.
+        self.show_next_ask(window, cx);
     }
 
     /// Gives the asking agent the user's answer: to the waiting command, else typed into its
@@ -860,7 +943,11 @@ impl AppWindow {
         let name = a["command"].as_str().ok_or("orchestrator.run needs command")?.to_owned();
         // Taken first, so closing the dialog afterwards does not read as a no.
         let ask = match a["ask"].as_str() {
-            Some(id) => Some(self.asks.remove(id).ok_or("that question was already answered")?),
+            Some(id) => {
+                let ask = self.asks.remove(id).ok_or("that question was already answered")?;
+                self.close_overlay(id, window, cx);
+                Some(ask)
+            }
             None => None,
         };
         if let Some((ask, agent)) = ask.as_ref().and_then(|ask| Some((ask, ask.agent.clone()?))) {

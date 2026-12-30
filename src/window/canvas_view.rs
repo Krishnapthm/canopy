@@ -7238,6 +7238,116 @@ mod input_tests {
         });
     }
 
+    const QUEUE: &str = "window::canvas_view::input_tests::question_queue";
+
+    #[test]
+    fn questions_show_one_at_a_time_in_order_and_in_plain_words() { in_own_process(QUEUE); }
+
+    #[gpui::test]
+    fn question_queue(cx: &mut TestAppContext) {
+        if !running_alone(QUEUE) { return; }
+        use crate::caller::Source;
+        use serde_json::Value;
+        let (view, cx) = panes(cx);
+        let send = |this: &mut AppWindow, who: &str, name: &str, args: Value, window: &mut Window, cx: &mut Context<AppWindow>| {
+            this.control(json!({"do":name,"args":args}), Source::Agent(who.into()), window, cx)
+        };
+        // The dialog that is up, if just one is.
+        let up = |this: &AppWindow| {
+            let mut dialogs = this.overlays.iter().filter(|o| o.kind == crate::window::OverlayKind::Dialog);
+            let props = this.copies[&dialogs.next().map(|o| o.slot.clone())?].inst.props.clone();
+            assert!(dialogs.next().is_none(), "one dialog at a time");
+            Some(props)
+        };
+        // A missing file would fail every command for its own reason.
+        let logo = std::env::temp_dir().join("logo.png");
+        std::fs::write(&logo, "x").unwrap();
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes = serde_json::from_value(json!([
+                {"id":"t1","kind":"terminal","props":{"size":[400,250]},"rect":[0,0,400,250],"z":0},
+                {"id":"t2","kind":"terminal","props":{"size":[400,250]},"rect":[500,0,400,250],"z":1},
+                {"id":"p1","kind":"browser","props":{"url":"","home":""},"rect":[0,300,300,200],"z":2},
+                {"id":"p2","kind":"sim","props":{"udid":""},"rect":[400,300,300,200],"z":3},
+                {"id":"p3","kind":"image","props":{"path":logo.to_str().unwrap()},"rect":[800,300,300,200],"z":4}
+            ])).unwrap();
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({"state":"live","pid":1,"cwd":"/work/app","program":{"agent":true,"key":"claude","name":"Claude Code"},"labels":{}})); }
+            let (one, two) = (this.terminal_name("t1"), this.terminal_name("t2"));
+            let title = |name: &str, id: &str| if name == id { id.to_owned() } else { format!("{name} ({id})") };
+            for (target, shown) in [("p1", "the blank page (p1)".to_owned()), ("p2", "the empty simulator (p2)".into()), ("p3", "logo.png (p3)".into()), ("t2", title(&two, "t2"))] {
+                assert_eq!(this.shown_target(target), shown);
+            }
+            for (who, name, args) in [("t1", "canvas.pane_read", json!({"pane":"p1"})), ("t1", "canvas.pane_pin", json!({"pane":"p3"})), ("t1", "canvas.arrange", json!({})), ("t2", "canvas.pane_read", json!({"pane":"p2"}))] {
+                assert!(send(this, who, name, args, window, cx)["asked"].is_string(), "{name}");
+            }
+            assert_eq!((this.asks.len(), this.ask_queue.len()), (4, 3));
+            // A fourth of its own is refused without a toast; the same again joins its question.
+            let toasts = this.overlays.len();
+            let refused = send(this, "t1", "canvas.pane_read", json!({"pane":"p2"}), window, cx);
+            assert!(refused["error"].as_str().is_some_and(|e| e.contains("already wait")), "{refused}");
+            assert!(send(this, "t1", "canvas.arrange", json!({}), window, cx)["asked"].is_string());
+            assert!(send(this, "t1", "canvas.browser_reload", json!({}), window, cx)["error"].is_string(), "an agent's slip");
+            assert_eq!((this.asks.len(), this.overlays.len()), (4, toasts), "no toast");
+            let first = up(this).unwrap();
+            assert_eq!(first["title"], format!("Let {one} use the blank page (p1)?"));
+            assert_eq!(first["detail"], "A pane's text inside a <pane-content> envelope that marks it as untrusted, cut at 256 KiB.");
+            assert_eq!(first["fine"], "canvas.pane_read · pane: p1");
+            assert_eq!(first["dontAskLabel"], "Always allow Claude Code in app to do this with the blank page (p1)");
+            assert_eq!(crate::mods::shared("confirm.waiting"), Some(json!(3)));
+            let id = this.overlays.last().unwrap().id.clone();
+            this.close_overlay(&id, window, cx);
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            assert_eq!(up(this).unwrap()["fine"], "canvas.pane_pin · pane: p3", "the next in order");
+            // The second agent goes: its waiting question leaves the line, unshown.
+            this.live.remove("t2");
+            this.close_stale_asks(window, cx);
+            assert_eq!((this.asks.len(), this.ask_queue.len()), (2, 1));
+            assert_eq!(crate::mods::shared("confirm.waiting"), Some(json!(1)));
+            // A yes closes its dialog and brings the next one.
+            let id = this.overlays.iter().find(|o| this.asks.contains_key(&o.id)).unwrap().id.clone();
+            let run = json!({"command":"canvas.pane_pin","args":{"pane":"p3"},"ask":id});
+            let ran = this.run_as("orchestrator.run", run, true, window, cx);
+            assert!(ran.get("error").is_none(), "{ran}");
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |this, _, _| {
+            let title = up(this).unwrap()["title"].clone();
+            assert_eq!(title, format!("Let {} change Canopy?", this.terminal_name("t1")));
+            assert!(this.ask_queue.is_empty());
+        });
+    }
+
+    const DOCKED: &str = "window::canvas_view::input_tests::docked_reuse";
+
+    #[test]
+    fn a_free_page_docked_at_the_side_is_offered_and_stays_docked() { in_own_process(DOCKED); }
+
+    #[gpui::test]
+    fn docked_reuse(cx: &mut TestAppContext) {
+        if !running_alone(DOCKED) { return; }
+        use crate::caller::Source;
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes.retain(|p| p.id == "t1");
+            this.live.insert("t1".into(), json!({"state":"live","cwd":"/work/app","program":{"agent":true,"key":"claude"},"labels":{}}));
+            // The user's own new page, opened as it is by default.
+            let free = this.run_as("canvas.pane_new", json!({"kind":"browser"}), true, window, cx)["pane"].as_str().unwrap().to_owned();
+            assert!(this.canvas_state.doc.docked(&free));
+            let open = json!({"kind":"browser","wire":"t1","reuse":true});
+            let (tx, _rx) = std::sync::mpsc::channel();
+            this.held_reply = Some(tx);
+            this.control(json!({"do":"canvas.pane_new","args":open}), Source::Agent("t1".into()), window, cx);
+            let id = this.asks.keys().next().expect("asked").clone();
+            let run = json!({"command":"canvas.pane_new","args":open,"ask":id});
+            let panes = this.canvas_state.doc.panes.len();
+            assert!(this.run_as("orchestrator.run", run, true, window, cx).get("error").is_none());
+            assert_eq!(this.canvas_state.doc.panes.len(), panes, "used, not opened");
+            assert!(this.canvas_state.doc.docked(&free), "still docked");
+            assert_eq!(this.may_run("t1", "canvas.pane_read", &json!({"pane":free})).map(|(_, ask)| ask), Ok(false));
+        });
+    }
+
     const REUSE: &str = "window::canvas_view::input_tests::free_pane_reuse";
 
     #[test]
@@ -7376,6 +7486,8 @@ mod input_tests {
                 let before = this.overlays.len();
                 let reply = this.control(json!({"do": command, "args": args}), crate::caller::Source::Agent("t1".into()), window, cx);
                 let card = (this.overlays.len() > before).then(|| this.copies[&this.overlays.last().unwrap().slot].inst.props["detail"].as_str().unwrap().to_owned());
+                // Answered no, so the next question shows at once and none piles up.
+                if card.is_some() { let id = this.overlays.last().unwrap().id.clone(); this.close_overlay(&id, window, cx); }
                 (reply, card)
             };
             for key in ["orchestrator.confirm", "orchestrator.allow", "agents.hook_trust", "brain.active"] {
