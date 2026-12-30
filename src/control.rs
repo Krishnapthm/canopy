@@ -783,7 +783,8 @@ mod tests {
     fn a_client_that_hung_up_is_gone() {
         let (client, server) = UnixStream::pair().unwrap();
         assert!(!gone(&server));
-        drop(client);
+        // Not a drop: a program another test is just starting holds a copy of the socket for a moment.
+        client.shutdown(std::net::Shutdown::Both).unwrap();
         assert!(gone(&server));
     }
 
