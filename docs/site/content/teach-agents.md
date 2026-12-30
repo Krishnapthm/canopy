@@ -56,5 +56,7 @@ A skill is a guide the agent opens only when it needs it. Until then it sees one
 | `missing_integration_toast` | `true` | Warn when an agent starts in a Canopy terminal without Canopy's hooks. |
 | `unknown_callers` | `"refuse"` | A canopy command from a process outside Canopy's terminals, or detached from them: refuse (only ping, status and commands answer) or ask (you approve each one). |
 | `hook_trust` | `"review"` | review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking. |
+| `confirm` | `"outside"` | When an agent's canopy command asks you first: outside (anything past its own and wired panes and terminals), destructive (that, and closing or ending anything, its own too) or always (every change). The orchestrator follows orchestrator.confirm instead. |
+| `allow` | `[]` | What agents do without asking, added by Always allow: one agent (program@folder), one command and what it acts on, such as "claude@/work/app: canvas.pane_read p4". Only you can change it here. Remove an entry to be asked again. |
 
 <!-- /settings -->

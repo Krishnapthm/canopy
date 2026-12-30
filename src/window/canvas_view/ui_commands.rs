@@ -204,7 +204,7 @@ mod tests {
                 let mut other = args;
                 other["pane"] = json!("t2");
                 let before = rect(this, "t2");
-                assert!(ask(this, name, other, &agent, window, cx)["error"].as_str().unwrap().contains("t1 may not"), "{name}");
+                assert!(ask(this, name, other, &agent, window, cx)["asked"].is_string(), "{name}");
                 assert_eq!(rect(this, "t2"), before);
             }
             assert_eq!(rect(this, "t1"), [100., 600., 500., 300.]);

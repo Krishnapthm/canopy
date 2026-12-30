@@ -160,10 +160,9 @@ impl AppWindow {
                 Err((_, error)) => Some(error.clone()),
                 Ok(step) => self.step_missing(step).or_else(|| {
                     let caller = agent?;
-                    let args = run::concrete(&step.args);
-                    // A target an earlier step makes is checked when this one runs.
-                    let waits = args.as_object().is_some_and(|a| a.len() < step.args.len()) && crate::tier::targets(&args).is_empty() && !["a", "b", "wire"].iter().any(|k| args[*k].is_string());
-                    self.may_run(caller, &step.command, &args, !waits).err().map(|(error, _)| error)
+                    // `$n` stands for a target not made yet: asked about when the step runs, so
+                    // only what is refused is a problem here.
+                    self.may_run(caller, &step.command, &Value::Object(step.args.clone())).err().map(|(error, _)| error)
                 }),
             };
             let verb = match &step { Ok(step) => &step.verb, Err((verb, _)) => verb };
@@ -387,13 +386,12 @@ mod tests {
                 {"do":"close","pane":"gone"},
             ]), &agent, None);
             let problems: Vec<&str> = checked["problems"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
-            assert_eq!(problems.len(), 2, "{problems:?}");
-            assert!(problems[0].starts_with("step 2 (send): agent.send: t1 may not send t2"), "{problems:?}");
-            assert_eq!(problems[1], "step 3 (close): there is no pane gone");
+            // Step 2 would ask the user when it runs: not a problem.
+            assert_eq!(problems, ["step 3 (close): there is no pane gone"]);
             assert_eq!((this.overlays.len(), this.runs.log.len()), (toasts, 0), "nothing told, nothing kept");
-            // The same message outside a list is refused by the gate.
+            // Outside a list it asks now.
             let refused = this.control(json!({"do":"agent.send","args":{"terminal":"t2","text":"hi"}}), agent.clone(), window, cx);
-            assert!(refused["error"].as_str().unwrap().contains("Ask the user to wire"), "{refused}");
+            assert!(refused["asked"].is_string(), "{refused}");
 
             // A good list: the run is the caller's, and `$n` steps wait for theirs.
             let plan = this.run_check(&json!([{"do":"open","kind":"terminal"},{"do":"send","terminal":"$1","text":"ls"}]), &agent, None);

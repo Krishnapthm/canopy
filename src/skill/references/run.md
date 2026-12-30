@@ -10,6 +10,7 @@ Each step is `do` plus that command's arguments beside it. `do` is a short name 
 - The whole list is checked first. Any problem and nothing runs: exit 1, one line each, `step 3 (rename): ...`.
 - Steps run in order under the same permission checks as `canopy do`. A step waiting for the user's approval
   waits; do not retry. That wait does not count toward `run.timeout` (60 s).
+- Your own and wired panes run at once; anything else asks the user. Name the pane: the focused one is theirs.
 - The first error stops the run: exit 1, later steps are `skipped`, finished steps stay done. Fix the cause the
   error names, then run only what is left. If your command is cancelled, the remaining steps do not run.
 - The reply is JSON: `{"run":"r7","ok":true,"steps":[{"do":"open","pane":"p4"}]}`. `canopy run --show r7` prints it again.

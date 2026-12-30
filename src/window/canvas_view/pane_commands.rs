@@ -6,13 +6,13 @@ use super::verify::agent_who;
 struct PlanArgs { path: String, opener: Option<crate::comments::AgentAddr>, wire: Option<crate::comments::AgentAddr> }
 
 /// A wired simulator or browser can satisfy a terminal's open request in place.
-enum ReuseTarget<'a> {
+pub(super) enum ReuseTarget<'a> {
     Browser(&'a str),
     Sim(Option<&'a crate::sim::Target>),
 }
 
 /// WebKit spells an empty HTTP path as a root slash.
-fn same_browser_address(a: &str, b: &str) -> bool {
+pub(super) fn same_browser_address(a: &str, b: &str) -> bool {
     let root = |url: &str| {
         url.split_once("://").is_some_and(|(scheme, rest)| {
             matches!(scheme, "http" | "https") && !rest.contains(['/', '?', '#'])
@@ -24,7 +24,7 @@ fn same_browser_address(a: &str, b: &str) -> bool {
 
 /// The pane wired to `caller` that a reused open should use, ignoring panes `skip` names (leased ones).
 /// Several equally good ones are an error, unless `any` of them will do (a helper's device).
-fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, any: bool, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
+pub(super) fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, any: bool, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
     let neighbors = crate::wire::neighbors(&doc.wires, &caller.0);
     // "booted" never means a phone: only its id names one.
     let simulator = |udid: &str| crate::device::Id::parse(udid).platform() == Some(crate::device::Platform::Ios);

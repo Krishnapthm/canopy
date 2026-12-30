@@ -484,7 +484,7 @@ impl AppWindow {
         Ok(())
     }
 
-    fn annotation_comment_target(&self, id: &str) -> Option<crate::comments::Target> {
+    pub(super) fn annotation_comment_target(&self, id: &str) -> Option<crate::comments::Target> {
         let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id)?;
         match &pane.kind {
             canvas::Kind::Browser { .. } => pane.url().map(|url| crate::comments::Target::Browser(url.to_owned())),

@@ -8,7 +8,7 @@ const items = new Function("View", `${source}; return items;`)(class {}) as (p: 
 // Argument specs straight from the command registry, as the app validates them.
 const registry = await readFile(new URL("../src/commands.rs", import.meta.url), "utf8");
 const specs = new Map(
-  [...registry.matchAll(/cmd\("([^"]+)",\s*&\[((?:[^\[\]]|\[[^\[\]]*\])*)\]/g)].map(([, name, args]) => [
+  [...registry.matchAll(/cmd\("([^"]+)",\s*\w+,\s*\w+,\s*&\[((?:[^\[\]]|\[[^\[\]]*\])*)\]/g)].map(([, name, args]) => [
     name,
     [...args.matchAll(/(req|opt)\("([^"]+)",/g)].map(([, kind, arg]) => ({ arg, required: kind === "req" })),
   ]),

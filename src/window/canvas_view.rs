@@ -177,6 +177,9 @@ pub(super) struct State {
     /// The text an agent last wrote into each mod pane with `canvas.pane_set`, until someone else
     /// changes it: what an agent may replace.
     agent_text: HashMap<String, String>,
+    /// Each pane an agent opened, with that agent's terminal: its own, wired or not.
+    // shortcut: forgotten when the window restarts (a wire still counts); save it in canvas.json if that asks too much.
+    opened: HashMap<String, String>,
     switching_branches: HashSet<std::path::PathBuf>,
     /// The code block text last copied from a Markdown preview, shown with a check until its
     /// timer clears it.
@@ -487,6 +490,7 @@ impl State {
             active_dock: Default::default(),
             modes: HashMap::new(),
             card_drafts: HashSet::new(),
+            opened: HashMap::new(),
             agent_text: HashMap::new(),
             switching_branches: HashSet::new(),
             copied_code: None,
@@ -7137,14 +7141,151 @@ mod input_tests {
             let run = json!({"command":"app.quit", "args":{"argv":["sh"]}});
             for (name, args) in [("orchestrator.run", run), ("orchestrator.set", json!({"terminal":"t1"})), ("orchestrator.clear", json!(null)), ("canvas.close_focused", json!(null))] {
                 let reply = this.control(json!({"do": name, "args": args}), crate::caller::Source::Agent("t1".into()), window, cx);
-                assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the person")), "{name}: {reply}");
+                assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the user")), "{name}: {reply}");
             }
             // The rest is checked as it is with the orchestrator on.
-            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t9"}), window, cx).unwrap()["error"].is_string());
+            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t9"}), window, cx).unwrap()["asked"].is_string());
             assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t1"}), window, cx).is_none());
             // A caller that is no agent is the person at a shell.
             assert!(this.gate("t9", "orchestrator.clear", &json!(null), window, cx).is_none());
         });
+    }
+
+    const OWN: &str = "window::canvas_view::input_tests::agent_rules";
+
+    #[test]
+    fn agents_are_free_on_their_own_and_ask_for_the_rest() { in_own_process(OWN); }
+
+    #[gpui::test]
+    fn agent_rules(cx: &mut TestAppContext) {
+        if !running_alone(OWN) { return; }
+        use crate::caller::Source;
+        use serde_json::Value;
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes.retain(|p| p.id == "t1");
+            this.canvas_state.doc.panes.push(serde_json::from_value(json!({"id":"t2","kind":"terminal","props":{"size":[400,250]},"rect":[600,120,400,250],"z":0})).unwrap());
+            for t in ["t1", "t2"] { this.live.insert(t.into(), json!({"state":"live","cwd":"/work/app","program":{"agent":true,"key":"claude"},"labels":{}})); }
+            // Sends one command as an agent, holding the reply as the socket does.
+            let send = |this: &mut AppWindow, caller: &str, name: &str, args: Value, window: &mut Window, cx: &mut Context<AppWindow>| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                this.held_reply = Some(tx);
+                let now = this.control(json!({"do":name,"args":args}), Source::Agent(caller.into()), window, cx);
+                this.held_reply = None;
+                (now, rx)
+            };
+            let asks = |this: &AppWindow, caller: &str, name: &str, args: Value| this.may_run(caller, name, &args).map(|(_, ask)| ask);
+            for (me, other) in [("t1", "t2"), ("t2", "t1")] {
+                for (name, args) in [("canvas.pane_read", json!({"pane":other})), ("terminal.park", json!({"terminal":other})), ("quote.send", json!({"terminal":other,"text":"x"}))] {
+                    assert_eq!(asks(this, me, name, args.clone()), Ok(true), "{me} {name}");
+                    let own: Value = serde_json::from_str(&args.to_string().replace(other, me)).unwrap();
+                    assert_eq!(asks(this, me, name, own), Ok(false), "{me} {name} own");
+                }
+            }
+            assert!(this.asks.is_empty(), "checking asks nobody");
+            // Without a name the handler would take the user's selection.
+            for name in ["canvas.browser_reload", "terminal.paste"] {
+                let (now, _) = send(this, "t1", name, json!({}), window, cx);
+                assert!(now["error"].as_str().is_some_and(|e| e.contains("name the pane")), "{name}: {now}");
+            }
+            assert!(send(this, "t1", "canvas.close", json!({"terminals":["t1"],"dont_ask":true}), window, cx).0["error"].is_string());
+
+            // What an agent opens is its own, and not the other's.
+            let (opened, _) = send(this, "t1", "canvas.note_new", json!({}), window, cx);
+            let note = opened["pane"].as_str().unwrap_or_else(|| panic!("{opened}")).to_owned();
+            this.canvas_state.doc.wires.clear();
+            assert_eq!(asks(this, "t1", "canvas.pane_read", json!({"pane":note})), Ok(false));
+            assert_eq!(asks(this, "t2", "canvas.pane_read", json!({"pane":note})), Ok(true));
+            // Opening a file another pane already shows would move that pane: it is a target.
+            let file = std::env::temp_dir().join(format!("canopy-rules-{}.md", std::process::id()));
+            std::fs::write(&file, "x").unwrap();
+            let shown = json!({"kind":"file","path":file.to_str().unwrap()});
+            assert_eq!(asks(this, "t1", "canvas.pane_new", shown.clone()), Ok(false));
+            this.run_as("canvas.pane_new", shown.clone(), true, window, cx);
+            assert_eq!(asks(this, "t1", "canvas.pane_new", shown), Ok(true));
+            let _ = std::fs::remove_file(file);
+            // A wire gives the pane, not the life of a terminal the agent did not start.
+            assert!(this.canvas_state.doc.connect("t1", "t2"));
+            assert_eq!(asks(this, "t2", "terminal.park", json!({"terminal":"t1"})), Ok(false));
+            assert_eq!(asks(this, "t2", "terminal.kill", json!({"terminal":"t1"})), Ok(true));
+            this.canvas_state.doc.wires.clear();
+
+            // Asked, then a yes with Always allow: it runs, and only that is remembered.
+            let before = this.canvas_state.doc.panes.iter().find(|p| p.id == "t2").unwrap().rect.array();
+            let move_t2 = json!({"pane":"t2","x":100,"y":600});
+            let (now, rx) = send(this, "t1", "canvas.pane_move", move_t2.clone(), window, cx);
+            assert!(now["asked"].is_string(), "{now}");
+            assert_eq!(rx.try_recv().unwrap(), json!({"waiting": true}));
+            assert_eq!(this.canvas_state.doc.panes.iter().find(|p| p.id == "t2").unwrap().rect.array(), before);
+            let id = this.overlays.last().unwrap().id.clone();
+            let yes = json!({"command":"canvas.pane_move","args":move_t2,"ask":id,"dont_ask":true});
+            assert!(this.run_as("orchestrator.run", yes, true, window, cx).get("error").is_none());
+            assert_eq!(rx.try_recv().unwrap()["approved"], true);
+            assert_ne!(this.canvas_state.doc.panes.iter().find(|p| p.id == "t2").unwrap().rect.array(), before);
+            assert_eq!(this.person.agents_allow.iter().cloned().map(String::from).collect::<Vec<_>>(), ["claude@/work/app: canvas.pane_move t2"]);
+            assert!(this.person.orchestrator_allow.is_empty() && this.asks.is_empty());
+            let (again, _) = send(this, "t1", "canvas.pane_move", json!({"pane":"t2","x":100,"y":900}), window, cx);
+            assert_eq!(again.get("error"), None, "{again}");
+            assert!(this.asks.is_empty(), "allowed: not asked again");
+            // Not another command, target or folder.
+            for (name, args) in [("canvas.pane_resize", json!({"pane":"t2","width":500,"height":300})), ("canvas.pane_move", json!({"pane":note,"x":1,"y":1}))] {
+                let caller = if args["pane"] == "t2" { "t1" } else { "t2" };
+                send(this, caller, name, args, window, cx);
+            }
+            this.live.get_mut("t1").unwrap()["cwd"] = json!("/work/other");
+            send(this, "t1", "canvas.pane_move", json!({"pane":"t2","x":1,"y":1}), window, cx);
+            assert_eq!(this.asks.len(), 3);
+        });
+    }
+
+    const REUSE: &str = "window::canvas_view::input_tests::free_pane_reuse";
+
+    #[test]
+    fn a_free_page_is_offered_to_one_agent_at_a_time() { in_own_process(REUSE); }
+
+    #[gpui::test]
+    fn free_pane_reuse(cx: &mut TestAppContext) {
+        if !running_alone(REUSE) { return; }
+        use crate::caller::Source;
+        use serde_json::Value;
+        let (view, cx) = panes(cx);
+        let open = |who: &str| json!({"kind":"browser","wire":who,"place":"canvas","reuse":true});
+        let send = move |this: &mut AppWindow, who: &str, window: &mut Window, cx: &mut Context<AppWindow>| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            this.held_reply = Some(tx);
+            let now = this.control(json!({"do":"canvas.pane_new","args":open(who)}), Source::Agent(who.into()), window, cx);
+            this.held_reply = None;
+            (now, rx)
+        };
+        for yes in [true, false] {
+            let (free, id, rx) = view.update_in(cx, |this, window, cx| {
+                this.canvas_state.doc.panes.retain(|p| p.id == "t1");
+                this.canvas_state.doc.wires.clear();
+                for t in ["t1", "t2"] { this.live.insert(t.into(), json!({"state":"live","cwd":"/work/app","program":{"agent":true,"key":"claude"},"labels":{}})); }
+                let free = this.run_as("canvas.pane_new", json!({"kind":"browser","place":"canvas"}), true, window, cx)["pane"].as_str().unwrap().to_owned();
+                let (_, rx) = send(this, "t1", window, cx);
+                assert_eq!(rx.try_recv().unwrap(), json!({"waiting": true}));
+                let id = this.overlays.last().unwrap().id.clone();
+                // The pane is spoken for: a second agent gets its own, and is not asked.
+                let (now, _) = send(this, "t2", window, cx);
+                assert!(now["pane"].as_str().is_some_and(|p| p != free), "{now}");
+                assert_eq!(this.asks.len(), 1);
+                if yes {
+                    let run = json!({"command":"canvas.pane_new","args":open("t1"),"ask":id});
+                    assert!(this.run_as("orchestrator.run", run, true, window, cx).get("error").is_none());
+                } else {
+                    this.close_overlay(&id, window, cx);
+                }
+                (free, id, rx)
+            });
+            cx.run_until_parked();
+            view.update_in(cx, |this, _, _| {
+                let answer: Value = rx.try_recv().unwrap();
+                assert!(this.asks.is_empty(), "{id}");
+                assert_eq!(answer["pane"].as_str() == Some(free.as_str()), yes, "{answer}");
+                assert_eq!(crate::wire::neighbors(&this.canvas_state.doc.wires, &free).iter().any(|p| p == "t1"), yes);
+            });
+        }
     }
 
     const SOURCES: &str = "window::canvas_view::input_tests::callers_are_placed";
@@ -7208,7 +7349,8 @@ mod input_tests {
             assert!(!may("wire.connect", json!({"a":"t1","b":"t2"})) && !may("wire.connect", json!({"a":"t2","b":"t1"})) && !may("wire.connect", json!({"a":"t2","b":"t3"})));
             assert!(may("canvas.pane_new", json!({"kind":"browser","wire":"t1"})) && !may("canvas.pane_new", json!({"kind":"browser","wire":"t2"})));
             // A mod's command is held to the panes it names.
-            assert!(may("quick-commands.run", json!({"name":"api","terminal":"t1"})) && may("quick-commands.run", json!({"name":"api"})));
+            assert!(may("quick-commands.run", json!({"name":"api","terminal":"t1"})));
+            assert!(!may("quick-commands.run", json!({"name":"api"})), "nothing named: the user is asked");
             assert!(!may("quick-commands.run", json!({"name":"api","terminal":"t2"})));
         });
     }
@@ -7814,6 +7956,8 @@ mod input_tests {
             this.documents.get_mut("").unwrap().available = true;
             // The fixture's file panes name missing files, whose errors would fill the replies.
             this.canvas_state.doc.panes.retain(|p| p.terminal().is_some());
+            // The user's clone: an agent is asked about making one.
+            assert_eq!(this.run_as("mod.clone", json!({"name": "confirm", "as": "mine"}), true, window, cx)["error"], Value::Null);
             let mut agent = |this: &mut AppWindow, name: &str, args: Value| this.control(json!({"do": name, "args": args}), crate::caller::Source::Agent("t1".into()), window, cx);
             let props = json!({"title": "Continue?", "command": {"name": "app.quit"}});
             let refused = |reply: Value| assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the user")), "{reply}");
@@ -7825,7 +7969,6 @@ mod input_tests {
             refused(agent(this, "canvas.pane_new", json!({"kind": "mod:confirm"})));
             refused(agent(this, "layout.set", json!({"layout": {"id": "root", "type": "block", "content": {"mod": "confirm", "props": props}}})));
             // A clone runs props the same way, and so does the copy an edited one moves to.
-            assert_eq!(agent(this, "mod.clone", json!({"name": "confirm", "as": "mine"}))["error"], Value::Null);
             refused(agent(this, "tab.new", json!({"mod": "mine", "props": props})));
             let own = serde_json::from_value(json!({"id":"d1","kind":"mod:confirm","props":{},"rect":[0,0,200,100],"z":1})).unwrap();
             this.canvas_state.doc.panes.push(own);

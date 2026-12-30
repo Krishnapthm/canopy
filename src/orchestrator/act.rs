@@ -13,7 +13,7 @@ use crate::sim::Device;
 use crate::tier::{self, Confirm, Effect, Gate, Origin, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
-const NEVER_SET: &[&str] = &["app.core"];
+const NEVER_SET: &[&str] = &["app.core", "agents.allow"];
 /// Sections it never writes: `simulator` decides what agents may do to a real phone.
 const NEVER_SET_SECTIONS: &[&str] = &["simulator"];
 /// Sections that change what agents may do or where data goes: setting one asks the user first.

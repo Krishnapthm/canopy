@@ -638,14 +638,16 @@ The main ones:
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
   may send, wait or read), `agent.send {terminal, text}` (types the text and presses Enter; same rule as send) and
   `canvas.expect {pane, loaded?, status?, title?, url?, text?, within?}` (waits until the pane is as described,
-  up to `within` seconds, default 10, at most 120). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
-  checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
-  peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
-  from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
-  Only the orchestrator or the person may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
-  `canvas.browser_clear`, `canvas.browser_cookies` and `canvas.pdf_clear`. `canvas.browser_tab_close` and
-  `canvas.sim_shutdown` need the pane wired to you; name it with `pane`. A command that asks the person names
-  its target in the question, so `canvas.close` with no target is refused then.
+  up to `within` seconds, default 10, at most 120). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`). The orchestrator
+  may run every command but the user's own. Every other agent runs at once what acts on its own panes and terminals (itself, what
+  it opened or spawned) and on panes wired to it, what only opens something, and what only changes the view. Anything else asks
+  the user first (the command waits for the answer): another's pane or terminal, reading it included, closing a wired terminal you
+  did not spawn, and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
+  focused pane is refused: name it. `agents.confirm` and `agents.allow` tune this. These rules guard agents from mistakes; they
+  are not a security boundary, since any process can use the socket and raw `hc` skips them.
+  Only the orchestrator or the user may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
+  `canvas.browser_clear`, `canvas.browser_cookies` and `canvas.pdf_clear`.
+  A command that asks names its target in the question, so `canvas.close` with no target is refused.
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
@@ -876,6 +878,8 @@ successful reload.
 - `agents.unknown_callers`: what a `canopy` command gets when it comes from a process outside Canopy's
   terminals, or detached from them (a daemon, a session started elsewhere). "refuse" (default) answers only
   `ping`, `status` and `commands`; "ask" puts each command to the user.
+- `agents.confirm`: when an agent's command asks the user first. `"outside"` (default): anything past its own and wired panes and terminals. `"destructive"`: that, and closing or ending anything, its own too. `"always"`: every change. The orchestrator follows `orchestrator.confirm`.
+- `agents.allow`: what agents do without asking, added by Always allow. One entry is one agent (program@folder), one command and its target: `["claude@/work/app: canvas.pane_read p4"]`. Only the user can change it; agents cannot.
 - `agents.hook_trust`: "review" (default) lets the agent ask the user to trust Canopy's hooks (Codex: `/hooks`). "bypass" passes the agent's trust-bypass flag to sessions Canopy starts; for Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking.
 - `brain.active`: the brain the orchestrator chat starts with (default `"claude"`): a `[brains.<name>]` profile, or a programs.json key that has a `headless` entry (`claude`, `codex`). A change applies on the next turn, no restart.
 - `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). The active brain is skipped if the list names it, so `brain.active = "codex"` alone is valid.

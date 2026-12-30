@@ -4847,7 +4847,7 @@ impl AppWindow {
             }
             let o = self.overlays.remove(i);
             // A question closed without a yes is a no.
-            if let Some(ask) = self.asks.remove(&o.id) { self.answer_ask(ask, None, window, cx); }
+            if let Some(ask) = self.asks.remove(&o.id) { self.ask_closed(ask, window, cx); }
             if self.win_drag.as_ref().is_some_and(|d| d.id == o.id) {
                 self.win_drag = None;
             }
@@ -5039,9 +5039,7 @@ impl AppWindow {
             };
             if let Some(stopped) = stopped { return stopped; }
             self.control_caller = source.terminal().map(str::to_owned);
-            let agent = self.lease_agent().is_some();
-            let refused = self.device_gate(name, &args, agent).or_else(|| self.lease_gate(name, &args, window, cx));
-            let reply = refused.unwrap_or_else(|| self.run_as(name, args.clone(), false, window, cx));
+            let reply = self.run_checked(name, args, window, cx);
             self.control_caller = None;
             return reply;
         }

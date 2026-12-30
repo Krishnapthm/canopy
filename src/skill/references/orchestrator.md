@@ -38,9 +38,9 @@ run there. It names the command and ids, not the result, so check the result you
 ## Tier-checked messaging
 
 Use `canopy send <terminal> <text>`, `canopy wait <terminal>` and `canopy read <terminal> [--lines n]`,
-never raw `hc send|wait|read`, which skips the check that you may act on that terminal: one you spawned
-(transitively), one wired to you, or any if you are the orchestrator. A refusal names the rule and the fix.
-Tiers guard you from mistakes; they are not a security boundary.
+never raw `hc send|wait|read`, which skips the check that you may act on that terminal. One you spawned
+(transitively) or one wired to you runs at once, as does any if you are the orchestrator; another one asks the user.
+These rules guard you from mistakes; they are not a security boundary.
 
 ## Verifying with helpers
 
