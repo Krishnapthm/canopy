@@ -70,6 +70,7 @@ These rules hold with `orchestrator.enabled = false` too.
 Some commands decide something for you or destroy something that does not come back, so agents cannot run them just because they can reach canopy:
 
 - Only you: approve a plan, ask for changes to it, or open its grid.
+- Only you: edit, delete or send all comments, delete an annotation comment, put text in the orchestrator's prompt box, reorder tabs and enter full screen.
 - Only you: choose a phone, wire an agent to it, and set what agents may do on a [device](simulator#control).
 - Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
 - Also an agent wired to the pane: close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.

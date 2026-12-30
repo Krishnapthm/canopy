@@ -36,6 +36,7 @@ use file_view::{FileHost, FileMode};
 use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
+pub(super) mod ui_commands;
 mod orchestrator;
 mod run;
 pub(in crate::window) use run::Runs;
@@ -6266,7 +6267,7 @@ impl AppWindow {
                 .children(plan_preview.and_then(|path| self.plan_decision(path, cx)))
                 .children(modes)
                 .when_some(ask, |d, path| {
-                    let ask = self.act(cx, move |this, (): (), window, cx| this.ask_orchestrator(&format!("@{path} "), window, cx));
+                    let ask = self.act(cx, move |this, (): (), window, cx| this.run("chat.draft", json!({"text": format!("@{path} ")}), window, cx));
                     d.child(ai_elements::Button::new("panel-ask").variant(ai_elements::Variant::Ghost).size(ai_elements::ButtonSize::Sm).has_icon()
                         .child(ai_elements::Icon::new("icons/quote.svg")).child("Ask about file").on_click(move |_, window, cx| ask((), window, cx)))
                 })

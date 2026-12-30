@@ -619,7 +619,7 @@ The main ones:
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
 - Device leases and reports (see `docs/site/content/verification.md`): `canvas.pane_lease {pane}` and
   `canvas.pane_release {pane}` (a simulator or browser pane has at most one agent holder, kept in memory; while it
-  is held, every other agent is refused `canvas.sim_input`, `canvas.sim_home`, `canvas.sim_shutdown`, `canvas.pane_open`
+  is held, every other agent is refused `canvas.sim_input`, `canvas.sim_home`, `canvas.sim_point`, `canvas.browser_wake`, `canvas.sim_shutdown`, `canvas.pane_open`
   and the browser tab_new/select/close, back, forward, reload, home and viewport commands, with an error naming the holder; `read` and
   `shot` never need it; the person and the orchestrator are never refused and may release any lease; a lease ends on
   release, when the holder's terminal exits, or after `verify.lease_timeout` seconds without it driving the pane) and
@@ -672,6 +672,15 @@ The main ones:
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
   `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app).
   Pass `into` to copy or move into a folder using the first available name.
+- What a click or drag does: `canvas.select {panes}`, `canvas.pane_move {pane, x, y}` and
+  `canvas.pane_resize {pane, width, height}` (canvas px, a pane wired to you or yours), `canvas.space_move
+  {space, x, y}` (the orchestrator), `canvas.enter {pane?}`, `canvas.pane_go {pane}` (bring it up wherever it is),
+  `canvas.visual_live {pane}`, `canvas.browser_wake {pane}`, `canvas.sim_point {pane, udid}`,
+  `changes.reveal {path}`, `pane.move {pane, target, edge?}` (layouts with tabs),
+  `panel.resize {side: "files"|"chat", px}`, `panel.spaces {open?}`, `panel.segment {name}` and
+  `panel.close_tab {pane}`. Only the person may run `chat.draft {text}`, `canvas.comments_send_all {to?}`,
+  `canvas.pane_comment_edit {target, id, text}`, `canvas.pane_comment_delete {target, id}`,
+  `canvas.annotate_delete {pane, index}`, `panel.move_tab {from, to}` and `window.fullscreen {on?}`.
 - Tabs: `tab.new {name?, space?, folder?, argv?, task?}` (argv: an
   agent to run, task: its first message). Agents run in your interactive
   shell (including fish), which stays open after the agent exits. A terminal

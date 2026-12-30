@@ -84,9 +84,11 @@ No arguments.
 
 ## `canvas.enter`
 
-Complete a keyboard connection, or expand the selected cell and leave canvas mode.
+Complete a keyboard connection, or expand a cell (pane, else the selected one) and leave canvas mode.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `pane` | no |
 
 ## `canvas.switch`
 
@@ -1229,13 +1231,14 @@ Show a tab of this space: a file path, pane:&lt;id>, or mod:&lt;kind> for that p
 
 ## `panel.close_tab`
 
-Close a file tab, asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it.
+Close a file tab (path) or a docked pane's tab (pane), asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it.
 
 | Argument | Required |
 |---|---|
-| `path` | yes |
+| `path` | no |
 | `confirmed` | no |
 | `generation` | no |
+| `pane` | no |
 
 ## `panel.editor`
 
@@ -1905,6 +1908,181 @@ No arguments.
 Show all apps (macOS).
 
 No arguments.
+
+## `canvas.select`
+
+Select these canvas panes and give the canvas the keyboard. An empty list clears the selection.
+
+| Argument | Required |
+|---|---|
+| `panes` | yes |
+
+## `canvas.pane_move`
+
+Move a pane's top left corner to x, y in canvas px (screen px when pinned), with one undo step. A pane in a grid moves the grid.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `x` | yes |
+| `y` | yes |
+
+## `canvas.space_move`
+
+Move a space's card to x, y in canvas px.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `x` | yes |
+| `y` | yes |
+
+## `canvas.pane_resize`
+
+Resize a pane to width by height, as dragging its corner does; its kind's smallest size still applies.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `width` | yes |
+| `height` | yes |
+
+## `canvas.pane_go`
+
+Bring a pane up wherever it is, as picking it in the pane list does: its tab, its grid cell, or fitted on the canvas.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `canvas.visual_live`
+
+Open a visual pane's drawing live, as double-clicking it does (visuals.open_live says where).
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `canvas.browser_wake`
+
+Load a resting browser pane's page again. For the user the page is also entered.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `canvas.sim_point`
+
+Choose the device a sim pane shows: a simulator's udid or "booted".
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `udid` | yes |
+
+## `canvas.annotate_delete`
+
+Delete one comment of the annotation open on a pane; undo brings it back. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `index` | yes |
+
+## `canvas.comments_send_all`
+
+Send every waiting comment of the shown space to an agent (to, else the one they all go to). Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `to` | no |
+
+## `canvas.pane_comment_edit`
+
+Save one comment's text. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `target` | yes |
+| `id` | yes |
+| `text` | yes |
+
+## `canvas.pane_comment_delete`
+
+Delete one comment. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `target` | yes |
+| `id` | yes |
+
+## `changes.reveal`
+
+Show a changed file in the Changes tab and scroll to it. path is as the Changes segment lists it.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+
+## `chat.draft`
+
+Put text in the orchestrator's prompt box, after what is there, without sending it. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `text` | yes |
+
+## `pane.move`
+
+In a layout with tabs, move a pane to one side of another pane (edge), or without edge swap them.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `target` | yes |
+| `edge` | no |
+
+## `panel.move_tab`
+
+Move a tab of the tab row to another place; numbers are as in canvas.tab. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `from` | yes |
+| `to` | yes |
+
+## `panel.resize`
+
+Set the width of the files column or the orchestrator.
+
+| Argument | Required |
+|---|---|
+| `side` | yes |
+| `px` | yes |
+
+## `panel.spaces`
+
+Expand or collapse the spaces strip (default: toggle).
+
+| Argument | Required |
+|---|---|
+| `open` | no |
+
+## `panel.segment`
+
+Show Files, Changes or Comments in the file column.
+
+| Argument | Required |
+|---|---|
+| `name` | yes |
+
+## `window.fullscreen`
+
+Enter or leave full screen (default: toggle). Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `on` | no |
 
 ## `window.close`
 

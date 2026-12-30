@@ -3671,6 +3671,7 @@ impl AppWindow {
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
+            name if canvas_view::ui_commands::NAMES.contains(&name) => self.ui_command(name, a, person, window, cx),
             "panel.close" | "canvas.tab" if !person && self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) => {
                 return self.fail("Save or discard the open Source draft first.");
             }
@@ -3783,7 +3784,10 @@ impl AppWindow {
             }
             "panel.close_tab" => {
                 if !person { return self.fail("only the person can close a file tab"); }
-                if let Some(path) = a["path"].as_str() {
+                if let Some(id) = a["pane"].as_str() {
+                    let Some(tab) = self.canvas_state.doc.panel.tabs.iter().find(|saved| saved.pane_id().is_some_and(|p| p == id)).cloned() else { return self.fail(format!("pane {id} has no tab")) };
+                    self.close_panel_tab(&tab, window, cx);
+                } else if let Some(path) = a["path"].as_str() {
                     let tab = canvas::PanelTab::doc(path.to_owned());
                     let state = &mut self.canvas_state;
                     let Some(saved) = state.doc.panel.tabs.iter().find(|saved| **saved == tab).cloned() else { return };

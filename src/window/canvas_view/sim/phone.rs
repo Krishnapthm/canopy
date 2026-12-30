@@ -335,7 +335,7 @@ impl AppWindow {
                 .child(div().text_size(px(12.)).text_color(muted()).child(say))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .when(ready, |d| d.cursor_pointer().hover(|s| s.bg(c("hover"))).on_click(cx.listener(move |this, _, window, cx| {
-                    if let Err(e) = this.point_sim(&pane, Some(Target::Udid(udid.clone())), window, cx) { this.command_error("Choose device", &e, window, cx); }
+                    this.run("canvas.sim_point", json!({"pane": pane, "udid": udid}), window, cx);
                 })))
         };
         let mut list = div().id(SharedString::from(format!("sim-{pane}-list"))).size_full().overflow_y_scroll().p(px(4.)).bg(c("canvas"));

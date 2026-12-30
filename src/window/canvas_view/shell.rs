@@ -10,6 +10,7 @@ use crate::layout::Shell;
 use crate::settings::{SpacesTool, ToolsOpen};
 use super::scaled::Picture;
 use super::surface::Placement;
+use super::ui_commands::Column;
 use crate::menu::Item;
 use gpui_base::{Easing, Transition, transition};
 use ai_elements::{Button as IconButton, Label, OnSurface, Resizer, ScrollFade, Side, Status, StatusDot, Tab, TabStrip, Tokens, u};
@@ -305,6 +306,22 @@ impl AppWindow {
         if self.canvas_state.doc.panel.strip_open { STRIP_OPEN } else { self.person.spaces_width }
     }
 
+    /// A drag of a column's inner edge, and `panel.resize`.
+    pub(super) fn resize_column(&mut self, column: Column, width: f32, window: &mut Window, cx: &mut Context<Self>) {
+        match column {
+            Column::Files => {
+                // The center keeps its room: the drag stops instead of closing the column under the pointer.
+                let spare = f32::from(window.viewport_size().width) - self.shell.strip.and_then(|s| s.width).unwrap_or(0.)
+                    - self.orchestrator_width(window).unwrap_or(0.) - MIN_CENTER * scale();
+                let [least, most] = FILES_RANGE.map(|n| n * scale());
+                self.canvas_state.doc.panel.tree_width = Some(width.min(spare).min(most).max(least));
+            }
+            Column::Chat => self.canvas_state.doc.orchestrator.width = Some(width.clamp(super::surface::WIDTH[0], super::surface::WIDTH[1])),
+        }
+        self.canvas_changed(cx);
+        cx.notify();
+    }
+
     fn files_width(&self) -> f32 {
         let [min, max] = FILES_RANGE.map(|n| n * scale());
         self.canvas_state.doc.panel.tree_width.unwrap_or(FILES * scale()).clamp(min, max)
@@ -483,14 +500,7 @@ impl AppWindow {
             let range = FILES_RANGE.map(|n| n * scale());
             let edge = Place { left: Some(at.left.unwrap_or(0.) + width), width: None, ..at };
             edge.on(div()).when(floats, |d| d.pt(u(21.)).pb(u(15.))).child(Resizer::new("files-resize", Side::Left, width, range[0]..=range[1])
-                .on_resize(self.act(cx, move |this, width: f32, window, cx| {
-                    // The center keeps its room: the drag stops instead of closing the column under the pointer.
-                    let spare = f32::from(window.viewport_size().width) - this.shell.strip.and_then(|s| s.width).unwrap_or(0.)
-                        - this.orchestrator_width(window).unwrap_or(0.) - MIN_CENTER * scale();
-                    this.canvas_state.doc.panel.tree_width = Some(width.min(spare).max(range[0]));
-                    this.canvas_changed(cx);
-                    cx.notify();
-                })))
+                .on_resize(self.act(cx, |this, width: f32, window, cx| this.resize_column(Column::Files, width, window, cx))))
         }));
         let surface = if floats { side.left.map(|at| self.region("left", at.on(div()).surface(&surfaces.panel, rem))) } else { None };
         let head = side.head.map(|at| self.region("head", at.on(div())).border_b_1().border_color(border)
@@ -680,11 +690,7 @@ impl AppWindow {
         list = list.child(item("canvas-space-new".into(), icon("icons/plus.svg"), "New".into(), false, false, 0, cx)
             .tooltip(strip_tooltip("New space".into(), Some("space.new")))
             .on_click(cx.listener(|this, _, window, cx| this.run_key("space.new", json!({}), window, cx))));
-        let expand = self.act(cx, |this, (): (), _, cx| {
-            this.canvas_state.doc.panel.strip_open ^= true;
-            this.canvas_changed(cx);
-            cx.notify();
-        });
+        let expand = self.act(cx, |this, (): (), window, cx| this.run("panel.spaces", json!({}), window, cx));
         let line = Tokens::of(cx).border;
         let head = if floats { div().flex_none().h(u(7.)) } else {
             self.window_drag(div().flex_none().h(u(settings::get().shell.top)).mb(u(STRIP_HEAD_GAP)).border_b_1().border_color(line), cx)
@@ -718,7 +724,7 @@ impl AppWindow {
             .map(|d| if on { d.bg(selected) } else { d.hover(|d| d.bg(hover)) })
             .relative().child(self.measured(format!("strip-tool:{USAGE_POPUP}")))
             .on_hover(cx.listener(|this, over: &bool, window, cx| this.hover_tool(USAGE_POPUP, *over, window, cx)))
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_tool_popup(USAGE_POPUP, window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.run("usage.open", json!({}), window, cx)))
             .children(self.usage.iter().map(|reading| {
                 let program = crate::programs::of(Some(&reading.agent), &[]);
                 let used = reading.most_used();
@@ -739,7 +745,7 @@ impl AppWindow {
             Activity::Running | Activity::Idle => None,
         };
         let on = self.overlays.iter().any(|overlay| overlay.id == QUICK_POPUP);
-        let toggle = self.act(cx, |this, (): (), window, cx| this.toggle_tool_popup(QUICK_POPUP, window, cx));
+        let toggle = self.act(cx, |this, (): (), window, cx| this.run("quick_commands.open", json!({}), window, cx));
         div().flex().flex_none().items_center().h(u(TOOL)).px(u(8.)).when(!open, |d| d.justify_center())
             .child(div().id("strip-quick").relative().debug_selector(|| "strip-quick".into())
                 .child(self.measured(format!("strip-tool:{QUICK_POPUP}")))
@@ -783,13 +789,19 @@ impl AppWindow {
             };
             let (open, close) = (tab.clone(), tab.clone());
             let open = self.act(cx, move |this, (): (), window, cx| this.select_panel_tab(open.clone(), window, cx));
-            let close = self.act(cx, move |this, (): (), window, cx| this.close_panel_tab(&close, window, cx));
+            let close = self.act(cx, move |this, (): (), window, cx| {
+                let args = match &close {
+                    canvas::PanelTab::Pane(id) => json!({"pane": id}),
+                    canvas::PanelTab::File { path, .. } => json!({"path": path}),
+                };
+                this.run("panel.close_tab", args, window, cx);
+            });
             tabs.push(Tab::new(format!("panel-tab-{key}"), label).icon(icon)
                 .dirty(tab.file().is_some_and(|path| state.dirty.contains_key(path)))
                 .tooltip(move |window, cx| tooltip(window, cx))
                 .on_click(move |window, cx| open((), window, cx)).on_close(move |window, cx| close((), window, cx)));
         }
-        let reorder = self.act(cx, move |this, (from, to): (usize, usize), _, cx| this.move_panel_tab(from - fixed, to - fixed, cx));
+        let reorder = self.act(cx, |this, (from, to): (usize, usize), window, cx| this.run("panel.move_tab", json!({"from": from + 1, "to": to + 1}), window, cx));
         let files_hidden = !floats && !self.files_shown();
         let show = self.act(cx, |this, (): (), window, cx| this.run("panel.tree", json!({"on":true}), window, cx));
         let row = self.window_drag(div().size_full().flex().items_center().gap(u(2.)), cx)

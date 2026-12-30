@@ -10,7 +10,7 @@ use crate::layout::Titlebar;
 use ai_elements::{Button, OnSurface as _, Panel, Resizer, Side, Tokens, u};
 
 /// The narrowest and widest the surface gets, px (`orchestrator.width` has the same range).
-const WIDTH: [f32; 2] = [320., 900.];
+pub(super) const WIDTH: [f32; 2] = [320., 900.];
 /// What the surface always leaves beside it. A window too narrow for both is all surface.
 const MIN_CANVAS: f32 = 480.;
 
@@ -164,11 +164,8 @@ impl AppWindow {
         let over = |surface: Stateful<Div>| surface.absolute().inset_0().occlude().bg(panel.background);
         let Some(width) = width else { return row.child(layout).child(over(surface(column))).into_any_element() };
         let most = WIDTH[1].min(f32::from(window.viewport_size().width) - MIN_CANVAS).max(WIDTH[0]);
-        let edge = Resizer::new("orchestrator-resize", Side::Right, width, WIDTH[0]..=most).on_resize(self.act(cx, |this, width: f32, _, cx| {
-            this.canvas_state.doc.orchestrator.width = Some(width);
-            this.canvas_changed(cx);
-            cx.notify();
-        }));
+        let edge = Resizer::new("orchestrator-resize", Side::Right, width, WIDTH[0]..=most)
+            .on_resize(self.act(cx, |this, width: f32, window, cx| this.resize_column(super::ui_commands::Column::Chat, width, window, cx)));
         if floats {
             let unit = |n: f32| px(n * shell::scale());
             let gap = unit(panel.gap);

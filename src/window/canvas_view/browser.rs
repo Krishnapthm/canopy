@@ -699,7 +699,7 @@ impl AppWindow {
         let body = body.id(SharedString::from(format!("browser-{id}"))).cursor_pointer()
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.wake_browser(&id, window, cx);
+                this.run("canvas.browser_wake", json!({"pane": id}), window, cx);
             })).into_any_element();
         self.annotate_body(pane, body, layout.body_size(), cx)
     }
@@ -1700,7 +1700,7 @@ impl AppWindow {
     }
 
     /// The click on a resting page.
-    fn wake_browser(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn wake_browser(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let entering = self.canvas_state.entered() != Some(id);
         match self.wake_browser_result(id, window, cx) {
             Ok(()) => if !self.canvas_state.doc.docked(id) {

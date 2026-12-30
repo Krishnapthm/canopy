@@ -14,10 +14,10 @@ pub(super) enum Segment { Files, Changes, Comments }
 impl Segment {
     const ALL: [Self; 3] = [Self::Files, Self::Changes, Self::Comments];
     const KEY: &str = "files.segment";
-    fn parse(value: Option<&Value>) -> Self {
+    pub(super) fn parse(value: Option<&Value>) -> Self {
         match value.and_then(Value::as_str) { Some("changes") => Self::Changes, Some("comments") => Self::Comments, _ => Self::Files }
     }
-    fn name(self) -> &'static str { match self { Self::Files => "files", Self::Changes => "changes", Self::Comments => "comments" } }
+    pub(super) fn name(self) -> &'static str { match self { Self::Files => "files", Self::Changes => "changes", Self::Comments => "comments" } }
     fn label(self) -> &'static str { match self { Self::Files => "Files", Self::Changes => "Changes", Self::Comments => "Comments" } }
     fn current() -> Self { Self::parse(mods::shared(Self::KEY).as_ref()) }
     pub(super) fn show(self) { mods::set_shared(Self::KEY.into(), json!(self.name())); }
@@ -106,7 +106,7 @@ impl AppWindow {
             let count = match segment { Segment::Files => 0, Segment::Changes => changed, Segment::Comments => comments.len() };
             segments = if count > 0 { segments.counted(segment.label(), count) } else { segments.item(segment.label()) };
         }
-        let pick = self.act(cx, |_, ix: usize, _, cx| { Segment::ALL[ix].show(); cx.notify(); });
+        let pick = self.act(cx, |this, ix: usize, window, cx| this.run("panel.segment", json!({"name": Segment::ALL[ix].name()}), window, cx));
         let segments = segments.on_pick(pick).flex_none().mx(u(10.)).mt(u(2.)).mb(u(8.));
         let body = div().child(self.render_slot("canvas-tree", cx));
         div().flex_1().min_h_0().flex().flex_col().child(segments).map(|d| match shown {
