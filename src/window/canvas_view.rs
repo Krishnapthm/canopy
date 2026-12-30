@@ -6984,8 +6984,6 @@ mod input_tests {
     fn pane_focus_by_address(cx: &mut TestAppContext) {
         if !running_alone(FOCUS) { return; }
         let (view, cx) = panes(cx);
-        // The fixture's image pane names a missing file, which would fail for its own reason.
-        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
         for tiled in [false, true] {
             view.update_in(cx, |this, window, cx| {
                 if tiled { this.tile_canvas(true, window, cx); }
@@ -7085,8 +7083,6 @@ mod input_tests {
     fn an_asking_agent(cx: &mut TestAppContext) {
         if !running_alone(ASKS) { return; }
         let (view, cx) = panes(cx);
-        // The fixture's image pane names a missing file, which would fail for its own reason.
-        view.update(cx, |this, _| this.canvas_state.doc.panes.retain(|p| p.id == "t1"));
         view.update_in(cx, |this, window, cx| {
             this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{"canopy.role":"orchestrator"}}));
             let mut ask = |this: &mut AppWindow, command: &str, args: serde_json::Value| {
