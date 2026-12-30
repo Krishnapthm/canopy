@@ -22,7 +22,7 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
   on every start. When unsure of a name or argument, read them; do not guess.
 - The app home's `AGENTS.md` is the full guide; this page is the fast path.
 - Mods are trusted code: they can run programs and fetch URLs. Make only the mod
-  the person asked for.
+  the user asked for.
 
 ## The loop (do every step, every change)
 
@@ -253,5 +253,5 @@ The shipped `confirm` also takes `detail`, `panes`, `accept`, `cancel`, `destruc
   `.transition(...)`, which run natively and stop when hidden.
 - Colors come from `theme()` (`foreground`, `muted`, `dim`, `surface`, `canvas`,
   `accent`, `border`, ...), so the mod follows light and dark themes.
-- Show errors the person causes with `notify({ level: "error", ... })`, not only `console.log`.
-- `ctrl-alt-shift-escape` resets a layout or keys file that locked the person out.
+- Show errors the user causes with `notify({ level: "error", ... })`, not only `console.log`.
+- `ctrl-alt-shift-escape` resets a layout or keys file that locked the user out.

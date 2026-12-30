@@ -22,10 +22,10 @@ Make only the change asked for. Touch nothing else.
 - `canopy config` prints every setting with its default and explanation.
 - `canopy do app.theme --name canopy-dark` selects the default dark palette for the current layout.
   Use `canopy-light` for light.
-- Shipped layouts and mods belong to Canopy: copy first with
+- Shipped layouts and mods are Canopy's: copy first with
   `canopy do layout.clone --name docked` or `canopy do mod.clone --name toolbar`,
   then edit the copy.
-- `app.settings {section: "shortcuts"}` opens searchable keys for the person.
+- `app.settings {section: "shortcuts"}` opens searchable keys for the user.
 - `app.quit` exits Canopy while the core keeps terminals and agents running. On macOS,
   Canopy shows a menu bar icon while it is open.
   `app.run_in_background` (off by default) keeps a Dock tile after Quit while terminals run; its menu has **Open Canopy** and **Quit Completely** (stops the core, asks first).
@@ -79,4 +79,4 @@ from the plugin; Codex discovers it in `~/.agents/skills/canopy/`.
 
 Canopy never writes project or global `AGENTS.md` or `CLAUDE.md` files. An old
 marked block (`<!-- canopy:begin -->` ... `<!-- canopy:end -->`) in a project's
-file is the person's: never add, edit or remove one unless they ask.
+file is the user's: never add, edit or remove one unless they ask.
