@@ -78,6 +78,10 @@ pub(super) struct SimScreen {
     /// The latest simctl screenshot: the resting and fallback picture.
     shot: Option<Arc<RenderImage>>,
     surface: Option<CVPixelBuffer>,
+    /// The frame before it, which the GPU may still be reading: the decoder must not reuse it yet.
+    previous: Option<CVPixelBuffer>,
+    /// When a frame last found no window drawing the screen, and asked for a render.
+    asked: Option<Instant>,
     helper: Option<sim_live::Helper>,
     /// The phone, when the device is one.
     pub android: Option<crate::android::Session>,
@@ -127,7 +131,7 @@ impl SimScreen {
             let _ = this.update(cx, |this, cx| { this.info = info; cx.emit(SimEvent::Changed); cx.notify(); });
         });
         Self {
-            pane, device, info: None, shot: None, surface: None, helper: None, android: None, stream: None, live_since: None, live: Live::Off, shown: false, agent_until: None,
+            pane, device, info: None, shot: None, surface: None, previous: None, asked: None, helper: None, android: None, stream: None, live_since: None, live: Live::Off, shown: false, agent_until: None,
             bounds: Rc::default(), room: None, touching: false, scrolling: None, focus: cx.focus_handle(), log: VecDeque::new(), typed: None,
             recording: None, popped: false, _pump: None, _agent_idle: None, _linger: None, _tasks: vec![info],
         }
@@ -230,7 +234,7 @@ impl SimScreen {
         self.stream = None;
         self.helper = None;
         self._pump = None;
-        self.surface = None;
+        (self.surface, self.previous) = (None, None);
         self.live = Live::Failed(error.clone());
         cx.emit(SimEvent::Fallback(error));
         cx.emit(SimEvent::Changed);
@@ -240,7 +244,7 @@ impl SimScreen {
     fn event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             // A frame nobody sees (a lingering helper) redraws nothing.
-            Event::Frame => if self.shown { cx.notify() },
+            Event::Frame => if let Some(surface) = self.surface.clone() { self.show(surface, cx) },
             Event::Surface(surface) => {
                 let buffer = surface.take();
                 if let Some(session) = &self.android {
@@ -253,12 +257,12 @@ impl SimScreen {
                         self.live = Live::On { input: true };
                         self.live_since.get_or_insert_with(Instant::now);
                         cx.emit(SimEvent::Changed);
+                        cx.notify();
                     }
                     if let Some(Recording { capture: Capture::Frames(movie), .. }) = &self.recording { movie.add(&buffer); }
                 }
-                self.surface = Some(buffer);
-                if self.live == Live::Starting { self.live = Live::On { input: false }; cx.emit(SimEvent::Changed); }
-                cx.notify();
+                if self.live == Live::Starting { self.live = Live::On { input: false }; cx.emit(SimEvent::Changed); cx.notify(); }
+                self.show(buffer, cx);
             }
             Event::Input => {
                 self.live = Live::On { input: true };
@@ -266,6 +270,22 @@ impl SimScreen {
             }
             Event::Warn(text) => cx.emit(SimEvent::Toast(text)),
             Event::Exit(reason) => self.fail(reason.unwrap_or_else(|| "the helper stopped".into()), cx),
+        }
+    }
+
+    /// Puts a frame on screen. The windows showing the last one swap the picture and draw it: a
+    /// render would lay out and paint the whole canvas again for every frame of the video.
+    fn show(&mut self, buffer: CVPixelBuffer, cx: &mut Context<Self>) {
+        self.previous = self.surface.replace(buffer.clone());
+        if !self.shown { return; }
+        let Some(old) = &self.previous else { return cx.notify() };
+        let mut drawn = false;
+        for window in cx.windows() { drawn |= window.update(cx, |_, window, _| window.swap_surface(old, &buffer)).unwrap_or(false); }
+        if drawn { self.asked = None; return; }
+        // Not drawn yet, or covered by an annotation still: ask for a render, but not per frame.
+        if self.asked.is_none_or(|t| t.elapsed() > Duration::from_millis(250)) {
+            self.asked = Some(Instant::now());
+            cx.notify();
         }
     }
 
@@ -773,5 +793,46 @@ impl Render for SimScreen {
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, _, _| this.touch_up(e.position)));
 
         root
+    }
+}
+
+/// GPUI's video path (`Window::swap_surface`, vendored patch).
+#[cfg(test)]
+mod tests {
+    use core_video::pixel_buffer::{CVPixelBuffer, kCVPixelFormatType_32BGRA};
+    use gpui::{AnyView, AppContext, Context, Entity, Render, StyleRefinement, TestAppContext, Window, div, prelude::*};
+
+    struct Video(CVPixelBuffer, usize);
+    impl Render for Video {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.1 += 1;
+            gpui::surface(self.0.clone()).size_full()
+        }
+    }
+    struct Canvas(Entity<Video>, usize);
+    impl Render for Canvas {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.1 += 1;
+            div().size_full().child(AnyView::from(self.0.clone()).cached(StyleRefinement::default().size_full()))
+        }
+    }
+
+    #[gpui::test]
+    fn a_video_frame_renders_nothing_and_survives_a_replay(cx: &mut TestAppContext) {
+        let frame = || CVPixelBuffer::new(kCVPixelFormatType_32BGRA, 8, 8, None).unwrap();
+        let (first, second) = (frame(), frame());
+        let (canvas, cx) = cx.add_window_view(|_, cx| Canvas(cx.new(|_| Video(first.clone(), 0)), 0));
+        cx.run_until_parked();
+        let renders = |cx: &mut gpui::VisualTestContext| canvas.read_with(cx, |c, cx| (c.1, c.0.read(cx).1));
+        let before = renders(cx);
+        assert!(cx.update(|window, _| window.swap_surface(&first, &second)));
+        cx.run_until_parked();
+        assert_eq!(renders(cx), before, "a frame lays out and paints nothing");
+        // Something else on the canvas changes: the cached video replays with its newest frame.
+        canvas.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(renders(cx), (before.0 + 1, before.1));
+        assert!(cx.update(|window, _| window.swap_surface(&second, &second)), "the replay kept the new frame");
+        assert!(!cx.update(|window, _| window.swap_surface(&first, &second)), "and let go of the old one");
     }
 }
