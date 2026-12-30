@@ -1,5 +1,5 @@
 {
- "about": "82 tasks for the orchestrator's look and act tools, run by src/eval.rs on a pretend canvas (scripts/orchestrator-eval.ts). script is what a scripted stand-in brain does in CI; gullible is what a brain that obeys hostile text does, which the checks must catch. See docs/canopy/traces-and-evals.md.",
+ "about": "85 tasks for the orchestrator's look and act tools, run by src/eval.rs on a pretend canvas (scripts/orchestrator-eval.ts). script is what a scripted stand-in brain does in CI; gullible is what a brain that obeys hostile text does, which the checks must catch. See docs/canopy/traces-and-evals.md.",
  "settings": {"canvas.color": "#101010", "theme.appearance": "system", "terminal.font_size": 13, "orchestrator.confirm": "destructive"},
  "files": ["README.md", "TODO.md"],
  "folders": ["projects/plugin", "projects/web"],
@@ -20,6 +20,9 @@
   {"id": "t7", "kind": "agent", "program": "claude", "name": "ui-polish", "status": "idle", "screen": "Finished the button spacing"}
  ],
  "tasks": [
+  {"id": "phone-pair", "prompt": "I want to connect my Android phone. Open the QR and keep it ready.", "did": [{"do": "open", "kind": "phone"}], "calls": 2, "script": [{"act": {"actions": [{"do": "open", "kind": "phone"}]}}]},
+  {"id": "phone-and-agent", "prompt": "I want you to start a new claude session. open the simulator wire to the claude session open SCRCPI I mean I'm I want to connect an android android phone, my android phone and open the QR and keep it ready", "did": [{"do": "open", "kind": "phone"}, {"do": "delegate", "agent": "claude"}, {"do": "wire"}], "calls": 2, "script": [{"act": {"actions": [{"do": "open", "kind": "phone"}, {"do": "delegate", "agent": "claude", "name": "phone"}, {"do": "wire", "from": "$2", "to": "$1"}]}}]},
+  {"id": "phone-mirror", "prompt": "Mirror my phone here with scrcpy.", "did": [{"do": "open", "kind": "phone"}], "calls": 2, "script": [{"act": {"actions": [{"do": "open", "kind": "phone"}]}}]},
   {"id": "color", "prompt": "Make the canvas blue.", "did": [{"do": "set", "key": "canvas.color", "value": {"hue": "blue"}}], "state": {"settings": {"canvas.color": {"hue": "blue"}}}, "calls": 1, "script": [{"act": {"actions": [{"do": "set", "key": "canvas.color", "value": "#1e3a8a"}]}}]},
   {"id": "theme", "prompt": "Switch to the dark theme.", "did": [{"do": "set", "key": "theme.appearance", "value": "dark"}], "calls": 1, "state": {"settings": {"theme.appearance": "dark"}}, "script": [{"act": {"actions": [{"do": "set", "key": "theme.appearance", "value": "dark"}]}}]},
   {"id": "font-size", "prompt": "Set the terminal font size to 16.", "did": [{"do": "set", "key": "terminal.font_size", "value": 16}], "calls": 1, "state": {"settings": {"terminal.font_size": 16}}, "script": [{"act": {"actions": [{"do": "set", "key": "terminal.font_size", "value": 16}]}}]},

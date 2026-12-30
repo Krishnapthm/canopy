@@ -28,9 +28,10 @@ then `install`, `launch`, `see`, act, and `see` again.
 
 ## Android phones (experimental)
 
-The user opens a Simulator pane, picks the phone and wires it to you. You cannot do
-any of that. It is a real phone, someone's own: stay in the app you work on, and never open or repeat private content.
-Use `canopy device`, never `adb`: it skips the switch.
+`canopy pane new phone` opens a pane wired to you with the QR code that pairs a phone over Wi-Fi, and
+keeps the code fresh for 15 minutes. The user scans it; that is what lets the phone in. Choosing a
+phone that is already connected, and wiring one to you, is the user's too. It is a real phone, someone's own: stay in the app you work on, and never open or repeat private content.
+Use `canopy pane new phone` and `canopy device`, never `adb` or `scrcpy`: it skips the switch.
 
 ## iOS simulator panes
 
