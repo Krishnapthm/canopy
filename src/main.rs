@@ -94,6 +94,7 @@ Usage:
   canopy ping                   report whether this terminal can reach its Canopy window by exit code
   canopy do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
   canopy run [steps.json]       run a JSON list of steps in one go (stdin without a file); --js [script.js] runs a script; --show <run> prints one
+  canopy test <file|folder>...  run each run file against a window on a test home; exit 1 when one fails
   canopy find <words...>        the commands that match, with their arguments
   canopy commands [--tools]     every command, its arguments, what it does (--tools: what an API brain's model is given)
   canopy status                 what the window shows, and any errors
@@ -211,6 +212,7 @@ fn main() {
     }
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "run") { std::process::exit(run::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "test") { std::process::exit(run::test::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "find") { std::process::exit(run::find_cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "device") { std::process::exit(device_cli::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "verify") { std::process::exit(verify::cli(&args[2..])); }

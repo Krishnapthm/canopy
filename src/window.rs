@@ -3690,6 +3690,7 @@ impl AppWindow {
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
             "canvas.expect" => self.expect(a, window, cx),
+            "ui.look" | "ui.press" => self.ui_test_command(name, a, window, cx),
             "canvas.tab" => {
                 let n = a["index"].as_u64().unwrap_or(0) as usize;
                 // A number key without a tab does nothing; an agent hears about it.
@@ -4999,6 +5000,8 @@ impl AppWindow {
             let body = format!("It is {other}; this window is {}. Reinstall or restart so both match.", crate::control::shown_build(crate::control::build()));
             self.toast(Toast { title: "The canopy command is another build".into(), body: Some(body), level: Level::Warning, action: None }, window, cx);
         }
+        // `canopy test` asks first, and runs nothing anywhere else.
+        if cmd.get("test_home").is_some() { return json!({ "test_home": crate::caller::test_home() }); }
         if let Some(terminal) = cmd.get("ping").and_then(Value::as_str) {
             return json!({ "live": self.live.contains_key(terminal) });
         }
@@ -5007,6 +5010,9 @@ impl AppWindow {
         if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
         // `canopy run` (control.rs): the check before a list runs, its result, and reading it back.
         if let Some(steps) = cmd.get("run_check") {
+            if cmd.get("test").is_some() && !crate::caller::test_home() {
+                return json!({"problems": ["canopy test only runs in a window on a test home"]});
+            }
             let script = cmd.get("script");
             let plan = self.run_check(steps, &source, script);
             let begins = plan["run"].is_string() && script.is_none_or(|s| s["run"].is_null());
@@ -7138,7 +7144,12 @@ mod tests {
     /// Runs `window::tests::<name>` alone in a test process of its own, on a
     /// fresh app home: a window takes process-wide things (the app home, the
     /// mods' request channel) that tests beside it would otherwise share.
-    pub(super) fn in_own_process(name: &str) {
+    pub(super) fn in_own_process(name: &str) { run_alone(name, &[]); }
+
+    /// [`in_own_process`] on a home the window takes for a test home (`caller::test_home`).
+    pub(super) fn in_test_home(name: &str) { run_alone(name, &[("CANOPY_TEST_HOME", "1")]); }
+
+    fn run_alone(name: &str, envs: &[(&str, &str)]) {
         // A counter, not the test name: macOS caps socket paths at 104 bytes and
         // the home holds canopy.sock under an already long temp dir.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -7153,6 +7164,7 @@ mod tests {
             .env("CANOPY_HOME", &home)
             .envs([("HOME", &user), ("USERPROFILE", &user)])
             .env("HERDR_TEST_WINDOW", name)
+            .envs(envs.iter().copied())
             .output()
             .unwrap();
         let _ = std::fs::remove_dir_all(&home);

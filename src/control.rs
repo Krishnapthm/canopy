@@ -168,6 +168,7 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
     let script = cmd.get("script");
     let mut check = json!({"run_check": cmd["run"]});
     if let Some(script) = script { check["script"] = script.clone(); }
+    if let Some(test) = cmd.get("test") { check["test"] = test.clone(); }
     let (mut plan, _) = ask(check, Duration::from_secs(10), false);
     let (Some(run), Ok(steps)) = (plan["run"].as_str().map(str::to_owned), serde_json::from_value::<Vec<crate::run::Step>>(plan["steps"].take())) else { return send(plan) };
     let limit = plan["timeout"].as_u64().unwrap_or(60);

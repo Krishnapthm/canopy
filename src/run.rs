@@ -4,6 +4,7 @@
 //! permission checked exactly like `canopy do`. docs/site/content/cli.md explains it.
 
 mod js;
+pub mod test;
 
 use crate::commands::{self, Arg, Command, Type, opt, req};
 use serde::{Deserialize, Serialize};
@@ -14,13 +15,13 @@ pub const MAX_STEPS: usize = 50;
 
 /// A short name for a registry command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Short { Open, Close, Rename, Read, Shot, List, Arrange, Group, Wire, Unwire, Send, Set, Go, Tap, Swipe, Type, Press, Expect }
+pub enum Short { Open, Close, Rename, Read, Shot, List, Arrange, Group, Wire, Unwire, Send, Set, Go, Tap, Swipe, Type, Press, Expect, Look, PressUi }
 
 const PANE: Arg = req("pane", Type::Pane);
 
 impl Short {
-    pub const ALL: [Short; 18] = [Self::Open, Self::Close, Self::Rename, Self::Read, Self::Shot, Self::List, Self::Arrange, Self::Group,
-        Self::Wire, Self::Unwire, Self::Send, Self::Set, Self::Go, Self::Tap, Self::Swipe, Self::Type, Self::Press, Self::Expect];
+    pub const ALL: [Short; 20] = [Self::Open, Self::Close, Self::Rename, Self::Read, Self::Shot, Self::List, Self::Arrange, Self::Group,
+        Self::Wire, Self::Unwire, Self::Send, Self::Set, Self::Go, Self::Tap, Self::Swipe, Self::Type, Self::Press, Self::Expect, Self::Look, Self::PressUi];
 
     pub fn word(self) -> &'static str {
         match self {
@@ -28,6 +29,7 @@ impl Short {
             Self::List => "list", Self::Arrange => "arrange", Self::Group => "group", Self::Wire => "wire", Self::Unwire => "unwire",
             Self::Send => "send", Self::Set => "set", Self::Go => "go", Self::Tap => "tap", Self::Swipe => "swipe",
             Self::Type => "type", Self::Press => "press", Self::Expect => "expect",
+            Self::Look => "look", Self::PressUi => "press_ui",
         }
     }
 
@@ -40,6 +42,7 @@ impl Short {
             Self::Arrange => "canvas.arrange", Self::Group => "group.set", Self::Wire => "wire.connect", Self::Unwire => "wire.remove",
             Self::Send => "agent.send", Self::Set => "config.set", Self::Go => "pane.focus",
             Self::Tap | Self::Swipe | Self::Type | Self::Press => "canvas.sim_input", Self::Expect => "canvas.expect",
+            Self::Look => "ui.look", Self::PressUi => "ui.press",
         }
     }
 
@@ -60,6 +63,8 @@ impl Short {
             Self::Swipe => const { &[PANE, req("x1", Type::Number), req("y1", Type::Number), req("x2", Type::Number), req("y2", Type::Number), opt("ms", Type::Whole)] },
             Self::Type => const { &[PANE, req("text", Type::Name)] },
             Self::Press => const { &[PANE, req("button", Type::Text)] },
+            Self::Look => const { &[opt("role", Type::Text), opt("label", Type::Text)] },
+            Self::PressUi => const { &[opt("id", Type::Id), opt("role", Type::Text), opt("label", Type::Text)] },
             Self::Expect => const { &[PANE, opt("loaded", Type::Flag), opt("status", Type::Text), opt("title", Type::Text), opt("url", Type::Text), opt("text", Type::Text), opt("within", Type::Number)] },
         }
     }
@@ -103,7 +108,7 @@ impl Short {
             }
             Self::List => { args.entry("lines").or_insert(json!(0)); }
             Self::Tap | Self::Swipe | Self::Type | Self::Press => { args.insert("action".into(), json!(self.word())); }
-            Self::Read | Self::Shot | Self::Arrange | Self::Group | Self::Wire | Self::Unwire | Self::Send | Self::Set | Self::Go | Self::Expect => {}
+            Self::Read | Self::Shot | Self::Arrange | Self::Group | Self::Wire | Self::Unwire | Self::Send | Self::Set | Self::Go | Self::Expect | Self::Look | Self::PressUi => {}
         }
         Ok((command, args))
     }
@@ -256,6 +261,8 @@ pub fn substitute(args: &Map<String, Value>, made: &[Value]) -> Result<Value, St
 
 /// The best eight commands for `words`, one line each. Short names rank first.
 pub fn find(words: &[String]) -> Vec<String> {
+    // The test commands work in a test home only, so only one lists them.
+    let test_home = crate::caller::test_home();
     let words: Vec<String> = words.iter().flat_map(|w| w.split_whitespace()).map(str::to_lowercase).collect();
     let covered: Vec<&str> = Short::ALL.iter().map(|s| s.command()).collect();
     let short = Short::ALL.iter().filter_map(|s| Some((s.word(), s.args(), commands::find(s.command())?.about, true)));
@@ -270,6 +277,7 @@ pub fn find(words: &[String]) -> Vec<String> {
         let args = args.iter().map(|a| format!("{}{}: {}", a.name, if a.required { "" } else { "?" }, a.ty.label())).collect::<Vec<_>>().join(", ");
         (matched > 0).then(|| ((std::cmp::Reverse(matched), !short, std::cmp::Reverse(score), name), format!("{name} {{{args}}} {first}.")))
     }).collect();
+    if !test_home { found.retain(|(_, line)| !["look ", "press_ui ", "ui."].iter().any(|name| line.starts_with(name))); }
     found.sort_by(|a, b| a.0.cmp(&b.0));
     found.into_iter().take(8).map(|(_, line)| line).collect()
 }

@@ -41,6 +41,7 @@ pub(super) mod activity;
 mod orchestrator;
 mod run;
 pub(in crate::window) use run::Runs;
+mod ui_test;
 pub(super) use orchestrator::{Ask, STARTER, UNKNOWN_CALLER, started_by};
 mod shell;
 mod surface;
@@ -5131,7 +5132,7 @@ impl AppWindow {
         let mark = frame.cell_tint(px(settings::ui_font_size() * layout.scale));
         #[cfg(target_os = "macos")]
         let rest = card.id.clone();
-        let card_element = div().id(SharedString::from(format!("preview-{}", card.id))).debug_selector(|| "pane-card".into()).absolute().left(px(px0)).top(px(py0))
+        let card_element = div().id(SharedString::from(format!("preview-{}", card.id))).debug_selector(|| "pane-card".into()).role(gpui::Role::Group).aria_label(title.clone()).absolute().left(px(px0)).top(px(py0))
                 .w(px(pw)).h(px(ph))
                 .flex().flex_col().text_size(rems(1.)).map(|d| Self::paint_pane(d, frame, layout.scale, cx)).map(|d| rounded(d, radii)).overflow_hidden()
                 .map(|d| self.as_cell(d, &card.id, cx))

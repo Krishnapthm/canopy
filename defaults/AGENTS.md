@@ -638,7 +638,9 @@ The main ones:
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
   may send, wait or read), `agent.send {terminal, text}` (types the text and presses Enter; same rule as send) and
   `canvas.expect {pane, loaded?, status?, title?, url?, text?, within?}` (waits until the pane is as described,
-  up to `within` seconds, default 10, at most 120). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
+  up to `within` seconds, default 10, at most 120), and in a window on a test home only (`canopy test`,
+  `scripts/ui-test`; only the user) `ui.look {role?, label?}` (the accessibility tree as `nodes`) and
+  `ui.press {id?, role?, label?}` (clicks one control). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
   checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
   peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
   from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
