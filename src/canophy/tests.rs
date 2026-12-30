@@ -301,7 +301,7 @@ fn traits_keep_the_sizes_the_app_used() {
     assert_eq!(<[f32; 2]>::from(traits(&Kind::Pdf { path: String::new(), highlights: vec![] }).default), [560., 720.]);
     assert_eq!(<[f32; 2]>::from(traits(&unknown).default), [320., 240.]);
     assert_eq!((header_height(&browser), header_height(&unknown), header_height(&file)), (40., 40., 40.));
-    assert_eq!((traits(&terminal).content, traits(&browser).dockable, traits(&file).dockable), (Content::Grid, true, false));
+    assert_eq!((traits(&terminal).content, traits(&browser).tabs, traits(&file).tabs), (Content::Grid, super::TabUse::Default, super::TabUse::File));
 }
 
 #[test]

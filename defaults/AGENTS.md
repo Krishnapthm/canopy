@@ -1077,8 +1077,8 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   menu (the panel header for a tab). `header` (true), `size` ([320, 240]) and `min`
   ([240, 120]) declare the pane's standard header, opening size and smallest resize, in
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
-  `"dock": true` opens the pane as a tab in front of the canvas and gives it
-  Move to canvas and Open as tab (`canvas.pane_dock`); its copy runs while it is the
+  `"dock": true` opens the pane as a tab in front of the canvas by default (every
+  pane has Open as tab and Move to canvas, `canvas.pane_dock`); its copy runs while it is the
   active tab. The note mod sets `"header": false`; `changes` sets `"dock": true`. Every mod pane is entered with a double-click, and its content then gets the presses and the wheel until Escape. See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
@@ -1388,7 +1388,7 @@ Wheel or two-finger scroll pans over the canvas and unentered panes, while an en
 keeps plain scroll. Pinch and Cmd+scroll (Ctrl+scroll elsewhere) zoom the canvas. `canvas.expand {terminal?}` brings up
 the named or last selected terminal and enters it (a popped-out one comes back first);
 `panel.open {terminal}` does the same but raises a popped-out one's window. An agent's call moves nothing.
-A terminal keeps its size at every zoom; below 0.5 zoom it shows a flat stand-in instead of live text. Tabs hold files and docked panes, never terminals.
+A terminal keeps its size at every zoom; below 0.5 zoom it shows a flat stand-in instead of live text. Tabs hold files and docked panes, a terminal or agent among them (`canvas.pane_dock`); a tabbed terminal takes the size of the tab.
 
 Spaces are rooms. Home (`canvas.json` `room` null) shows each space as a fixed-size card plus the cells
 outside any space; double-click a card, or select it and press Enter, to go inside. Inside, only that

@@ -82,3 +82,47 @@ fn grid_exit(cx: &mut TestAppContext) {
         assert!(!canophy::units::intersects(a, b), "side by side, not stacked: {a:?} {b:?}");
     });
 }
+
+const TABBED: &str = "window::canvas_view::placement_tests::tabbed";
+
+#[test]
+fn a_terminal_opens_as_a_tab_and_back() { in_own_process(TABBED); }
+
+/// Its tab shows the same terminal view and takes the keyboard; the canvas gives it its place
+/// back; a program that ends takes its tab with it.
+#[gpui::test]
+fn tabbed(cx: &mut TestAppContext) {
+    if !running_alone(TABBED) { return; }
+    let (view, cx) = open_window(cx, "tabbed", "", json!({"id":"root","type":"canvas"}));
+    cx.simulate_resize(gpui::size(gpui::px(1500.), gpui::px(900.)));
+    cx.run_until_parked();
+    let slot = super::cell_slot("t1");
+    let (terminal, rect) = view.update_in(cx, |this, window, cx| {
+        terminals(this, &[("t1", [0., 0.])]);
+        this.model.add_space("s", "S", &crate::window::home(), crate::model::Tab::new("tab", "", "pane", "t1"));
+        this.canvas_state.doc.panes[0].space = Some("s".into());
+        this.canvas_state.doc.room = Some("s".into());
+        this.sync(window, cx);
+        let before = (this.terms[&slot].view.clone(), this.canvas_state.doc.panes[0].rect);
+        let reply = this.run_as("canvas.pane_dock", json!({"pane":"t1"}), true, window, cx);
+        assert_eq!(reply["docked"], true, "{reply}");
+        before
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        let s = &this.canvas_state;
+        assert_eq!(s.active_panel_pane(), Some("t1"), "room {:?} active {:?} tabs {:?} file {:?} pane {:?}", s.doc.room, s.active_dock_space(), s.doc.panel.tabs, s.file, s.doc.panes);
+        assert_eq!(this.terms[&slot].view, terminal, "one view, moved");
+        assert!(this.focused_cell().unwrap().focus.is_focused(window), "typing goes to the tab");
+        // Another surface takes over: the hidden terminal lets the keyboard go.
+        this.canvas_state.file = None;
+        assert!(this.focused_cell().is_none());
+        this.run_as("canvas.pane_dock", json!({"pane":"t1","docked":false}), true, window, cx);
+        assert_eq!((this.canvas_state.doc.panes[0].rect, this.canvas_state.doc.docked("t1")), (rect, false));
+        this.run_as("canvas.pane_dock", json!({"pane":"t1"}), true, window, cx);
+        this.live.remove("t1");
+        this.born.borrow_mut().clear();
+        this.sync_canvas(window, cx);
+        assert!(this.canvas_state.doc.panel.tabs.is_empty() && this.canvas_state.file.is_none());
+    });
+}

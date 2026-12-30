@@ -178,10 +178,14 @@ impl AppWindow {
             return Err(format!("canvas.pane_new: kind must be one of: {}", kinds.join(", ")));
         }
         use super::dock::Home;
-        let dockable = matches!(kind, "browser" | "sim") || crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock);
+        let tabs = match kind {
+            "browser" | "sim" => canophy::TabUse::Default,
+            "file" | "plan" => canophy::TabUse::File,
+            kind => if crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock) { canophy::TabUse::Default } else { canophy::TabUse::OnRequest },
+        };
         // `canvas.new_browser` is about browsers and simulators; a mod's pane always opens as a tab.
         let tab_first = !matches!(kind, "browser" | "sim") || self.person.canvas_new_browser == settings::NewBrowser::Tab;
-        let home = Home::parse(a, dockable, tab_first)?;
+        let home = Home::parse(a, tabs, tab_first)?;
         let wire: Option<crate::comments::AgentAddr> = serde_json::from_value(a["wire"].clone())
             .map_err(|_| "canvas.pane_new: wire must be a terminal address")?;
         let reuse: Option<bool> = serde_json::from_value(a["reuse"].clone())
@@ -307,15 +311,17 @@ impl AppWindow {
         Ok(reply)
     }
 
-    /// Docks a dockable pane (`Traits::dockable`) as a tab, or (`dock` false) puts it
+    /// Docks a pane as a tab (any but a file, which has its own), or (`dock` false) puts it
     /// back on the canvas; None toggles. Returns whether it is docked.
     pub(super) fn pane_dock(&mut self, id: &str, dock: Option<bool>, window: &mut Window, cx: &mut Context<Self>) -> Result<bool, String> {
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
-        if !canophy::traits(&pane.kind).dockable {
-            return Err(format!("pane {id} is a {}: only browser, sim, PDF, image, visual and dockable mod panes dock", pane.kind_name()));
+        if canophy::traits(&pane.kind).tabs == canophy::TabUse::File {
+            return Err(format!("pane {id} is a file: it opens as a tab with preview.open"));
         }
         let was_docked = self.canvas_state.doc.docked(id);
         let dock = dock.unwrap_or(!was_docked);
+        // A popped-out terminal comes back before it becomes a tab.
+        if dock && self.canvas_state.popped.contains_key(id) { self.pop_canvas(id.to_owned(), true, window, cx); }
         if dock { self.dock_pane(id, window, cx) } else if was_docked { self.undock_pane(id, window, cx) }
         Ok(dock)
     }

@@ -76,5 +76,5 @@ pub use rules::tile;
 pub use split::{Arrangement, Direction, Divider, Split, drop_zone};
 pub use motion::{Motion, picture};
 pub use step::{Effects, Intent, Viewport, derive_pinned, step};
-pub use traits::{Enter, traits};
+pub use traits::{Enter, TabUse, traits};
 pub use units::{Point, Rect, WorldRect, WorldSize, intersects, union};

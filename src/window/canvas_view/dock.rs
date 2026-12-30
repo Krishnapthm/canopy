@@ -1,4 +1,4 @@
-//! Browser, simulator and dockable mod panes docked as tabs in front of the canvas. docs/site/content/files.md explains them.
+//! Panes docked as tabs in front of the canvas (`Traits::tabs` says which open there). docs/site/content/files.md explains them.
 //!
 //! A pane is docked exactly when a `PanelTab::Pane` names it (`Document::docked`). A docked pane
 //! keeps its rect for the trip back to the canvas but is skipped by drawing, layout and wires. The
@@ -176,13 +176,13 @@ pub(super) enum Home {
 }
 
 impl Home {
-    /// Reads `place` (and the older `pinned: true`). A dockable kind (`Traits::dockable`) opens
-    /// docked unless told otherwise, or `tab_first` says it opens on the canvas; every other kind
-    /// opens on the canvas and cannot be docked.
-    pub(super) fn parse(a: &Value, dockable: bool, tab_first: bool) -> Result<Self, String> {
+    /// Reads `place` (and the older `pinned: true`). A `TabUse::Default` kind opens docked
+    /// unless told otherwise, or `tab_first` says it opens on the canvas; every other kind opens
+    /// on the canvas unless asked.
+    pub(super) fn parse(a: &Value, tabs: canophy::TabUse, tab_first: bool) -> Result<Self, String> {
         let home = match &a["place"] {
             Value::Null if a["pinned"].as_bool() == Some(true) => Home::Pinned,
-            Value::Null if dockable && tab_first => Home::Panel,
+            Value::Null if tabs == canophy::TabUse::Default && tab_first => Home::Panel,
             Value::Null => Home::Canvas,
             Value::String(place) => match place.as_str() {
                 "panel" => Home::Panel,
@@ -192,8 +192,8 @@ impl Home {
             },
             _ => return Err("canvas.pane_new: place must be a string".into()),
         };
-        if home == Home::Panel && !dockable {
-            return Err("canvas.pane_new: only browser, sim and dockable mod panes open in the panel".into());
+        if home == Home::Panel && tabs == canophy::TabUse::File {
+            return Err("canvas.pane_new: a file opens as a tab with preview.open".into());
         }
         Ok(home)
     }
@@ -234,7 +234,16 @@ impl AppWindow {
         }
         self.canvas_changed(cx);
         self.sync(window, cx);
+        self.enter_tabbed_terminal(window, cx);
         cx.notify();
+    }
+
+    /// A terminal's tab is entered as soon as it shows: typing goes to it.
+    pub(super) fn enter_tabbed_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = &mut self.canvas_state;
+        let Some(id) = state.active_panel_pane().filter(|id| state.doc.panes.iter().any(|p| p.id == *id && p.terminal().is_some())).map(str::to_owned) else { return };
+        (state.selected, state.mode) = (vec![id], false);
+        if let Some(t) = self.focused_cell() { t.focus.focus(window, cx); }
     }
 
     /// Puts a docked pane back on the canvas at its saved rect (or the view's center), and makes
@@ -299,6 +308,12 @@ impl AppWindow {
             cx.notify();
             return;
         }
+        // A terminal's tab ends it as closing its pane does, asking first where that would.
+        if let PanelTab::Pane(id) = tab
+            && self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.terminal().is_some())
+        {
+            return self.close_panes(vec![id.clone()], window, cx);
+        }
         // A docked mod pane holding text asks first, as it does on the canvas.
         if let PanelTab::Pane(id) = tab
             && self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.text().is_some())
@@ -349,9 +364,8 @@ impl AppWindow {
                 ("icons/file-text.svg".into(), file_name(path)),
             canvas::Kind::Visual { path, .. } => ("icons/layers.svg".into(),
                 crate::visual::Visual::parse(Path::new(path)).map_or_else(|| file_name(path), |v| v.name.as_str().to_owned())),
-            canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } => {
-                return ("icons/x.svg".into(), id.to_owned(), None);
-            }
+            canvas::Kind::Terminal { .. } => (program_icon(self.live.get(id).unwrap_or(&Value::Null)).0.into(), self.terminal_name(id)),
+            canvas::Kind::File { .. } => return ("icons/x.svg".into(), id.to_owned(), None),
         };
         let tint = self.wired_agent(id).map(|agent| {
             doc.effective_color(&agent).map_or_else(|| "foreground".into(), canvas::Hue::tint_token)
@@ -403,7 +417,11 @@ impl AppWindow {
                 comments = visual_pane::target(path);
                 (None, self.visual_body(pane, path, layout, cx), file_name(path))
             }
-            canvas::Kind::Terminal { .. } | canvas::Kind::File { .. } => return None,
+            canvas::Kind::Terminal { .. } => {
+                let view = &self.terms.get(&cell_slot(id))?.view;
+                (None, shown_terminal(view, cx).into_any_element(), self.terminal_name(id))
+            }
+            canvas::Kind::File { .. } => return None,
         };
         let wired = self.wired_agent(id);
         let rename = pane.path().filter(|_| matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }))
@@ -539,7 +557,7 @@ mod tests {
 
     #[test]
     fn dockable_kinds_dock_by_default() {
-        let home = |a: &str, dockable| Home::parse(&serde_json::from_str::<Value>(a).unwrap(), dockable, true);
+        let home = |a: &str, default| Home::parse(&serde_json::from_str::<Value>(a).unwrap(), if default { super::canophy::TabUse::Default } else { super::canophy::TabUse::File }, true);
         assert_eq!(home("{}", true), Ok(Home::Panel));
         assert_eq!(home("{}", false), Ok(Home::Canvas));
         assert_eq!(home(r#"{"place":"canvas"}"#, true), Ok(Home::Canvas));

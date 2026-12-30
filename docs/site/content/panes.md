@@ -14,7 +14,9 @@ Panes move, select, wire and close the same way. The kinds are [terminal](termin
 
 ![The toolbar at the bottom of the canvas](shots/toolbar)
 
-**Browser** and **Simulator** on the toolbar open on the canvas. From the tab row's **+** menu they open as tabs, and so does **Open file** on the canvas. **Add to canvas** pulls a tab out, and **Open as tab** puts it back.
+**Browser** and **Simulator** on the toolbar open on the canvas. From the tab row's **+** menu they open as tabs, and so does **Open file** on the canvas. **Add to canvas** or **Move to canvas** pulls a tab out, and **Open as tab** puts it back.
+
+Every pane can be a tab, terminals and agents too. A terminal keeps running and takes your typing while its tab shows. Closing the tab closes the pane, the same as **Close**.
 
 The tab row starts with **Canvas**. The arrow at its end lists every tab and holds Tile view and the orchestrator.
 
@@ -40,7 +42,7 @@ The list along the bottom names every agent by its number, with a spinner or an 
 
 A header shows the pane's number, icon, name, path and status: a spinner while an agent works, an amber dot when it needs you. Hover or select the pane for its buttons. Hover a button to see its name and shortcut.
 
-You get **Pane color**, **Open as tab** (where the pane can be one), **Fit pane** and **Close**. Right-click the pane for everything else it can do, such as splitting a terminal, **Connect** to draw a [wire](wiring), or finding text in a file. `button_list` below puts any of those back in the header. Double-click a terminal's name to rename it.
+You get **Pane color**, **Open as tab**, **Fit pane** and **Close**. Right-click the pane for everything else it can do, such as splitting a terminal, **Connect** to draw a [wire](wiring), or finding text in a file. `button_list` below puts any of those back in the header. Double-click a terminal's name to rename it.
 
 ## close
 

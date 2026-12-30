@@ -33,7 +33,7 @@ canopy pane close p1       # a note holding text refuses: only the person closes
 `--place canvas` (the default for `canopy pane new`), `--place panel` (a tab in front of
 the canvas: browsers, sims and dockable mod panes such as `mod:changes`) or `--place pinned` (the screen's top right,
 fixed while the canvas moves). Later: `canvas.pane_pin {pane, pinned?}`,
-`canvas.pane_dock {pane, docked?}`. `canvas.pane_color {pane, color}` takes a
+`canvas.pane_dock {pane, docked?}` makes any pane but a file a tab, terminals and agents included. `canvas.pane_color {pane, color}` takes a
 palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 `purple`) or `#RRGGBB`; `null` inherits the space's hue.
 

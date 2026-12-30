@@ -1997,6 +1997,7 @@ impl AppWindow {
         self.load_previews(None, window, cx);
         self.focus.focus(window, cx);
         self.sync(window, cx);
+        self.enter_tabbed_terminal(window, cx);
         cx.notify();
     }
 
@@ -3119,6 +3120,10 @@ impl AppWindow {
         let camera = state.doc.camera;
         let locked = state.locked();
         let doc = state.shown.as_ref().unwrap_or(&state.doc);
+        // A terminal in a tab fills the tab's body, not its place on the canvas.
+        for card in doc.panes.iter().filter(|p| p.terminal().is_some() && doc.docked(&p.id)) {
+            if let Some(t) = self.terms.get(&cell_slot(&card.id)) { t.view.update(cx, |v, cx| v.leave_canvas(cx)); }
+        }
         for card in doc.panes.iter().filter(|p| doc.shown(p)) {
             let layout = canophy::layout(canophy::pane_camera(motion, camera, card), card);
             match &card.kind {
@@ -3850,6 +3855,8 @@ impl AppWindow {
     /// The view of the terminal pane last selected, for the keyboard to return to.
     pub(super) fn focused_cell(&self) -> Option<&Term> {
         let addr = self.canvas_state.selected.last()?;
+        // A terminal in a tab takes the keyboard only while its tab shows.
+        if self.canvas_state.doc.docked(addr) && self.canvas_state.active_panel_pane() != Some(addr) { return None; }
         self.terms.get(&cell_slot(addr))
     }
 
@@ -4580,7 +4587,17 @@ impl AppWindow {
                 || ((self.live.contains_key(&c.id) || self.born.borrow().contains_key(&c.id))
                     && !hidden.contains(&c.id))
         });
-        changed |= before != state.doc.panes.len();
+        if before != state.doc.panes.len() {
+            changed = true;
+            // A tab goes with its terminal.
+            let panes = &state.doc.panes;
+            state.doc.panel.tabs.retain(|t| t.pane_id().is_none_or(|id| panes.iter().any(|p| p.id.as_str() == id.as_str())));
+            let gone = state.file.as_ref().and_then(canvas::PanelTab::pane_id).is_some_and(|id| !panes.iter().any(|p| p.id.as_str() == id.as_str()));
+            if gone {
+                let next = state.panel_tabs().next_back().cloned();
+                state.file = next;
+            }
+        }
         state.selected.retain(|id|state.doc.panes.iter().any(|c|&c.id==id));
         let mut addresses: Vec<_> = self.live.keys().cloned().collect();
         addresses.sort_by_key(|a| (self.live[a]["created_ms"].as_u64().unwrap_or(0), a.clone()));
