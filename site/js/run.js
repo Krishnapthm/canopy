@@ -40,10 +40,11 @@ const BODY = {
 const ids = Object.keys(PANES), CLUSTER_BOX = [-990, -1360, 1640, 1420]; // around web, eta, release and search
 const inOut = (p) => p * p * p * (p * (p * 6 - 15) + 10);
 
-// The window on the first screen: its left edge, width and height. The orchestrator's picture matches it.
+// The window on the first screen: its left edge, width and height. The height grows with the width, so zooming the
+// browser out keeps its shape. The orchestrator's picture matches it.
 export const frame = (V = innerHeight) => {
-  const W = innerWidth, x = W < 900 ? 12 : Math.max(24, Math.min(W * .035, (W - 1720) / 2));
-  return { x, w: W - 2 * x, h: W < 900 ? V * .62 : Math.min(V - 32, 900) };
+  const W = innerWidth, x = W < 900 ? 12 : Math.max(24, Math.min(W * .035, (W - 1720) / 2)), w = W - 2 * x;
+  return { x, w, h: W < 900 ? V * .62 : Math.min(V - 32, Math.max(900, w * .625)) };
 };
 
 // The panes lined up, every group standing on y = 0 with its words at the top. A stop is where the camera
