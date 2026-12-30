@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Runs run files (default: tests/ui) with `canopy test` against a window of its own: a throwaway
+# home, core and socket made with scripts/dev and removed with scripts/dev-stop. Build first
+# (cargo build --locked). Stops only what it started.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+cd "$repo"
+[[ $# -gt 0 ]] || set -- tests/ui
+bin=$repo/target/debug/canopy
+[[ -x $bin ]] || { echo 'debug app missing; cargo build --locked first' >&2; exit 1; }
+tmp=$(mktemp -d /tmp/cui.XXXXXX)
+root=$tmp/canopy-dev
+app=
+cleanup() {
+    status=$?
+    set +e
+    [[ -z $app ]] || { kill "$app" 2>/dev/null; wait "$app" 2>/dev/null; }
+    if [[ -f $root/owned/hc ]]; then
+        # Terminals outlive `server stop`, so end the ones on this core first.
+        for t in $(scratch hc ls --json 2>/dev/null | python3 -c 'import json,sys; print(*[t["address"] for t in json.load(sys.stdin).get("terminals", [])])' 2>/dev/null); do
+            scratch hc kill "$t" >/dev/null 2>&1
+        done
+        TMPDIR=$tmp "$repo/scripts/dev-stop" >/dev/null
+    fi
+    [[ $status == 0 ]] || tail -n 20 "$tmp/app.log" >&2 2>/dev/null
+    rm -rf "$tmp"
+    exit "$status"
+}
+# A command on the scratch home and core only.
+scratch() {
+    env -u HC_TERMINAL_ID -u HC_TERMINAL_SOCKET -u HC_SCOPE CANOPY_HOME="$root/home" HERDR_APP_HOME="$root/home" \
+        HC_SESSION=canopy-dev HC_SOCKET="$root/c.sock" XDG_STATE_HOME="$root/state" XDG_CONFIG_HOME="$root/config" "$@"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+# Past the first-run welcome, which would cover the controls and can start agents.
+mkdir -p "$root/home"
+echo '{"frame.welcomed": true, "layout": "docked"}' >"$root/home/shared.json"
+# No gliding (a pane's bounds are final as soon as a step ends) and no update request.
+printf '[canvas]\nanimate_layout = false\n[updates]\ncheck = false\n' >"$root/home/config.toml"
+TMPDIR=$tmp "$repo/scripts/dev" >"$tmp/app.log" 2>&1 &
+app=$!
+for _ in $(seq 100); do
+    scratch "$bin" status >/dev/null 2>&1 && break
+    kill -0 "$app" 2>/dev/null || { echo 'the window did not start' >&2; app=; exit 1; }
+    sleep 0.2
+done
+scratch "$bin" test "$@"
