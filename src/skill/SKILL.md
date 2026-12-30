@@ -15,8 +15,8 @@ One call does a whole job. No ping or lookup first:
 ```sh
 canopy run <<'EOF'
 [{"do":"open","kind":"browser","url":"localhost:3000"},
- {"do":"rename","target":"$1","name":"Preview"},
- {"do":"expect","pane":"$1","loaded":true}]
+ {"do":"expect","pane":"$1","loaded":true},
+ {"do":"shot","pane":"$1"}]
 EOF
 ```
 
