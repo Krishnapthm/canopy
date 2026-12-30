@@ -1395,16 +1395,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("focused", reader(reads.clone(), "focused", |s| &s.focused))
         .function("layout", reader(reads.clone(), "layout", |s| &s.layout))
         .function("layouts", |_| Ok(to_host(&json!(crate::window::layout_names()))))
-        .function("commands", |_| {
-            let list: Vec<Value> = crate::commands::COMMANDS
-                .iter()
-                .map(|c| {
-                    let args: Vec<Value> = c.args.iter().map(|a| json!({ "name": a.name, "required": a.required })).collect();
-                    json!({ "name": c.name, "args": args, "about": c.about })
-                })
-                .collect();
-            Ok(to_host(&Value::Array(list)))
-        })
+        .function("commands", |_| Ok(to_host(&crate::commands::listing())))
         .function("window", reader(reads.clone(), "window", |s| &s.window))
         .function("theme", |_| Ok(to_host(&serde_json::to_value(&*crate::settings::theme()).unwrap_or(Value::Null))))
         .function("settings", |_| Ok(to_host(&serde_json::to_value(&*crate::settings::get()).unwrap_or(Value::Null))))

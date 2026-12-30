@@ -1073,7 +1073,7 @@ export default class extends View { render() { return div(); } }
             assert_eq!(this.canvas_state.file, Some(canvas::PanelTab::Pane(did.clone())));
             assert_eq!(rects(this).into_iter().filter(|(i, _)| *i != did).collect::<Vec<_>>(), before);
             assert!(this.pin_pane(&did, Some(true), false, cx).is_err());
-            assert_eq!(this.run_as("canvas.pane_dock", json!({"pane":did,"docked":"false"}), false, window, cx)["error"], "canvas.pane_dock: docked must be a boolean");
+            assert_eq!(this.run_as("canvas.pane_dock", json!({"pane":did,"docked":"false"}), false, window, cx)["error"], "canvas.pane_dock: argument docked must be true or false (or null to omit it)");
             assert!(this.canvas_state.doc.docked(&did));
             // The layout solve leaves a docked pane's saved rect alone, even under another pane.
             let rect_of = |this: &crate::window::AppWindow| this.canvas_state.doc.panes.iter().find(|p| p.id == did).unwrap().rect;

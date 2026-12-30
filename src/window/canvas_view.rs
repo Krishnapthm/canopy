@@ -8601,9 +8601,9 @@ mod input_tests {
             assert!(this.canvas_state.text_comment_editor.is_none());
             assert_eq!(this.canvas_state.comment_sets[&target].comments.len(), 1, "empty draft was discarded");
             let invalid = this.run_as("canvas.pane_comment_add", json!({"target":"plan","anchor":{},"text":""}), false, window, cx);
-            assert!(invalid["error"].as_str().unwrap().contains("invalid comment target"));
+            assert!(invalid["error"].as_str().unwrap().contains("argument target must be an object"));
             let invalid = this.run_as("canvas.pane_comment_send", json!({"target":target,"to":false}), false, window, cx);
-            assert_eq!(invalid["error"], "Comment recipient must be a terminal address");
+            assert!(invalid["error"].as_str().unwrap().contains("argument to must be a string"));
             let send = this.run_as("canvas.pane_comment_send", json!({"target":target}), false, window, cx);
             assert_eq!(send["error"], "No agent is running to send this to");
         });

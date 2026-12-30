@@ -154,7 +154,7 @@ fn fixture(populated: bool, props: Value) -> BTreeMap<String, Value> {
         ("placement".into(), Value::Null),
         ("home".into(), json!("/fixture")), ("appHome".into(), json!("/fixture/app")),
         ("keys".into(), Value::Array(serde_json::from_str::<BTreeMap<String, BTreeMap<String, Value>>>(include_str!("../../defaults/keys.json")).unwrap().into_iter().flat_map(|(section, bindings)| bindings.into_iter().map(move |(keys, action)| json!({"section":section,"keys":keys,"action":action.as_str().map(str::to_owned).unwrap_or_else(|| action.to_string())}))).collect())),
-        ("commands".into(), Value::Array(crate::commands::COMMANDS.iter().map(|c| json!({"name":c.name,"about":c.about,"args":c.args.iter().map(|a| json!({"name":a.name,"required":a.required})).collect::<Vec<_>>()})).collect())),
+        ("commands".into(), crate::commands::listing()),
     ]);
     if populated {
         values.insert("spaces".into(), json!([

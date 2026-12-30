@@ -359,8 +359,11 @@ export function layout(): unknown;
 export function layouts(): string[];
 
 /** Every command the app runs: its name, arguments and what it does (as `canopy commands`).
- *  Mods' own `<mod>.<command>`s aren't listed. */
-export function commands(): { name: string; args: { name: string; required: boolean }[]; about: string }[];
+ *  Mods' own `<mod>.<command>`s aren't listed. `type` is what `run` accepts for the argument:
+ *  "text", "name" (may be blank), "pane", "terminal", "space", "id", "path", "url", "whole",
+ *  "number", "flag", "point" ([x, y]), "object", "any", "list of <type>", "text or whole",
+ *  "text or object", or the allowed words joined with "|". A wrong type is refused. */
+export function commands(): { name: string; args: { name: string; required: boolean; type: string }[]; about: string }[];
 
 /** The window, for layouts that draw their own title bar (`"titlebar": "none"`). `buttons`:
  *  the system draws no window buttons, so draw them (`window.minimize`, `window.maximize`,
