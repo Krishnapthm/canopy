@@ -16,6 +16,9 @@ Each step is `do` plus that command's arguments beside it. `do` is a short name 
 
 `no answer within 30 s` means a page or simulator is still loading: `canopy pane read` shows where it is.
 
+`canopy run --js [script.js]` (or stdin) is for loops and conditions: one function per short name plus
+`step(name, args)`, each returning its reply, `print(...)`, `return value`. A failed step ends the script.
+
 ## expect
 
 `expect {pane, loaded?, status?, title?, url?, text?, within?}` waits until every fact given is true, up to `within`
