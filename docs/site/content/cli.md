@@ -30,7 +30,9 @@ canopy do canvas.arrange --layout row
 | `canopy pane read <pane>` | Prints a pane's content, marked as untrusted. |
 | `canopy pane shot <pane> [file.png]` | Saves a picture of a pane. |
 | `canopy pane close <pane>` | Closes a pane. Notes with text stay for you to close. |
-| `canopy pane devices` | Lists iOS simulators. |
+| `canopy device list` | Lists simulators and Android phones. |
+| `canopy device tools\|see\|tap\|type\|launch ...` | Uses the [simulator or phone](simulator#agents) wired to you. |
+| `canopy pane devices` | The same list as `canopy device list`, shorter. |
 | `canopy pane tap\|swipe\|type\|press <pane> ...` | Drives a [simulator](simulator). |
 | `canopy pane lease\|release <pane>` | Holds a browser or simulator so other agents can't drive it. |
 
