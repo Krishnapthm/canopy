@@ -4287,6 +4287,12 @@ impl AppWindow {
             });
         }));
     }
+    /// The name a terminal pane's header shows, which `canvas.pane_list` reports: a paused
+    /// agent's, else `terminal_name`.
+    pub(super) fn header_name(&self, pane: &canvas::Pane) -> String {
+        self.paused_agent(pane).and_then(|saved| crate::programs::saved_program(&saved.program)["name"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| self.terminal_name(&pane.id))
+    }
     /// A terminal's shown name (`terminal_label`), with the name its tab was given.
     pub(super) fn terminal_name(&self, addr: &str) -> String {
         let given = self.model.pane_of(addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.name.as_str());
@@ -5877,8 +5883,7 @@ impl AppWindow {
             let drag_addr = addr.clone();
             let rec = self.live.get(&addr).unwrap_or(&Value::Null);
             let paused = self.paused_agent(&card).map(|saved| json!({"program":crate::programs::saved_program(&saved.program)}));
-            let name = paused.as_ref().and_then(|r| r["program"]["name"].as_str())
-                .map(str::to_owned).unwrap_or_else(|| self.terminal_name(&addr));
+            let name = self.header_name(&card);
             // Terminal panes scale with their world rect.
             let layout = canophy::layout(cam(&card), &card);
             marquee_cells.insert(card.id.clone(), canophy::layout(camera, &card).screen);
@@ -6978,6 +6983,32 @@ mod input_tests {
             let reply = this.run_as("pane.focus", json!({"pane":"t7"}), true, window, cx);
             assert_eq!(reply["error"], "Haiku 2 has ended");
             assert_eq!(this.run_as("pane.focus", json!({"pane":"nope"}), true, window, cx)["error"], "no such pane");
+        });
+    }
+
+    const RENAMED: &str = "window::canvas_view::input_tests::renamed_terminal_in_the_list";
+
+    #[test]
+    fn a_renamed_terminal_is_listed_by_its_new_name() { in_own_process(RENAMED); }
+
+    #[gpui::test]
+    fn renamed_terminal_in_the_list(cx: &mut TestAppContext) {
+        if !running_alone(RENAMED) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.canvas_state.doc.panes.retain(|p| p.id == "t1");
+            this.live.insert("t1".into(), json!({"state":"live","pid":1,"program":{"shell":true,"name":"zsh","key":"zsh"}}));
+            let user = || crate::caller::Source::User(None);
+            // Past the document check, which needs a core.
+            this.dispatch("tab.rename", &json!({"id":"t1","name":"api"}), true, window, cx);
+            let list = this.control(json!({"do":"canvas.pane_list","args":{"lines":0}}), user(), window, cx);
+            assert_eq!(list["panes"][0]["name"], "api", "{list}");
+            // A paused agent's header names the agent, not the shell that waits under it.
+            let canvas::Kind::Terminal { agent, .. } = &mut this.canvas_state.doc.panes[0].kind else { unreachable!() };
+            *agent = Some(canvas::SavedAgent { program: crate::programs::ProgramKey("claude".into()), session: None });
+            let list = this.control(json!({"do":"canvas.pane_list","args":{"lines":0}}), user(), window, cx);
+            assert_eq!(list["panes"][0]["name"], this.header_name(&this.canvas_state.doc.panes[0]), "{list}");
+            assert_ne!(list["panes"][0]["name"], "api", "{list}");
         });
     }
 

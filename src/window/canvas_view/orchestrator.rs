@@ -471,7 +471,7 @@ impl AppWindow {
             let terminal = matches!(pane.kind, canvas::Kind::Terminal { .. });
             let group = if terminal { self.label_of(&pane.id, GROUP) } else { doc.groups.get(&pane.id).map(String::as_str) };
             if only.is_some_and(|g| group != Some(g)) { continue; }
-            let name = if terminal { self.terminal_name(&pane.id) } else { pane_title(pane) };
+            let name = if terminal { self.header_name(pane) } else { pane_title(pane) };
             let project = pane.space.as_deref().and_then(|s| self.model.space(s)).map(|s| self.model.space_name(s, &home()));
             let parent = self.live.get(&pane.id).and_then(|r| r["parent"].as_str()).map(str::to_owned);
             if terminal && lines > 0 { reads.push(pane.id.clone()); }
