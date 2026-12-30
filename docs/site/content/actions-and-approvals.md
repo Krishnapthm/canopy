@@ -83,6 +83,7 @@ Some commands decide something for you or destroy something that does not come b
 
 - Only you: approve a plan, ask for changes to it, or open its grid.
 - Only you: edit, delete or send all comments, delete an annotation comment, put text in the orchestrator's prompt box, reorder tabs and enter full screen.
+- Only you: read the screen's controls and press them, which works only in a window made for [tests](build-from-source#ui-tests).
 - Only you: choose a phone, wire an agent to it, and set what agents may do on a [device](simulator#control).
 - Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
 

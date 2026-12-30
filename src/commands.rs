@@ -143,6 +143,8 @@ const DIRECTIONS: Type = OneOf(&["left", "right", "up", "down"]);
 const ARGV: Type = List(&Text);
 
 pub const COMMANDS: &[Command] = &[
+    cmd("ui.look", User, Harmless, &[opt("role", Text), opt("label", Text)], "For tests, in a window on a test home only: the accessibility tree as nodes [{id, role, label, value, bounds, focused, disabled, selected}], optionally those of one role and label. Only the user can run it."),
+    cmd("ui.press", User, Changes, &[opt("id", Id), opt("role", Text), opt("label", Text)], "For tests, in a window on a test home only: press the control with this id, or the one with this role and label. Only the user can run it."),
     cmd("canvas.zoom_in", Anyone, Harmless, &[], "Zoom the canvas in one step."),
     cmd("canvas.zoom_out", Anyone, Harmless, &[], "Zoom the canvas out one step."),
     cmd("canvas.zoom_reset", Anyone, Harmless, &[], "Reset canvas zoom."),

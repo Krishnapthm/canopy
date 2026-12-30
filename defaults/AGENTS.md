@@ -638,7 +638,9 @@ The main ones:
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
   may send, wait or read), `agent.send {terminal, text}` (types the text and presses Enter; same rule as send) and
   `canvas.expect {pane, loaded?, status?, title?, url?, text?, within?}` (waits until the pane is as described,
-  up to `within` seconds, default 10, at most 120). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`). The orchestrator
+  up to `within` seconds, default 10, at most 120), and in a window on a test home only (`canopy test`,
+  `scripts/ui-test`; only the user) `ui.look {role?, label?}` (the accessibility tree as `nodes`) and
+  `ui.press {id?, role?, label?}` (clicks one control). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`). The orchestrator
   may run every command but the user's own. Every other agent runs at once what acts on its own panes and terminals (itself, what
   it opened or spawned) and on panes wired to it, what only opens something, and what only changes the view. Anything else asks
   the user first (the command waits for the answer; questions show one at a time, and one agent may have 3 waiting): another's pane or terminal, reading it included, closing a wired terminal you

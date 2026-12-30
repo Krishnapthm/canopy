@@ -422,6 +422,8 @@ mod tests {
     #[test]
     fn every_command_golden() {
         let expected = [
+        "ui.look User Harmless",
+        "ui.press User Changes",
         "canvas.zoom_in Anyone Harmless",
         "canvas.zoom_out Anyone Harmless",
         "canvas.zoom_reset Anyone Harmless",

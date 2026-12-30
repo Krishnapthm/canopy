@@ -16,6 +16,25 @@ Pass named flags or one JSON object. Actions use the current selection unless yo
 name a target. Some close terminals, so read the description first.
 Mods add their own actions, which are not listed here.
 
+## `ui.look`
+
+For tests, in a window on a test home only: the accessibility tree as nodes [{id, role, label, value, bounds, focused, disabled, selected}], optionally those of one role and label. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `role` | no |
+| `label` | no |
+
+## `ui.press`
+
+For tests, in a window on a test home only: press the control with this id, or the one with this role and label. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+| `role` | no |
+| `label` | no |
+
 ## `canvas.zoom_in`
 
 Zoom the canvas in one step.
