@@ -33,7 +33,7 @@ fn what_was_shown_is_written_and_undo_restores_the_bytes() {
     let code = "export default\tclass {}";
     let ready = prepared(&home, json!([
         {"set": "canvas.gap", "value": 30},
-        {"key": "Cmd+J", "command": "tab.new"},
+        {"key": "Ctrl+Alt+J", "command": "tab.new"},
         {"file": "themes/old.json", "text": theme("#444444")},
         {"file": "themes/gone.json", "delete": true},
         {"file": "mods/hello/main.js", "text": code},
@@ -47,7 +47,7 @@ fn what_was_shown_is_written_and_undo_restores_the_bytes() {
     assert_eq!(at(&home, "themes/old.json"), Some(theme("#444444")));
     assert_eq!(at(&home, "themes/gone.json"), None);
     let written = at(&home, "config.toml").unwrap();
-    assert!(written.contains("gap = 30 # tight") && written.contains("\"cmd-j\" = \"tab.new\"") || written.contains("cmd-j = \"tab.new\""), "{written}");
+    assert!(written.contains("gap = 30 # tight") && written.contains("\"ctrl-alt-j\" = \"tab.new\"") || written.contains("ctrl-alt-j = \"tab.new\""), "{written}");
     let record = Record { id: Record::new_id(&home), agent: None, title: "t".into(), steps, config };
     record.save(&home).unwrap();
     Record::load(&home, &record.id).unwrap().undo(&home).unwrap();
@@ -149,8 +149,8 @@ fn every_problem_comes_back_at_once() {
         {"set": "canvas.gap", "value": "wide"},
         {"set": "agents.allow", "value": []},
         {"key": "cmd-nothing", "command": "tab.new"},
-        {"key": "cmd-j", "command": "no.such"},
-        {"key": "cmd-j", "command": "orchestrator.run"},
+        {"key": "ctrl-alt-j", "command": "no.such"},
+        {"key": "ctrl-alt-j", "command": "orchestrator.run"},
         {"file": "themes/a.json", "text": "{}"},
         {"file": "layouts/a.json", "text": "[]"},
         {"file": "mods/a/main.js", "text": "a\u{202e}b"},
@@ -167,13 +167,13 @@ fn every_problem_comes_back_at_once() {
 #[test]
 fn always_allow_never_covers_mods_guarded_settings_or_the_users_keys() {
     let home = home();
-    std::fs::write(&home.config, "[keys.global]\n\"cmd-u\" = \"tab.close\"\n").unwrap();
+    std::fs::write(&home.config, "[keys.global]\n\"ctrl-alt-u\" = \"tab.close\"\n").unwrap();
     let allowable = |changes: Value| prepared(&home, changes).allowable();
-    assert_eq!(allowable(json!([{"set": "canvas.gap", "value": 30}, {"key": "Cmd+J", "command": "tab.new"}, {"file": "themes/a.json", "text": theme("#111111")}])),
-        Some(vec!["canvas.gap".into(), "keys.global.cmd-j=\"tab.new\"".into(), "themes/a.json".into()]));
+    assert_eq!(allowable(json!([{"set": "canvas.gap", "value": 30}, {"key": "Ctrl+Alt+J", "command": "tab.new"}, {"file": "themes/a.json", "text": theme("#111111")}])),
+        Some(vec!["canvas.gap".into(), "keys.global.ctrl-alt-j=\"tab.new\"".into(), "themes/a.json".into()]));
     assert_eq!(allowable(json!([{"file": "mods/a/main.js", "text": "x"}])), None);
     assert_eq!(allowable(json!([{"set": "updates.check", "value": false}])), None);
-    assert_eq!(allowable(json!([{"key": "cmd-u", "command": "tab.new"}])), None);
+    assert_eq!(allowable(json!([{"key": "ctrl-alt-u", "command": "tab.new"}])), None);
     std::fs::remove_dir_all(&home.dir).unwrap();
 }
 
