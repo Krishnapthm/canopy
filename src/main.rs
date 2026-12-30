@@ -93,7 +93,7 @@ Usage:
   canopy ls                     spaces, their tabs and terminals, in the open window
   canopy ping                   report whether this terminal can reach its Canopy window by exit code
   canopy do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
-  canopy run [steps.json]       run a JSON list of steps in one go (stdin without a file); --show <run> prints one
+  canopy run [steps.json]       run a JSON list of steps in one go (stdin without a file); --js [script.js] runs a script; --show <run> prints one
   canopy find <words...>        the commands that match, with their arguments
   canopy commands [--tools]     every command, its arguments, what it does (--tools: what an API brain's model is given)
   canopy status                 what the window shows, and any errors

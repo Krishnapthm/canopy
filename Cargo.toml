@@ -29,6 +29,8 @@ ghostty-sys = { path = "crates/ghostty-sys" }
 gpui = { package = "gpui-pre", version = "=0.3.8", features = ["render-to-image"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features = ["font-kit", "x11", "wayland", "runtime_shaders"] }
 gpui-shell = { path = "vendor/gpui-kit/crates/shell" }
+# `canopy run --js` (src/run/js.rs): the QuickJS gpui-shell already builds (MIT), so it adds nothing.
+rquickjs = { path = "vendor/gpui-kit/crates/shell/rquickjs-compat" }
 gpui-base = { path = "vendor/gpui-kit/crates/base" }
 anyhow = "1"
 async-channel = "2"

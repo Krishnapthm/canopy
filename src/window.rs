@@ -4991,7 +4991,7 @@ impl AppWindow {
         let safe = ["commands", "raise", "status"].iter().any(|k| cmd.get(*k).is_some()) && cmd.get("shot").is_none() && cmd.get("ls").is_none();
         if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
         // `canopy run` (control.rs): the check before a list runs, its result, and reading it back.
-        if let Some(steps) = cmd.get("run_check") { return self.run_check(steps, &source); }
+        if let Some(steps) = cmd.get("run_check") { return self.run_check(steps, &source, cmd.get("script")); }
         if let Some(result) = cmd.get("run_record") { return self.run_record(result, &source); }
         if let Some(id) = cmd.get("run_show").and_then(Value::as_str) { return self.run_show(id, &source); }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {

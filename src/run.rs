@@ -3,6 +3,8 @@
 //! (src/window/canvas_view/run.rs) and src/control.rs runs it step by step, so every step is
 //! permission checked exactly like `canopy do`. docs/site/content/cli.md explains it.
 
+mod js;
+
 use crate::commands::{self, Arg, Command, Type, opt, req};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -144,6 +146,14 @@ pub struct Step {
     pub args: Map<String, Value>,
 }
 
+/// What a `--js` step says beside its one-step list: the run it joins (none: it starts one) and
+/// how long the script has left.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Script {
+    pub run: Option<String>,
+    pub left_ms: Option<u64>,
+}
+
 /// `$n` or `$n.field`, only as a whole string.
 pub fn placeholder(s: &str) -> Option<(usize, Option<&str>)> {
     let rest = s.strip_prefix('$')?;
@@ -264,9 +274,10 @@ pub fn find(words: &[String]) -> Vec<String> {
     found.into_iter().take(8).map(|(_, line)| line).collect()
 }
 
-const USAGE: &str = "usage: canopy run [steps.json] (else the list on stdin) | canopy run --show <run>
+const USAGE: &str = "usage: canopy run [steps.json] (else the list on stdin) | canopy run --js [script.js] | canopy run --show <run>
 A JSON array of at most 50 steps: [{\"do\":\"open\",\"kind\":\"browser\",\"url\":\"localhost:3000\"},{\"do\":\"expect\",\"pane\":\"$1\",\"loaded\":true}]
-$n is what step n made. canopy find <words> names the commands.";
+$n is what step n made. canopy find <words> names the commands.
+--js runs a script (a function body) instead: a function per short name, step(name, args), print(...).";
 
 /// Paths in a step are read against the CLI's own folder, not the window's.
 fn absolute_paths(list: &mut Value) {
@@ -283,7 +294,6 @@ fn absolute_paths(list: &mut Value) {
 /// `canopy run`; the exit code: 0 when every step ran, 1 when one failed or the list was refused,
 /// 2 for usage or no window.
 pub fn cli(args: &[String]) -> i32 {
-    use std::io::{IsTerminal, Read};
     let fail = |message: &str, code| { eprintln!("canopy run: {message}"); code };
     let text = match args {
         [flag] if matches!(flag.as_str(), "--help" | "-h") => { println!("{USAGE}"); return 0; }
@@ -294,16 +304,15 @@ pub fn cli(args: &[String]) -> i32 {
                 Err(e) => fail(&e, 2),
             };
         }
-        [] if !std::io::stdin().is_terminal() => {
-            let mut text = String::new();
-            match std::io::stdin().take(8 << 20).read_to_string(&mut text) { Ok(_) => text, Err(e) => return fail(&format!("cannot read stdin: {e}"), 2) }
-        }
-        [file] if !file.starts_with('-') => match std::fs::read_to_string(file) { Ok(text) => text, Err(e) => return fail(&format!("cannot read {file}: {e}"), 2) },
-        _ => return fail(USAGE, 2),
+        [flag, rest @ ..] if flag == "--js" => return match read(rest) {
+            Ok(source) => script(&source),
+            Err(e) => fail(&e, 2),
+        },
+        _ => match read(args) { Ok(text) => text, Err(e) => return fail(&e, 2) },
     };
     let mut list: Value = match serde_json::from_str(&text) { Ok(list) => list, Err(e) => return fail(&format!("the steps are not JSON: {e}"), 1) };
     absolute_paths(&mut list);
-    let reply = match crate::control::run(list) { Ok(reply) => reply, Err(e) => return fail(&e, 2) };
+    let reply = match crate::control::run(&json!({"run": list})) { Ok(reply) => reply, Err(e) => return fail(&e, 2) };
     if let Some(problems) = reply["problems"].as_array() {
         for line in problems { eprintln!("{}", line.as_str().unwrap_or_default()); }
         eprintln!("canopy run: nothing was run");
@@ -312,6 +321,28 @@ pub fn cli(args: &[String]) -> i32 {
     if let Some(e) = reply["error"].as_str() { return fail(e, 1); }
     println!("{}", serde_json::to_string(&reply).unwrap_or_default());
     i32::from(reply["ok"] != true)
+}
+
+/// The text of the one file named, else stdin when something is piped in.
+fn read(args: &[String]) -> Result<String, String> {
+    use std::io::{IsTerminal, Read};
+    match args {
+        [] if !std::io::stdin().is_terminal() => {
+            let mut text = String::new();
+            std::io::stdin().take(8 << 20).read_to_string(&mut text).map(|_| text).map_err(|e| format!("cannot read stdin: {e}"))
+        }
+        [file] if !file.starts_with('-') => std::fs::read_to_string(file).map_err(|e| format!("cannot read {file}: {e}")),
+        _ => Err(USAGE.into()),
+    }
+}
+
+/// `canopy run --js`.
+fn script(source: &str) -> i32 {
+    let seconds = crate::settings::load_person().unwrap_or_default().run_timeout;
+    let report = js::run(source, std::time::Duration::from_secs(seconds.into()), |request| crate::control::run(&request));
+    if let Some(out) = report.out { println!("{out}"); }
+    if let Some(error) = report.error { eprintln!("canopy run: {error}"); }
+    report.code
 }
 
 /// `canopy find <words...>`: needs no window.

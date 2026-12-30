@@ -960,7 +960,8 @@ sounds = { enabled = true }
   counting your answers) and `run.activity` (`"pill"`, `"toast"` or `"off"`, not drawn yet): `canopy run`
   takes a JSON array of at most 50 steps (`{"do": <command or short name>, ...args}`), checks them all, then
   runs them one at a time, each permission checked as if alone; `$n` as a whole value is what step n made.
-  `canopy find <words>` lists commands.
+  `canopy find <words>` lists commands. `run.js` (default `true`) allows `canopy run --js`, a script making the
+  same steps.
 - `app.core`: the herdr-core binary to use, when it isn't where Canopy looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
   cargo). Read at start.

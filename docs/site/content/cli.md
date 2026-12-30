@@ -67,6 +67,20 @@ It stops at the first error, and finished steps stay done. `canopy run --show r7
 
 The short names are `open`, `close`, `rename`, `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press` and `expect`. Terminals and spaces can be renamed, browser and file panes cannot.
 
+For loops and conditions, `canopy run --js script.js` (or the script on stdin) runs JavaScript instead of a list.
+
+```sh
+canopy run --js <<'EOF'
+for (const port of [3000, 5173]) {
+  const page = open({kind: "browser", url: `localhost:${port}`})
+  expect({pane: page.pane, loaded: true})
+  print(port, "is up")
+}
+EOF
+```
+
+Every short name is a function, `step(name, args)` runs any command, and `return value` gives the result. The script cannot reach files, the network or other programs. Each step is checked as it happens, all of them land in one run, and the first failed step ends the script. `run.timeout` covers the whole script and `run.js` turns it off.
+
 ## how it works
 
 An agent spends a turn on every command it runs. A list takes one turn, and `expect` waits for the page or agent so nobody has to guess a delay.
@@ -111,6 +125,7 @@ An agent spends a turn on every command it runs. A list takes one turn, and `exp
 | --- | --- | --- |
 | `enabled` | `true` | Let `canopy run` run a list of steps. Each step is permission checked as if run alone. |
 | `timeout` | `60` | Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count. |
+| `js` | `true` | Let `canopy run --js` run a script that makes steps. Each step is permission checked as if run alone. |
 | `activity` | `"pill"` | How a run shows on the agent's pane: pill, toast or off (not drawn yet). |
 
 <!-- /settings -->
