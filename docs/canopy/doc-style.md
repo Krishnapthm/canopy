@@ -90,19 +90,17 @@ The site makes these from the page, so there is nothing to keep in sync. In retu
 
 - `![what it shows](shots/<name>)` on its own line. Show what words can't: a gesture, a
   layout, two agents taking turns. The words in brackets tell the whole story for someone who can't see it.
-- A picture is drawn live from the landing page's parts, never a screenshot. It is a file in
-  `docs/site/scenes/` with a line in its `index.ts`. `kit.js` has the docked window, the close-up,
-  the agents and the clock. A part the site lacks goes in `site/js/parts.js`, drawn from the app.
-- Shoot it like a product in an old car catalog: the subject, large and lit, with room around it and
-  nothing else. A feature on the canvas shows only its panes and controls, with no window, sidebar,
-  toolbar or traffic lights. Wiring is two panes, their dots and the wire.
-- Panes are whole and their text is easy to read. When it gets tight, make the picture taller, never the text smaller.
+- A picture is a photograph of the approved designs, taken with the `canopy-photos` skill
+  (`.agents/skills/canopy-photos`). It has the framing rules and the list of pictures. Never redraw the app for a picture.
+- A page about the canvas or the app shows the whole window. A page about one feature shows that feature large, with the
+  rest of the window running off the frame. The window's top left corner always has its traffic lights.
+- A photograph takes the full width to the right of the sidebar, and the text keeps its own narrower column.
+- Pictures not photographed yet are still drawn live in `docs/site/scenes/`. Keep them until their photograph exists. Add
+  no new ones, except for something that must move to be understood.
 - One picture per idea. Two that tell the same story become one.
-- Only a page about the window itself shows the window, in the docked layout.
 - It shows only what the app does. Check colors, labels and motion against the app's code.
 - Loops are slow enough to read and rest on their last frame. Pictures can't be selected, dragged or clicked.
-- A screenshot the maintainer took goes in `public/shots/<name>.png` and replaces the drawn picture of that name.
-  It keeps the window and its traffic lights.
+- A screenshot the maintainer took goes in `public/shots/<name>.png` and wins over both.
 - Something missing or unclear: leave `<!-- gap: what is missing -->`.
 
 `bun scripts/docs.ts check` runs every `canopy` example against the binary, so

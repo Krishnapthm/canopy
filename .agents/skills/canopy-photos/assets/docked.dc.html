@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A. Level</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.app{position:relative;display:flex;width:100%;height:100vh;overflow:hidden;box-sizing:border-box;background:var(--mid);color:var(--t1);font:400 var(--fs)/1.45 Geist,-apple-system,system-ui,sans-serif;letter-spacing:-.003em;outline:0;-webkit-font-smoothing:antialiased}
+.app *{box-sizing:border-box;min-width:0}.app ::selection{background:rgb(var(--f)/.2)}.app *{scrollbar-width:none}
+.app button,.app input,.app textarea{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left}.app button{cursor:default;flex:none;transition:background .12s,color .12s,transform .12s}.app button:active{transform:scale(.98)}
+.app :focus-visible{outline:2px solid rgb(var(--f)/.45);outline-offset:-1px}.app textarea:focus,.app input:focus{outline:0}
+.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.big{width:24px;height:24px;stroke-width:1.3}
+.t2{color:var(--t2)}.t3{color:var(--t3)}.num{font-variant-numeric:tabular-nums}.grow{flex:1}.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.lights{position:absolute;left:12px;top:0;height:var(--h);display:flex;align-items:center;gap:8px;z-index:9}.lights b{width:12px;height:12px;border-radius:50%}
+.strip,.tree,.orch,.mid{display:flex;flex-direction:column;flex:none;height:100%}.mid{flex:1;background:var(--mid);position:relative}
+.strip{background:var(--strip);border-right:1px solid var(--line);transition:width .22s cubic-bezier(.32,.72,0,1)}.tree{background:var(--side)}.orch{background:var(--orch)}
+.stepped .strip,.compact .strip{border-right-color:transparent;background-image:linear-gradient(var(--line),var(--line));background-size:1px 100%;background-position:100% var(--h);background-repeat:no-repeat}
+.rz{width:9px;margin:0 -4px;flex:none;cursor:col-resize;z-index:5;background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat}.rz:hover{background:linear-gradient(rgb(var(--f)/.3),rgb(var(--f)/.3)) center/1px 100% no-repeat}
+.hd{height:var(--h);flex:none;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid transparent}.ft{height:32px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-top:1px solid transparent}.line{border-color:var(--line)}
+.stepped .treehd,.compact .treehd{padding-left:32px}
+.ib{width:28px;height:28px;display:grid;place-items:center;border-radius:7px;color:var(--t2)!important}.ib:hover,.ib.on{background:var(--sel)!important;color:var(--t1)!important}.compact .ib{width:24px;height:24px;border-radius:6px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px!important;border-radius:8px;border:1px solid var(--line)!important;white-space:nowrap}.btn:hover{background:var(--sel)!important}.btn.solid{background:var(--solid)!important;color:var(--on)!important;border-color:transparent!important;font-weight:500}.btn.solid:hover{opacity:.9}.btn.ghost{border-color:transparent!important;color:var(--t2)!important}.btn.ghost:hover{color:var(--t1)!important}
+.scroll{flex:1;overflow:auto;min-height:0;--a:0px;--b:0px;-webkit-mask:linear-gradient(#0000,#000 var(--a),#000 calc(100% - var(--b)),#0000);mask:linear-gradient(#0000,#000 var(--a),#000 calc(100% - var(--b)),#0000)}.pad{padding:0 8px 12px}
+.mq{overflow:hidden;white-space:nowrap;-webkit-mask:linear-gradient(90deg,#000 calc(100% - 14px),#0000);mask:linear-gradient(90deg,#000 calc(100% - 14px),#0000);padding-right:10px}.mq>span{display:inline-block}.run .mq.over>span{animation:mq var(--mt,3s) linear .25s infinite alternate}@keyframes mq{0%,12%{transform:none}88%,100%{transform:translateX(var(--md,0))}}
+.space{display:flex;align-items:center;gap:10px;width:calc(100% - 12px);margin:0 6px 2px!important;padding:5px 6px!important;border-radius:9px;color:var(--t2)!important}.space:hover{background:var(--hov)!important}.space.on{background:var(--sel)!important;color:var(--t1)!important}.space .ct{margin-left:auto}
+.mono{position:relative;width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:8px;background:rgb(var(--f)/.08);font-weight:500}.mono.ghost{background:none}.need{position:absolute;right:-2px;top:-2px;width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--strip)}
+.shut .strip .ct{display:none}.shut:not(.level) .strip .nm{display:none}.shut:not(.level) .space{justify-content:center;padding:4px!important}
+.shut.level .space{flex-direction:column;gap:3px;padding:7px 2px 5px!important}.shut.level .nm{max-width:100%;padding:0 5px;font-size:12px;-webkit-mask:linear-gradient(90deg,#0000,#000 5px,#000 calc(100% - 8px),#0000);mask:linear-gradient(90deg,#0000,#000 5px,#000 calc(100% - 8px),#0000)}
+.shut .strip .ft{justify-content:center}
+.field{display:flex;align-items:center;gap:7px;height:30px;padding:0 8px;border-radius:8px;background:rgb(var(--f)/.05);color:var(--t3)}.field input{width:100%;color:var(--t1)}.app ::placeholder{color:var(--t3);opacity:1}
+.proj,.branch{display:flex;align-items:center;gap:6px;height:28px;padding:0 6px!important;border-radius:7px;flex:0 1 auto!important;font-weight:500!important}.proj:hover,.branch:hover{background:var(--hov)!important}.proj .i{width:13px;color:var(--t3)}.branch{height:24px;color:var(--t2)!important;font-weight:400!important}.branch .i{width:14px}
+.seg{display:flex;gap:2px;padding:2px;border-radius:9px;background:rgb(var(--f)/.05)}.seg button{flex:1 1 auto!important;height:26px;padding:0 9px!important;border-radius:7px;color:var(--t2)!important;display:flex;gap:5px;justify-content:center;align-items:center}.seg button.on{background:var(--sel)!important;color:var(--t1)!important}
+.app .row{display:flex;align-items:center;gap:7px;width:100%;height:var(--row);padding:0 8px;border-radius:8px;color:var(--t2)!important;margin-bottom:1px!important}.row:hover{background:var(--hov)!important}.row.on{background:var(--sel)!important;color:var(--t1)!important}.row.m{color:var(--t1)!important}.row .chev{width:12px;margin-left:-2px;color:var(--t3)}.ct{margin-left:auto;color:var(--t3);font-variant-numeric:tabular-nums;flex:none}
+.crow{display:flex!important;flex-direction:column;gap:2px;width:100%;padding:8px!important;border-radius:8px}.crow:hover{background:var(--hov)!important}
+.tabs{padding-right:8px}.tabrow{flex:1;display:flex;align-items:center;overflow:hidden}.tab{position:relative;display:flex;align-items:center;flex:0 1 168px;height:calc(var(--h) - 14px);border-radius:8px;color:var(--t2);padding-right:4px}.tab:first-child{flex:none}.tab+.tab{margin-left:7px}.tab+.tab::before{content:"";position:absolute;left:-4px;top:7px;bottom:7px;width:1px;background:var(--line)}.tab.on,.tab:hover{background:var(--hov);color:var(--t1)}.tab.on{background:var(--sel)}.tab.on::before,.tab:hover::before,.tab.on+.tab::before,.tab:hover+.tab::before{opacity:0}
+.tabb{display:flex;align-items:center;gap:7px;flex:1 1 auto!important;height:100%;padding:0 4px 0 9px!important}.tx{width:20px;height:20px;display:grid!important;place-items:center;border-radius:6px;opacity:0;color:var(--t2)!important}.tx .i{width:13px}.tab.on .tx,.tab:hover .tx,.tx:focus-visible{opacity:1}.tx:hover{background:var(--sel)!important}.tabrow>.ib{margin-left:6px!important}
+.canvas{position:relative;flex:1;overflow:hidden;min-height:0}.wires{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:rgb(var(--f)/.28);stroke-width:1.5}
+.pane{position:absolute;display:flex;flex-direction:column;background:var(--term);border:1px solid var(--line);border-radius:12px;overflow:hidden;transform-origin:0 0;transition:left .26s cubic-bezier(.32,.72,0,1),top .26s cubic-bezier(.32,.72,0,1),width .26s cubic-bezier(.32,.72,0,1),height .26s cubic-bezier(.32,.72,0,1),transform .26s cubic-bezier(.32,.72,0,1)}.drag .pane{transition:none}.pane.on{border-color:rgb(var(--f)/.42)}.pane.sq{border-radius:0;border-color:transparent;box-shadow:0 0 0 .5px var(--line)}.pane.sq.on{background:var(--raised)}
+.pane header{display:flex;align-items:center;gap:8px;height:40px;flex:none;padding:0 12px 0 8px}.pane header>span{white-space:nowrap}
+.no{min-width:20px;height:20px;padding:0 5px!important;display:grid!important;place-items:center;border-radius:6px;background:rgb(var(--f)/.08)!important;color:var(--t2)!important;font-variant-numeric:tabular-nums;font-size:12px!important}.no:hover{background:rgb(var(--f)/.16)!important}.pane.sel .no,.sw.on .no{background:var(--solid)!important;color:var(--on)!important}
+.acts{display:flex;opacity:0;transition:opacity .12s}.pane:hover .acts,.acts:focus-within{opacity:1}
+.st{width:8px;height:8px;border-radius:50%;flex:none;background:rgb(var(--f)/.25)}.st.work{background:none;border:1.5px solid rgb(var(--f)/.25);border-top-color:var(--t1);width:11px;height:11px;animation:sp .9s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}.st.need{position:static;background:var(--amber);box-shadow:none}
+.term{flex:1;overflow:hidden;padding:4px 16px 16px;font:400 12.5px/1.65 "Geist Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--t2)}.term .p{color:var(--t1);font-weight:500}.term .d{color:var(--t3)}.askrow{display:flex;gap:8px;margin-top:10px;font:400 13px Geist,system-ui,sans-serif}
+.note{padding:4px 16px}.note p{margin:0 0 8px}
+.dock{position:absolute;left:0;right:0;bottom:16px;display:flex;justify-content:center;align-items:center;gap:8px;pointer-events:none;z-index:4}.dock>*{pointer-events:auto}.tb,.arrow,.menu,.pill,.toast,.switch{background:var(--raised);border:1px solid var(--line);box-shadow:0 8px 24px -8px rgb(0 0 0/.35)}.tb{display:flex;align-items:center;gap:2px;height:42px;padding:0 6px;border-radius:13px}.tb hr{width:1px;height:18px;border:0;margin:0 5px;background:var(--line)}.tb .btn{margin-left:4px!important}.lbl{padding:0 8px;white-space:nowrap}
+.app .arrow{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:var(--raised);border:1px solid var(--line);color:var(--t2)}.app .arrow:hover{color:var(--t1);background:linear-gradient(var(--sel),var(--sel)),var(--raised)}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;background:var(--mid);position:relative;z-index:6}.br{text-align:right;white-space:nowrap}.chips{display:flex;gap:2px;overflow:hidden}.chip{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px!important;border-radius:7px;color:var(--t2)!important;white-space:nowrap}.chip:hover{background:var(--hov)!important}.chip.on{background:var(--sel)!important;color:var(--t1)!important}.chip .st{width:6px;height:6px}.chip .st.work{width:10px;height:10px}.tight .chip:not(.on) .cn{display:none}
+.crumb{display:flex;align-items:center;gap:6px;height:38px;flex:none;padding:0 10px 0 18px;white-space:nowrap}.crumb>.i{width:13px;color:var(--t3)}.compact .crumb{height:32px}.crumb .seg button{height:22px}
+.code{font:400 12.5px/1.65 "Geist Mono",ui-monospace,monospace;padding:6px 0 60px}.ln{position:relative;display:flex;flex-wrap:wrap;padding-right:16px}.ln:hover{background:rgb(var(--f)/.025)}.ln.hl{background:rgb(var(--f)/.06)}.nn{position:relative;width:68px;flex:none;text-align:right;padding-right:20px;color:var(--t3);user-select:none}.ln.cur .nn,.ln.hl .nn{color:var(--t1)}.ln.chg .nn::after{content:'';position:absolute;right:9px;top:0;bottom:0;width:2px;background:rgb(var(--f)/.35)}.tx1{flex:1 1 calc(100% - 84px);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--t1)}.app .plus{position:absolute;left:7px;top:0;width:20px;height:20px;display:grid;place-items:center;border-radius:6px;background:var(--solid);color:var(--on);opacity:0}.plus .i{width:13px;stroke-width:2}.ln:hover .plus,.plus:focus-visible,.ln.pl .plus{opacity:1}
+.k{color:var(--sk)}.s{color:var(--ss)}.y{color:var(--sy)}.c{color:var(--t3)}.caret{display:inline-block;width:1.5px;height:16px;vertical-align:-3px;background:var(--t1)}.gt{color:var(--t3)}.app kbd{margin-left:10px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--t2);font:400 12px Geist,system-ui,sans-serif}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--raised);padding:12px}.card p{margin:0 0 4px}.cf{display:flex;align-items:center;gap:6px;margin-top:8px}.cm{flex:none;width:calc(100% - 84px);max-width:560px;margin:6px 0 10px 68px;font:400 var(--fs)/1.5 Geist,system-ui,sans-serif;white-space:normal}.cm textarea{display:block;width:100%;height:44px;resize:none}.stepped:not(.tight) .cm{position:absolute;right:16px;top:0;width:290px;margin:0;z-index:3;box-shadow:0 8px 24px -10px rgb(0 0 0/.4)}.stepped .cm .cf{flex-wrap:wrap}.stepped:not(.tight) .code .tx1{padding-right:300px}
+.md{max-width:760px;margin:0 auto;padding:18px 32px 70px;font-size:15px;line-height:1.65;color:rgb(var(--f)/.8)}.md h1{font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.02em;margin:0 0 10px;color:var(--t1)}.md h2{font-size:17px;font-weight:600;margin:30px 0 8px;color:var(--t1)}.md p{margin:0 0 12px}.md strong{color:var(--t1);font-weight:500}.md pre{position:relative;margin:12px 0;padding:14px 16px;border-radius:12px;border:1px solid var(--line);background:var(--term);font:400 13px/1.7 "Geist Mono",monospace;color:var(--t1);white-space:pre-wrap}.md pre .t3{position:absolute;right:14px}.md code{padding:2px 6px;border-radius:6px;background:rgb(var(--f)/.08);font:400 13px "Geist Mono",monospace}.md blockquote{margin:16px 0;padding:12px 16px;border-radius:12px;background:rgb(var(--f)/.05)}.tbl{border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}.tbl>div{display:grid;grid-template-columns:1fr 1fr 2.4fr;gap:12px;padding:9px 16px}.tbl>div+div{border-top:1px solid var(--line)}.tbl b{font-weight:400;color:var(--t3)}
+.phonewrap{flex:1;min-height:0;display:grid;place-items:center;padding:12px 20px 20px}.phone{height:100%;max-height:680px;aspect-ratio:9/19.3;border-radius:40px;border:8px solid #050505;box-shadow:0 0 0 1px rgb(var(--f)/.25);overflow:hidden;background:#fff}.pane .phone{border-radius:30px;border-width:6px}.web{flex:1;min-height:0;overflow:hidden;background:#fff;margin:0 8px 8px;border-radius:8px}.web.flat{margin:0 12px 12px;border:1px solid var(--line);border-radius:12px}
+.site{padding:34px 22px;color:#171717;font-size:13px;line-height:1.55;max-width:620px;margin:0 auto}.site b{display:block;font-weight:600;font-size:21px;letter-spacing:-.02em;margin:18px 0 6px}.site p{margin:0 0 12px;color:#525252}.site div{border:1px solid #e5e5e5;border-radius:10px;padding:10px 12px;margin-bottom:8px}.site i{font-style:normal;display:inline-block;margin-top:8px;padding:7px 12px;border-radius:8px;background:#171717;color:#fff}
+.chat{padding:10px 16px 20px;display:flex;flex-direction:column;gap:14px}.chat>*{flex:none}.chat p{margin:0}.me{align-self:flex-end;max-width:85%;padding:9px 13px;border-radius:14px;background:var(--sel)}.step{display:flex;align-items:center;gap:8px;color:var(--t2)}.step span{flex:1}.step .btn{height:24px}
+.composer{margin:0 10px 6px;padding:11px 8px 8px 13px;border:1px solid var(--line);border-radius:14px;background:var(--raised)}.composer:focus-within{border-color:rgb(var(--f)/.3)}.composer textarea{display:block;width:100%;height:40px;resize:none}.composer .cf{margin:4px 0 0 -6px}.ctx{display:flex;align-items:center;gap:6px;color:var(--t3);white-space:nowrap;overflow:hidden}.ctx .i{width:14px}.app .send{width:28px;height:28px;display:grid;place-items:center;border-radius:9px;background:var(--solid);color:var(--on)}
+.pill,.menu,.toast,.switch{position:absolute;z-index:20;border-radius:11px}.pill{display:flex;gap:2px;padding:3px}.pill .btn{border-color:transparent!important}.menu{width:220px;padding:5px;animation:pop .14s cubic-bezier(.23,1,.32,1)}@keyframes pop{from{opacity:0;transform:scale(.97)}}.menu button{display:flex;align-items:center;gap:9px;width:100%;height:30px;padding:0 8px!important;border-radius:7px;color:var(--t2)!important}.menu button:hover{background:var(--sel)!important;color:var(--t1)!important}.menu span:nth-child(2){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.toast{right:16px;bottom:44px;display:flex;align-items:center;gap:10px;padding:9px 9px 9px 14px;border-radius:13px;animation:pop .2s cubic-bezier(.23,1,.32,1)}.switch{left:50%;top:44%;transform:translate(-50%,-50%);display:flex;gap:6px;padding:10px;border-radius:18px;max-width:94%;overflow:hidden}.app .sw{position:relative;width:118px;height:98px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-radius:12px;color:var(--t2);white-space:nowrap}.sw .no{position:absolute;left:8px;top:8px}.app .sw.on{background:var(--sel);color:var(--t1)}
+.narrow .tree,.narrow .orch{position:absolute;top:0;bottom:0;z-index:12;border-right:1px solid var(--line);max-width:88%}.narrow .orch{right:0;border-left:1px solid var(--line)}.narrow .rz{display:none}
+@media (prefers-reduced-motion:reduce){.app *{animation:none!important;transition:none!important}}
+.fis{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:18px 12px}.fi{display:flex;align-items:center;gap:9px;color:var(--t2)}.sheet .row{pointer-events:none}
+.tree .ft>.t3,.orch .ft>.t3{white-space:nowrap;flex:none}.sheet .tab{flex:none}.app textarea{line-height:1.45}
+.stepped .strip,.compact .strip{background:linear-gradient(var(--line),var(--line)) 100% var(--h)/1px 100% no-repeat,linear-gradient(var(--side) var(--h),var(--strip) var(--h))}
+.app .sw{flex:0 1 118px;padding:0 8px!important}.sw>span:last-child{max-width:100%;overflow:hidden;text-overflow:ellipsis}.stepped:not(.tight) .cm{max-width:none}
+.bl{display:flex;overflow:hidden}.bl .branch{max-width:100%}
+.ed{display:contents}.bar{display:flex}.bl:empty{display:none}.bl{flex:0 1 auto}.chips{flex:none}.br{margin-left:auto}
+.dock.peek{bottom:0;height:20px;align-items:flex-start;pointer-events:auto;width:max-content;margin:0 auto;padding:0 40px}.dock.peek>*{transform:translateY(15px);transition:transform .22s cubic-bezier(.32,.72,0,1)}.dock.peek:hover,.dock.peek:has(:focus-visible),.showdock .dock.peek{height:56px}.dock.peek:hover>*,.dock.peek:has(:focus-visible)>*,.showdock .dock.peek>*{transform:none}
+/* round 3 */
+.app .sname{field-sizing:content;height:28px;min-width:40px;max-width:100%;flex:0 1 auto;padding:0 8px;margin-left:-2px;border-radius:7px;font-weight:500;color:var(--t2);text-overflow:ellipsis;cursor:default;transition:background .12s,color .12s}.app .sname:hover{background:var(--hov);color:var(--t1)}.app .sname:focus{background:var(--sel);color:var(--t1);cursor:text}
+.add{color:var(--add)}.del{color:var(--del)}.app .tot{height:24px;padding:0 6px;border-radius:7px;white-space:nowrap}.app .tot:hover{background:var(--hov)}
+.dv{padding:4px 12px 40px;-webkit-mask:linear-gradient(#000 calc(100% - var(--b)),#0000);mask:linear-gradient(#000 calc(100% - var(--b)),#0000);font:400 12.5px/1.65 "Geist Mono",ui-monospace,monospace}
+.df{border:1px solid var(--line);border-radius:12px;overflow:clip;margin-bottom:12px;background:var(--term)}.df>header{position:sticky;top:-4px;z-index:2;display:flex;align-items:center;gap:8px;height:40px;padding:0 6px 0 10px;background:var(--raised);font:400 var(--fs)/1.45 Geist,-apple-system,system-ui,sans-serif}.app .dn{display:flex;align-items:center;gap:8px;flex:0 1 auto;height:28px;white-space:nowrap;overflow:hidden}.dn .chev{width:12px;color:var(--t3);transition:transform .16s}.dl{padding:6px 0;border-top:1px solid var(--line)}
+.gap{padding:4px 16px 6px 24px;color:var(--t3);font:400 12px/1.5 Geist,system-ui,sans-serif}
+.du{padding-right:0}.du .nn{width:44px;padding-right:10px}.du .nn:first-of-type{margin-left:14px;width:36px}.sg{width:18px;flex:none;color:var(--t3);user-select:none}.du .tx1{flex:1 1 calc(100% - 130px);padding-right:14px}.app .dv .plus{left:4px}
+.ln.add,.dh.add{background:color-mix(in oklab,var(--add) 11%,transparent);color:inherit}.ln.del,.dh.del{background:color-mix(in oklab,var(--del) 11%,transparent);color:inherit}.add>.sg{color:var(--add)}.del>.sg{color:var(--del)}.em{border-radius:4px;padding:1px 0}.add>.tx1 .em{background:color-mix(in oklab,var(--add) 28%,transparent)}.del>.tx1 .em{background:color-mix(in oklab,var(--del) 28%,transparent)}
+.ds{padding-right:0}.dh{display:flex;flex:1 1 0;width:50%}.dh+.dh{border-left:1px solid var(--line)}.dh .nn{width:42px;padding-right:10px}.dh .tx1{flex:1;padding-right:10px}.dh.none{background:rgb(var(--f)/.025)}.ds .cm{margin-left:28px}
+.stepped:not(.tight) .dv .cm{position:static;width:calc(100% - 84px);margin:6px 0 10px 68px;box-shadow:none}.stepped:not(.tight) .dv .tx1{padding-right:14px}
+.pane header{position:relative}.app .acts{position:absolute;right:28px;top:6px;padding-left:18px;background:linear-gradient(90deg,transparent,var(--term) 16px);pointer-events:none}.pane:hover .acts,.app .acts:focus-within{pointer-events:auto}.pane.sq.on .acts{background:linear-gradient(90deg,transparent,var(--raised) 16px)}.swt{display:block;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--t2);background:var(--pc)}.ib{display:grid;place-items:center}
+/* every body scrolls the same way: locked until the pane is entered, always live in the grid */
+.pb{overflow:hidden!important;overscroll-behavior:contain}.pane.ent .pb,.pane.sq .pb{overflow:auto!important}.term.pb,.note.pb{--a:0px;--b:0px;-webkit-mask:linear-gradient(#0000,#000 var(--a),#000 calc(100% - var(--b)),#0000);mask:linear-gradient(#0000,#000 var(--a),#000 calc(100% - var(--b)),#0000)}
+.term.pb{white-space:normal;min-height:0}.term.pb>div{white-space:pre-wrap}.app .note.pb{display:block;flex:1;min-height:0;width:100%;resize:none;padding:4px 16px 16px;line-height:1.6;color:var(--t2);cursor:default}.pane.ent .note{color:var(--t1)!important;cursor:text!important}.pane:not(.ent) .note{pointer-events:none}
+.pane.hue{border-color:color-mix(in oklab,var(--pc) 55%,transparent)}.pane.hue.on{border-color:var(--pc)}.pane.ent{border-color:rgb(var(--f)/.7)}.pane.hue.ent{border-color:var(--pc);box-shadow:0 0 0 1px var(--pc)}.pane.sq.hue{border-color:transparent}
+.wires{stroke:none;fill:none}.wires path{stroke:var(--w);stroke-width:1.5}.wires circle{fill:var(--w)}.wires.top{z-index:3;pointer-events:none}
+.ports{position:absolute;pointer-events:none;z-index:2}.app .port{position:absolute;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;opacity:0;pointer-events:none;color:var(--t1);cursor:crosshair;transition:opacity .12s}.port::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--raised);border:1px solid rgb(var(--f)/.45)}.port .i{position:relative;width:9px;height:9px;stroke-width:2.2}.app .port:hover::before{border-color:var(--t1)}
+.port.n{left:calc(50% - 11px);top:-19px}.port.s{left:calc(50% - 11px);bottom:-19px}.port.e{top:calc(50% - 11px);right:-19px}.port.w{top:calc(50% - 11px);left:-19px}
+.pane:hover+.ports .port,.ports:hover .port,.link .port,.app .port:focus-visible{opacity:1;pointer-events:auto}.noports .ports{display:none}.link .pane:hover{border-color:var(--t1)}
+.showacts .pane.on .acts{opacity:1}
+.tab.on{flex:0 0 auto;max-width:220px}
+
+.app:not(.islands) .strip>.hd,.app:not(.islands) .treehd,.app:not(.islands) .orch>.hd{border-bottom-color:var(--line)}
+.app:not(.islands) .strip>.hd{margin-bottom:10px}.app:not(.islands) .treehd{margin-bottom:8px}
+.app .nav{display:flex;flex:none}.app .pane header:has(.nav){padding-right:6px}.app .pane header:has(.nav) .acts{right:114px}.app.compact .pane header:has(.nav) .acts{right:102px}
+</style>
+</helmet>
+<div class="app {{variant}}" style="{{vars}}" ref="{{rootRef}}" tabIndex="-1" onKeyDown="{{onKey}}" onKeyUp="{{onKeyUp}}" onClick="{{closeMenu}}">
+<svg style="display:none" aria-hidden="true"><symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 3 3"></path></symbol>
+<symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"></path></symbol>
+<symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"></path></symbol>
+<symbol id="i-panel" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2.5"></rect><path d="M6 2.5v11"></path></symbol>
+<symbol id="i-updown" viewBox="0 0 16 16"><path d="m5 6 3-3 3 3M5 10l3 3 3-3"></path></symbol>
+<symbol id="i-right" viewBox="0 0 16 16"><path d="m6 3.5 4.5 4.5L6 12.5"></path></symbol>
+<symbol id="i-left" viewBox="0 0 16 16"><path d="M10 3.5 5.5 8l4.5 4.5"></path></symbol>
+<symbol id="i-down" viewBox="0 0 16 16"><path d="m3.5 6 4.5 4.5L12.5 6"></path></symbol>
+<symbol id="i-up" viewBox="0 0 16 16"><path d="M8 13V3M4 7l4-4 4 4"></path></symbol>
+<symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.7"></circle><circle cx="4.5" cy="12.5" r="1.7"></circle><circle cx="11.5" cy="5" r="1.7"></circle><path d="M4.500 5.200v5.600M11.500 6.700c0 2.600-3.500 2.300-6.600 4"></path></symbol>
+<symbol id="i-folder" viewBox="0 0 16 16"><path d="M1.800 4.500c0-.9.600-1.500 1.500-1.500h2.600l1.600 1.800h5.200c.9 0 1.500.6 1.500 1.500v5.200c0 .9-.6 1.500-1.500 1.500H3.300c-.9 0-1.500-.6-1.500-1.500z"></path></symbol>
+<symbol id="i-folderopen" viewBox="0 0 16 16"><path d="M1.800 11.500v-7C1.800 3.600 2.400 3 3.300 3h2.600l1.600 1.800h4.200c.9 0 1.500.6 1.500 1.500v.7"></path><path d="M4.200 7h9.400c.7 0 1.100.6.9 1.200l-1.200 3.900c-.2.6-.6.9-1.200.9H3.300c-1 0-1.600-.8-1.300-1.700l1-3.400c.200-.6.600-.9 1.200-.9z"></path></symbol>
+<symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.500 4.500c0-1.100.9-2 2-2h7c1.100 0 2 .9 2 2v5c0 1.100-.9 2-2 2H7l-3 2.300v-2.300c-.9 0-1.500-.9-1.500-2z"></path></symbol>
+<symbol id="i-newchat" viewBox="0 0 16 16"><path d="M13.500 8v1.500c0 1.100-.9 2-2 2H7l-3 2.300v-2.300c-.9 0-1.500-.9-1.500-2v-5c0-1.100.9-2 2-2H8M12 1.500v5M9.500 4h5"></path></symbol>
+<symbol id="i-comment" viewBox="0 0 16 16"><path d="M2.500 4.500c0-1.100.9-2 2-2h7c1.100 0 2 .9 2 2v5c0 1.100-.9 2-2 2H7l-3 2.300v-2.300c-.9 0-1.500-.9-1.500-2zM8 5v4M6 7h4"></path></symbol>
+<symbol id="i-tab" viewBox="0 0 16 16"><path d="M9 2.500h4.500V7M13.500 2.500 8 8M6.500 3.500h-2c-1.100 0-2 .9-2 2v6c0 1.100.9 2 2 2h6c1.100 0 2-.9 2-2v-2"></path></symbol>
+<symbol id="i-fit" viewBox="0 0 16 16"><path d="M5.500 2.500h-3v3M10.500 2.500h3v3M5.500 13.500h-3v-3M10.500 13.500h3v-3"></path></symbol>
+<symbol id="i-all" viewBox="0 0 16 16"><path d="M5.500 2.500h-3v3M10.500 2.500h3v3M5.500 13.500h-3v-3M10.500 13.500h3v-3"></path><rect x="5.500" y="5.500" width="5" height="5" rx="1"></rect></symbol>
+<symbol id="i-cursor" viewBox="0 0 16 16"><path d="m3 3 3.700 10 1.700-4.600L13 6.700z"></path></symbol>
+<symbol id="i-hand" viewBox="0 0 16 16"><path d="M5 8.500V4a1 1 0 0 1 2 0v3-4.200a1 1 0 0 1 2 0V7 3.600a1 1 0 0 1 2 0V8 5.800a1 1 0 0 1 2 0V10c0 2.400-1.700 4-4 4-2 0-3-.8-4-2.400L3 9.300c-.6-1 .7-2 1.500-1.200z"></path></symbol>
+<symbol id="i-term" viewBox="0 0 16 16"><rect x="2" y="2.500" width="12" height="11" rx="2.500"></rect><path d="m5 6 2 2-2 2M8.500 10.500H11"></path></symbol>
+<symbol id="i-bot" viewBox="0 0 16 16"><path d="M8 5V2.500H6M1.500 9.500h1M13.500 9.500h1M6.200 8.800v1.400M9.800 8.800v1.400"></path><rect x="2.800" y="5" width="10.400" height="8.500" rx="2"></rect></symbol>
+<symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.700"></circle><path d="M2.300 8h11.400M8 2.300c3.200 3.600 3.200 7.800 0 11.400M8 2.300c-3.200 3.600-3.200 7.800 0 11.400"></path></symbol>
+<symbol id="i-phone" viewBox="0 0 16 16"><rect x="4.200" y="1.800" width="7.600" height="12.400" rx="2"></rect><path d="M7.300 11.800h1.400"></path></symbol>
+<symbol id="i-note" viewBox="0 0 16 16"><path d="M13.500 9.500v-5c0-1.100-.9-2-2-2h-7c-1.100 0-2 .9-2 2v7c0 1.100.9 2 2 2h5zM9.500 13.500v-2.300c0-.9.8-1.700 1.700-1.700h2.300"></path></symbol>
+<symbol id="i-link" viewBox="0 0 16 16"><path d="M6.700 9.300a2.700 2.700 0 0 0 3.900 0l2-2a2.700 2.700 0 0 0-3.900-3.900l-.7.7M9.300 6.700a2.700 2.700 0 0 0-3.900 0l-2 2a2.700 2.700 0 0 0 3.900 3.900l.7-.7"></path></symbol>
+<symbol id="i-grid" viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1.200"></rect><rect x="9" y="2.500" width="4.500" height="4.500" rx="1.200"></rect><rect x="2.500" y="9" width="4.500" height="4.500" rx="1.200"></rect><rect x="9" y="9" width="4.500" height="4.500" rx="1.200"></rect></symbol>
+<symbol id="i-canvas" viewBox="0 0 16 16"><rect x="1.800" y="3" width="6.200" height="5" rx="1.400"></rect><rect x="9.500" y="8.500" width="4.700" height="4.500" rx="1.400"></rect><path d="M8 5.500h1.800c1.200 0 2 .8 2 2v1"></path></symbol>
+<symbol id="i-quote" viewBox="0 0 16 16"><path d="M3 11.500c2 0 3-1.200 3-3.500V4.500H2.800v3.700H6M10 11.500c2 0 3-1.200 3-3.500V4.500H9.800v3.700H13"></path></symbol>
+<symbol id="i-dots" viewBox="0 0 16 16"><path d="M3.500 8h.01M8 8h.01M12.500 8h.01" stroke-width="2.200"></path></symbol>
+<symbol id="i-reload" viewBox="0 0 16 16"><path d="M13.300 8A5.300 5.300 0 1 1 11.600 4.100L13.500 6M13.500 2.800V6h-3.200"></path></symbol>
+<symbol id="i-camera" viewBox="0 0 16 16"><path d="M2 6c0-.8.700-1.500 1.500-1.500h1.700L6.300 3h3.400l1.100 1.500h1.700c.8 0 1.500.7 1.500 1.500v5.500c0 .8-.7 1.500-1.500 1.500h-9c-.8 0-1.500-.7-1.500-1.500z"></path><circle cx="8" cy="8.500" r="2.200"></circle></symbol>
+<symbol id="i-pen" viewBox="0 0 16 16"><path d="m2.500 13.500.8-3.200L10.500 3a1.700 1.700 0 0 1 2.500 2.500l-7.300 7.200z"></path></symbol>
+<symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.500 3.300 3.300L13 4.500"></path></symbol>
+<symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.500 8S3.800 3.800 8 3.800 14.500 8 14.500 8 12.200 12.200 8 12.200 1.500 8 1.500 8z"></path><circle cx="8" cy="8" r="1.900"></circle></symbol>
+<symbol id="i-mic" viewBox="0 0 16 16"><rect x="6" y="1.800" width="4" height="7.500" rx="2"></rect><path d="M3.500 7.500a4.500 4.500 0 0 0 9 0M8 12v2.200"></path></symbol>
+<symbol id="f-rs" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.900" stroke-dasharray="1.500 .82" stroke-width="1.500"></circle><circle cx="8" cy="8" r="4.700" stroke-width="1"></circle><path d="M6.300 10.300V5.900h2.100a1.300 1.300 0 0 1 0 2.600H6.300M8.300 8.500l1.500 1.800" stroke-width="1.200"></path></symbol>
+<symbol id="f-ts" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3"></rect><path d="M4.500 7.200h3.200M6.100 7.200V11.300M11.500 7.700c-.6-.7-2.200-.6-2.200.4s2.300.7 2.300 2-1.800 1.500-2.500.6" stroke-width="1.200"></path></symbol>
+<symbol id="f-js" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3"></rect><path d="M6.700 7v3.200c0 1.200-1.600 1.300-2 .4M11.500 7.700c-.6-.7-2.200-.6-2.200.4s2.300.7 2.300 2-1.800 1.500-2.500.6" stroke-width="1.200"></path></symbol>
+<symbol id="f-json" viewBox="0 0 16 16"><path d="M6 2.500c-1.700 0-2 .8-2 2v1.700C4 7.300 3.500 8 2.500 8 3.500 8 4 8.700 4 9.800v1.700c0 1.200.3 2 2 2M10 2.500c1.700 0 2 .8 2 2v1.700c0 1.100.5 1.800 1.500 1.800-1 0-1.500.7-1.500 1.800v1.700c0 1.200-.3 2-2 2"></path></symbol>
+<symbol id="f-md" viewBox="0 0 16 16"><rect x="1.500" y="3.500" width="13" height="9" rx="2.200"></rect><path d="M4 10V6l1.900 2.200L7.800 6v4M11.200 6v3.800M9.700 8.400l1.500 1.500 1.500-1.500" stroke-width="1.200"></path></symbol>
+<symbol id="f-css" viewBox="0 0 16 16"><path d="M6.500 2.500 5 13.500M11 2.500 9.500 13.500M3 6h10.500M2.500 10H13"></path></symbol>
+<symbol id="f-html" viewBox="0 0 16 16"><path d="m5 4.500-3.500 3.500L5 11.500M11 4.500 14.500 8 11 11.500M9.200 3 6.800 13"></path></symbol>
+<symbol id="f-sh" viewBox="0 0 16 16"><rect x="2" y="2.500" width="12" height="11" rx="2.500"></rect><path d="m5 6 2 2-2 2M8.500 10.500H11"></path></symbol>
+<symbol id="f-toml" viewBox="0 0 16 16"><path d="M5 2.500H2.500v11H5M11 2.500h2.500v11H11M5.700 5.800h4.600M8 5.800v4.700"></path></symbol>
+<symbol id="f-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="6.500" rx="2"></rect><path d="M5 7V5.200a3 3 0 0 1 6 0V7"></path></symbol>
+<symbol id="f-git" viewBox="0 0 16 16"><path d="M8.900 1.900 14 7c.6.600.6 1.400 0 2l-5 5c-.6.600-1.400.600-2 0L2 9c-.6-.6-.6-1.400 0-2l5-5.100c.6-.6 1.300-.6 1.900 0z"></path><path d="M6.300 4.500 9.800 8M8 6.200V11"></path></symbol>
+<symbol id="f-svg" viewBox="0 0 16 16"><path d="M3 12.500C3 6 13 10 13 3.500"></path><circle cx="3" cy="12.500" r="1.300"></circle><circle cx="13" cy="3.500" r="1.300"></circle><path d="M3 8V3.500h4.500"></path></symbol>
+<symbol id="f-img" viewBox="0 0 16 16"><rect x="2" y="2.500" width="12" height="11" rx="2.500"></rect><circle cx="5.700" cy="6" r="1.100"></circle><path d="m2.500 11.500 3.300-3 2.200 2 2.700-3 3 3"></path></symbol>
+<symbol id="f-pdf" viewBox="0 0 16 16"><path d="M9.300 1.800H4.800c-.9 0-1.600.7-1.600 1.600v9.200c0 .9.700 1.600 1.600 1.600h6.400c.9 0 1.600-.7 1.600-1.600V5.300z"></path><path d="M5.500 11.500c2-1 2.800-3 2.500-4.500-.2-.9-1.200-.6-.9.4.500 1.700 2 2.700 3.600 2.600.900-.1.600-1.100-.5-1.100-1.700 0-3.700.9-4.700 2.600z" stroke-width="1"></path></symbol>
+<symbol id="f-txt" viewBox="0 0 16 16"><path d="M9.300 1.800H4.800c-.9 0-1.600.7-1.600 1.600v9.200c0 .9.700 1.600 1.600 1.600h6.400c.9 0 1.600-.7 1.600-1.600V5.300zM5.800 8h4.400M5.800 10.700h3"></path></symbol>
+<symbol id="i-diff" viewBox="0 0 16 16"><rect x="2.500" y="2" width="11" height="12" rx="2.500"></rect><path d="M8 4.800v4M6 6.800h4M6 11.300h4"></path></symbol>
+<symbol id="i-fold" viewBox="0 0 16 16"><path d="M8 1.800v3.700M6 3.800l2 2 2-2M8 14.200v-3.700M6 12.200l2-2 2 2M3 8h10"></path></symbol>
+<symbol id="i-dot" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.500" fill="currentColor" stroke="none"></circle></symbol>
+<symbol id="i-claude" viewBox="0 0 24 24"><path d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z" fill="currentColor" stroke="none" fill-rule="evenodd"></path></symbol>
+<symbol id="i-codex" viewBox="0 0 24 24"><path d="M9.064 3.344a4.578 4.578 0 012.285-.312c1 .115 1.891.54 2.673 1.275.01.01.024.017.037.021a.09.09 0 00.043 0 4.55 4.55 0 013.046.275l.047.022.116.057a4.581 4.581 0 012.188 2.399c.209.51.313 1.041.315 1.595a4.24 4.24 0 01-.134 1.223.123.123 0 00.03.115c.594.607.988 1.33 1.183 2.17.289 1.425-.007 2.71-.887 3.854l-.136.166a4.548 4.548 0 01-2.201 1.388.123.123 0 00-.081.076c-.191.551-.383 1.023-.74 1.494-.9 1.187-2.222 1.846-3.711 1.838-1.187-.006-2.239-.44-3.157-1.302a.107.107 0 00-.105-.024c-.388.125-.78.143-1.204.138a4.441 4.441 0 01-1.945-.466 4.544 4.544 0 01-1.61-1.335c-.152-.202-.303-.392-.414-.617a5.81 5.81 0 01-.37-.961 4.582 4.582 0 01-.014-2.298.124.124 0 00.006-.056.085.085 0 00-.027-.048 4.467 4.467 0 01-1.034-1.651 3.896 3.896 0 01-.251-1.192 5.189 5.189 0 01.141-1.6c.337-1.112.982-1.985 1.933-2.618.212-.141.413-.251.601-.33.215-.089.43-.164.646-.227a.098.098 0 00.065-.066 4.51 4.51 0 01.829-1.615 4.535 4.535 0 011.837-1.388zm3.482 10.565a.637.637 0 000 1.272h3.636a.637.637 0 100-1.272h-3.636zM8.462 9.23a.637.637 0 00-1.106.631l1.272 2.224-1.266 2.136a.636.636 0 101.095.649l1.454-2.455a.636.636 0 00.005-.64L8.462 9.23z" fill="currentColor" stroke="none" fill-rule="evenodd"></path></symbol>
+</svg>
+<div class="lights" aria-hidden="true"><b style="background:#ff5f57"></b><b style="background:#febc2e"></b><b style="background:#28c840"></b></div>
+
+<sc-if value="{{isl}}" hint-placeholder-val="{{false}}"><div class="isle" aria-hidden="true"></div>
+<button class="nub nl" onClick="{{toggleTree}}" aria-label="Open spaces and files" title="Open spaces and files"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><sc-if value="{{waiting}}" hint-placeholder-val="{{true}}"><i class="need"></i></sc-if></button>
+<button class="nub nr" onClick="{{toggleOrch}}" aria-label="Open orchestrator" title="Open orchestrator"><svg class="i" aria-hidden="true"><use href="#i-chat"></use></svg></button></sc-if>
+<nav class="strip" style="width:{{stripW}}px" aria-label="Spaces">
+  <div class="hd"></div>
+  <sc-if value="{{spaceSearch}}" hint-placeholder-val="{{false}}">
+    <label class="field" style="margin:0 8px 8px"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg><input aria-label="Search spaces" placeholder="Search spaces" value="{{spaceQ}}" onChange="{{setSpaceQ}}"></label>
+  </sc-if>
+  <div class="scroll" data-fade="1" onScroll="{{fade}}" ref="{{spacesRef}}">
+    <sc-for list="{{spaces}}" as="s" hint-placeholder-count="8">
+      <button class="space {{s.cls}}" onClick="{{s.go}}" onMouseEnter="{{mq}}" title="{{s.name}}">
+        <span class="mono">{{s.mono}}<sc-if value="{{s.needs}}" hint-placeholder-val="{{false}}"><i class="need"></i></sc-if></span>
+        <span class="mq nm"><span>{{s.name}}</span></span>
+        <span class="ct">{{s.count}}</span>
+      </button>
+    </sc-for>
+    <button class="space add" onClick="{{addSpace}}" title="New space"><span class="mono ghost"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></span><span class="mq nm"><span>New</span></span></button>
+  </div>
+  <div class="ft"><button class="ib" onClick="{{toggleStrip}}" aria-label="Expand or collapse spaces" title="Expand or collapse spaces"><svg class="i" aria-hidden="true"><use href="#i-panel"></use></svg></button></div>
+</nav>
+
+<sc-if value="{{tree}}" hint-placeholder-val="{{true}}">
+<aside class="tree" style="width:{{treeW}}px" aria-label="Files">
+  <div class="hd treehd">
+    <input class="sname" aria-label="Space name" title="Rename space" spellCheck="false" value="{{spaceDraft}}" onFocus="{{nameFocus}}" onChange="{{nameSet}}" onBlur="{{nameSave}}" onKeyDown="{{nameKey}}">
+    <span class="grow"></span>
+    <button class="ib" aria-label="Search files" title="Search files"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button>
+    <button class="ib" onClick="{{toggleTree}}" aria-label="Hide file tree" title="Hide file tree"><svg class="i" aria-hidden="true"><use href="#i-panel"></use></svg></button>
+  </div>
+  <div class="seg" style="margin:2px 10px 8px">
+    <sc-for list="{{sideTabs}}" as="t" hint-placeholder-count="3"><button class="{{t.cls}}" onClick="{{t.go}}">{{t.label}}<span class="t3">{{t.n}}</span></button></sc-for>
+  </div>
+  <div class="scroll pad" data-fade="1" onScroll="{{fade}}">
+    <sc-if value="{{sideFiles}}" hint-placeholder-val="{{true}}">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="20">
+        <button class="row {{r.cls}}" style="padding-left:{{r.pad}}px" onClick="{{r.go}}" onMouseEnter="{{mq}}">
+          <svg class="i chev" aria-hidden="true" style="{{r.chev}}"><use href="#i-right"></use></svg>
+          <svg class="i" aria-hidden="true"><use href="{{r.icon}}"></use></svg>
+          <span class="mq"><span>{{r.name}}</span></span><span class="ct">{{r.git}}</span>
+        </button>
+      </sc-for>
+    </sc-if>
+    <sc-if value="{{sideChanges}}" hint-placeholder-val="{{false}}">
+      <sc-for list="{{changes}}" as="r" hint-placeholder-count="3">
+        <button class="row {{r.cls}}" onClick="{{r.go}}" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="{{r.icon}}"></use></svg><span class="mq"><span>{{r.name}} <span class="t3">{{r.dir}}</span></span></span><span class="ct"><span class="add">{{r.add}}</span> <span class="del">{{r.del}}</span></span></button>
+      </sc-for>
+    </sc-if>
+    <sc-if value="{{sideComments}}" hint-placeholder-val="{{false}}">
+      <sc-for list="{{comments}}" as="c" hint-placeholder-count="2">
+        <button class="crow" onClick="{{c.go}}"><span class="t3">{{c.where}}</span><span>{{c.text}}</span></button>
+      </sc-for>
+      <sc-if value="{{hasComments}}" hint-placeholder-val="{{true}}"><button class="btn solid" style="margin:8px 4px" onClick="{{sendAll}}">Send all to Claude Code</button></sc-if>
+      <sc-if value="{{noComments}}" hint-placeholder-val="{{false}}"><p class="t2" style="padding:8px;margin:0">Highlight text in a file, or press + beside a line, to leave a comment.</p></sc-if>
+    </sc-if>
+  </div>
+  <div class="ft"><button class="branch" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="#i-branch"></use></svg><span class="mq"><span>feat/canvas-smart-fit-between-panels</span></span></button><button class="tot num" onClick="{{openDiff}}" title="Show changes"><span class="add">{{diffTotal.add}}</span> <span class="del">{{diffTotal.del}}</span></button></div>
+</aside>
+<div class="rz" onPointerDown="{{dragTree}}" title="Drag to resize"></div>
+</sc-if>
+
+<main class="mid">
+  <div class="hd tabs {{lineHd}}" style="padding-left:{{tabPad}}px">
+    <sc-if value="{{noTree}}" hint-placeholder-val="{{false}}"><button class="ib" onClick="{{toggleTree}}" aria-label="Show file tree" title="Show file tree"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg></button></sc-if>
+    <div class="tabrow">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="5">
+        <div class="tab {{t.cls}}" onMouseEnter="{{mq}}">
+          <button class="tabb" onClick="{{t.go}}"><svg class="i" aria-hidden="true"><use href="{{t.icon}}"></use></svg><span class="mq"><span>{{t.name}}</span></span></button>
+          <sc-if value="{{t.close}}" hint-placeholder-val="{{true}}"><button class="tx" onClick="{{t.close}}" aria-label="Close tab"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></sc-if>
+        </div>
+      </sc-for>
+      <button class="ib" onClick="{{addMenu}}" aria-label="New tab" title="New tab"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button>
+    </div>
+    <button class="ib" onClick="{{tabMenu}}" aria-label="All tabs" title="All tabs"><svg class="i" aria-hidden="true"><use href="#i-down"></use></svg></button>
+    <sc-if value="{{noOrch}}" hint-placeholder-val="{{false}}"><button class="ib" onClick="{{toggleOrch}}" aria-label="Show orchestrator" title="Show orchestrator"><svg class="i" aria-hidden="true"><use href="#i-chat"></use></svg></button></sc-if>
+  </div>
+
+  <sc-if value="{{isCanvas}}" hint-placeholder-val="{{true}}">
+  <div class="canvas {{linkCls}}" ref="{{canvasRef}}" onDoubleClick="{{overview}}" onWheel="{{wheel}}" onPointerMove="{{wireMove}}" onPointerUp="{{wireUp}}">
+    <svg class="wires {{wireTop}}" aria-hidden="true"><sc-for list="{{wires}}" as="w" hint-placeholder-count="2"><g style="{{w.style}}"><path d="{{w.d}}"></path><circle cx="{{w.x1}}" cy="{{w.y1}}" r="3"></circle><circle cx="{{w.x2}}" cy="{{w.y2}}" r="3"></circle></g></sc-for></svg>
+    <sc-for list="{{panes}}" as="p" hint-placeholder-count="4">
+      <section class="pane {{p.cls}}" style="{{p.style}}" data-n="{{p.n}}" onClick="{{p.pick}}" onDoubleClick="{{p.enter}}" aria-label="{{p.title}}">
+        <header>
+          <button class="no" onClick="{{p.toggle}}" title="Select for grid" aria-label="Select pane for grid">{{p.n}}</button>
+          <svg class="i" aria-hidden="true"><use href="{{p.icon}}"></use></svg><span>{{p.title}}</span><span class="mq t3"><span>{{p.sub}}</span></span>
+          <span class="grow"></span>
+          <span class="acts"><button class="ib" onClick="{{p.colorMenu}}" aria-label="Pane color" title="Pane color"><i class="swt"></i></button><button class="ib" onClick="{{p.asTab}}" aria-label="Open as tab" title="Open as tab"><svg class="i" aria-hidden="true"><use href="#i-tab"></use></svg></button><button class="ib" onClick="{{p.focus}}" aria-label="Fit pane" title="Fit pane"><svg class="i" aria-hidden="true"><use href="#i-fit"></use></svg></button><button class="ib" onClick="{{p.shut}}" aria-label="Close pane" title="Close pane"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></span>
+          <span class="st {{p.st}}"></span><sc-if value="{{p.web}}" hint-placeholder-val="{{false}}"><span class="nav"><button class="ib" aria-label="Back" title="Back"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button><button class="ib" aria-label="Forward" title="Forward"><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg></button><button class="ib" aria-label="Reload" title="Reload"><svg class="i" aria-hidden="true"><use href="#i-reload"></use></svg></button></span></sc-if>
+        </header>
+        <sc-if value="{{p.term}}" hint-placeholder-val="{{true}}">
+          <div class="term pb" data-fade="1" data-end="1" onScroll="{{fade}}"><sc-for list="{{p.lines}}" as="l" hint-placeholder-count="8"><div class="{{l.c}}">{{l.t}}</div></sc-for>
+            <sc-if value="{{p.ask}}" hint-placeholder-val="{{false}}"><div class="askrow"><button class="btn solid" onClick="{{p.allow}}">Allow</button><button class="btn" onClick="{{p.allow}}">Not now</button></div></sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{p.note}}" hint-placeholder-val="{{false}}"><textarea class="note pb" data-fade="1" onScroll="{{fade}}" aria-label="Note" spellCheck="false" readOnly="{{p.locked}}" value="{{noteText}}" onChange="{{setNote}}"></textarea></sc-if>
+        <sc-if value="{{p.web}}" hint-placeholder-val="{{false}}"><div class="web pb"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></sc-if>
+        <sc-if value="{{p.phone}}" hint-placeholder-val="{{false}}"><div class="phonewrap"><div class="phone pb"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></div></sc-if>
+      </section>
+      <div class="ports" style="{{p.portStyle}}"><button class="port n" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the top"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><button class="port e" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the right"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><button class="port s" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the bottom"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><button class="port w" data-n="{{p.n}}" onPointerDown="{{p.wire}}" aria-label="Connect from the left"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button></div>
+    </sc-for>
+
+    <div class="dock {{peek}}">
+      <sc-if value="{{many}}" hint-placeholder-val="{{true}}"><button class="arrow" onClick="{{prev}}" aria-label="Previous pane" title="Previous pane, Option+Shift+Tab"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button></sc-if>
+      <div class="tb">
+        <sc-if value="{{normalBar}}" hint-placeholder-val="{{true}}">
+          <button class="ib on" aria-label="Select" title="Select"><svg class="i" aria-hidden="true"><use href="#i-cursor"></use></svg></button><button class="ib" aria-label="Pan" title="Pan"><svg class="i" aria-hidden="true"><use href="#i-hand"></use></svg></button><hr>
+          <button class="ib" onClick="{{addTerm}}" aria-label="Terminal" title="Terminal"><svg class="i" aria-hidden="true"><use href="#i-term"></use></svg></button><button class="ib" onClick="{{addAgent}}" aria-label="Agent" title="Agent"><svg class="i" aria-hidden="true"><use href="#i-bot"></use></svg></button><button class="ib" onClick="{{addWeb}}" aria-label="Browser" title="Browser"><svg class="i" aria-hidden="true"><use href="#i-globe"></use></svg></button><button class="ib" onClick="{{addPhone}}" aria-label="Simulator" title="Simulator"><svg class="i" aria-hidden="true"><use href="#i-phone"></use></svg></button><button class="ib" aria-label="Note" title="Note"><svg class="i" aria-hidden="true"><use href="#i-note"></use></svg></button><hr>
+          <button class="ib {{linkOn}}" onClick="{{toggleLink}}" aria-label="Connect" title="Connect"><svg class="i" aria-hidden="true"><use href="#i-link"></use></svg></button><button class="ib {{gridOn}}" onClick="{{gridAll}}" aria-label="Grid" title="Grid"><svg class="i" aria-hidden="true"><use href="#i-grid"></use></svg></button>
+        </sc-if>
+        <sc-if value="{{selBar}}" hint-placeholder-val="{{false}}">
+          <span class="lbl">{{selLabel}}</span><button class="btn solid" onClick="{{gridSel}}"><svg class="i" aria-hidden="true"><use href="#i-grid"></use></svg>Grid</button><button class="btn"><svg class="i" aria-hidden="true"><use href="#i-link"></use></svg>Connect</button><button class="ib" onClick="{{clearSel}}" aria-label="Clear selection" title="Clear selection"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
+        </sc-if>
+        <sc-if value="{{focusBar}}" hint-placeholder-val="{{false}}">
+          <span class="lbl num">{{focusLabel}}</span><hr><button class="ib" onClick="{{overview}}" aria-label="Show all panes" title="Show all panes"><svg class="i" aria-hidden="true"><use href="#i-all"></use></svg></button><button class="ib" onClick="{{gridAll}}" aria-label="Grid" title="Grid"><svg class="i" aria-hidden="true"><use href="#i-grid"></use></svg></button>
+        </sc-if>
+      </div>
+      <sc-if value="{{many}}" hint-placeholder-val="{{true}}"><button class="arrow" onClick="{{next}}" aria-label="Next pane" title="Next pane, Option+Tab"><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg></button></sc-if>
+    </div>
+    <sc-if value="{{switcher}}" hint-placeholder-val="{{false}}">
+      <div class="switch"><sc-for list="{{chips}}" as="c" hint-placeholder-count="4"><button class="sw {{c.cls}}" onClick="{{c.go}}"><span class="no">{{c.n}}</span><svg class="i big" aria-hidden="true"><use href="{{c.icon}}"></use></svg><span>{{c.name}}</span></button></sc-for></div>
+    </sc-if>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isDoc}}" hint-placeholder-val="{{false}}"><div class="ed">
+  <sc-if value="{{isCode}}" hint-placeholder-val="{{false}}">
+  <div class="crumb"><span class="t3">src</span><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg><span class="t3">canophy</span><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg><span>camera.rs</span><span class="grow"></span><button class="btn ghost"><svg class="i" aria-hidden="true"><use href="#i-quote"></use></svg>Ask about file</button><button class="ib" aria-label="Find" title="Find"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg></button><button class="ib" aria-label="More" title="More"><svg class="i" aria-hidden="true"><use href="#i-dots"></use></svg></button></div>
+  <div class="scroll code" data-fade="1" onScroll="{{fade}}" onMouseUp="{{onSelect}}">
+    <sc-for list="{{code}}" as="l" hint-placeholder-count="30">
+      <div class="ln {{l.cls}}" data-ln="{{l.n}}"><button class="plus" onClick="{{l.add}}" aria-label="Comment on this line"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><span class="nn">{{l.n}}</span><span class="tx1"><sc-for list="{{l.runs}}" as="r" hint-placeholder-count="4"><span class="{{r.c}}">{{r.t}}</span></sc-for><sc-if value="{{l.ghost}}" hint-placeholder-val="{{false}}"><i class="caret"></i><span class="gt">{{ghostText}}</span><kbd>Tab</kbd></sc-if></span>
+        <sc-if value="{{l.comment}}" hint-placeholder-val="{{false}}"><div class="card cm"><p>{{l.comment}}</p><div class="cf"><span class="t3">Waiting to send</span><span class="grow"></span><button class="btn ghost" onClick="{{l.del}}">Delete</button><button class="btn solid" onClick="{{sendAll}}">Send to Claude Code</button></div></div></sc-if>
+        <sc-if value="{{l.draft}}" hint-placeholder-val="{{false}}"><div class="card cm"><label class="sr" for="draft">Comment</label><textarea id="draft" placeholder="Tell the agent what to change" value="{{draftText}}" onChange="{{setDraft}}"></textarea><div class="cf"><span class="t3">{{l.range}}</span><span class="grow"></span><button class="btn ghost" onClick="{{cancelDraft}}">Cancel</button><button class="btn solid" onClick="{{saveDraft}}">Add comment</button></div></div></sc-if>
+      </div>
+    </sc-for>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isDiff}}" hint-placeholder-val="{{false}}">
+  <div class="crumb"><span>{{diffTotal.files}}</span><span class="add num">{{diffTotal.add}}</span><span class="del num">{{diffTotal.del}}</span><span class="t3">since the last commit</span><span class="grow"></span><div class="seg"><button class="{{diffTotal.uni}}" onClick="{{setUnified}}">Unified</button><button class="{{diffTotal.spl}}" onClick="{{setSplit}}">Split</button></div><button class="ib" onClick="{{foldAll}}" aria-label="Collapse or expand all files" title="Collapse or expand all files"><svg class="i" aria-hidden="true"><use href="#i-fold"></use></svg></button><button class="ib" aria-label="More" title="More"><svg class="i" aria-hidden="true"><use href="#i-dots"></use></svg></button></div>
+  <div class="scroll dv" data-fade="1" onScroll="{{fade}}">
+    <sc-for list="{{diffs}}" as="d" hint-placeholder-count="3">
+      <section class="df" id="{{d.id}}" aria-label="{{d.name}}">
+        <header><button class="dn" onClick="{{d.fold}}"><svg class="i chev" aria-hidden="true" style="{{d.chev}}"><use href="#i-right"></use></svg><svg class="i" aria-hidden="true"><use href="{{d.icon}}"></use></svg><span>{{d.name}}</span><span class="t3">{{d.dir}}</span></button><span class="grow"></span><span class="add num">{{d.add}}</span><span class="del num">{{d.del}}</span><button class="btn ghost" onClick="{{d.go}}">Open file</button></header>
+        <sc-if value="{{d.open}}" hint-placeholder-val="{{true}}"><div class="dl">
+        <sc-for list="{{d.lines}}" as="l" hint-placeholder-count="12">
+          <sc-if value="{{l.gap}}" hint-placeholder-val="{{false}}"><div class="gap"><span>{{l.gap}}</span></div></sc-if>
+          <sc-if value="{{l.uni}}" hint-placeholder-val="{{true}}"><div class="ln du {{l.k}} {{l.cls}}"><button class="plus" onClick="{{l.cmt}}" aria-label="Comment on this line"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><span class="nn">{{l.a}}</span><span class="nn">{{l.b}}</span><span class="sg">{{l.s}}</span><span class="tx1"><sc-for list="{{l.runs}}" as="r" hint-placeholder-count="4"><span class="{{r.c}}">{{r.t}}</span></sc-for></span>
+          <sc-if value="{{l.comment}}" hint-placeholder-val="{{false}}"><div class="card cm"><p>{{l.comment}}</p><div class="cf"><span class="t3">Waiting to send</span><span class="grow"></span><button class="btn ghost" onClick="{{l.del}}">Delete</button><button class="btn solid" onClick="{{sendAll}}">Send to Claude Code</button></div></div></sc-if>
+          <sc-if value="{{l.draft}}" hint-placeholder-val="{{false}}"><div class="card cm"><label class="sr" for="ddraft">Comment</label><textarea id="ddraft" placeholder="Tell the agent what to change" value="{{draftText}}" onChange="{{setDraft}}"></textarea><div class="cf"><span class="t3">{{l.range}}</span><span class="grow"></span><button class="btn ghost" onClick="{{cancelDraft}}">Cancel</button><button class="btn solid" onClick="{{saveDraft}}">Add comment</button></div></div></sc-if></div></sc-if>
+          <sc-if value="{{l.two}}" hint-placeholder-val="{{false}}"><div class="ln ds {{l.cls}}"><button class="plus" onClick="{{l.cmt}}" aria-label="Comment on this line"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><div class="dh {{l.L.k}}"><span class="nn">{{l.L.n}}</span><span class="sg">{{l.L.s}}</span><span class="tx1"><sc-for list="{{l.L.runs}}" as="r" hint-placeholder-count="3"><span class="{{r.c}}">{{r.t}}</span></sc-for></span></div><div class="dh {{l.R.k}}"><span class="nn">{{l.R.n}}</span><span class="sg">{{l.R.s}}</span><span class="tx1"><sc-for list="{{l.R.runs}}" as="r" hint-placeholder-count="3"><span class="{{r.c}}">{{r.t}}</span></sc-for></span></div>
+          <sc-if value="{{l.comment}}" hint-placeholder-val="{{false}}"><div class="card cm"><p>{{l.comment}}</p><div class="cf"><span class="t3">Waiting to send</span><span class="grow"></span><button class="btn ghost" onClick="{{l.del}}">Delete</button><button class="btn solid" onClick="{{sendAll}}">Send to Claude Code</button></div></div></sc-if>
+          <sc-if value="{{l.draft}}" hint-placeholder-val="{{false}}"><div class="card cm"><label class="sr" for="ddraft">Comment</label><textarea id="ddraft" placeholder="Tell the agent what to change" value="{{draftText}}" onChange="{{setDraft}}"></textarea><div class="cf"><span class="t3">{{l.range}}</span><span class="grow"></span><button class="btn ghost" onClick="{{cancelDraft}}">Cancel</button><button class="btn solid" onClick="{{saveDraft}}">Add comment</button></div></div></sc-if></div></sc-if>
+        </sc-for></div></sc-if>
+      </section>
+    </sc-for>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{isMd}}" hint-placeholder-val="{{false}}">
+  <div class="crumb"><span class="t3">docs</span><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg><span>wiring.md</span><span class="grow"></span><div class="seg"><button class="on">Preview</button><button>Source</button></div><button class="ib" aria-label="More" title="More"><svg class="i" aria-hidden="true"><use href="#i-dots"></use></svg></button></div>
+  <div class="scroll" data-fade="1" onScroll="{{fade}}" onMouseUp="{{onSelect}}"><article class="md">
+    <h1>Wiring</h1>
+    <p>A wire is the line between two panes. It tells an agent what it may read and who it may talk to.</p>
+    <h2>Connect two panes</h2>
+    <p>Pick <strong>Connect</strong> in the toolbar, then click the first pane and the second. From a terminal, use the command line.</p>
+    <pre><span class="t3">sh</span>canopy wire 1 5
+canopy wire --list</pre>
+    <h2>What a wire allows</h2>
+    <div class="tbl"><div><b>From</b><b>To</b><b>The agent can</b></div><div><span>Agent</span><span>Browser</span><span>Read, screenshot and reload the page</span></div><div><span>Agent</span><span>Simulator</span><span>See the screen, tap and type</span></div><div><span>Agent</span><span>Agent</span><span>Send and receive messages</span></div><div><span>Agent</span><span>File or note</span><span>Read it, and add to it</span></div></div>
+    <blockquote>Removing a wire takes effect at once. The agent loses access on its next action.</blockquote>
+    <h2>In the orchestrator</h2>
+    <p>Say it in plain words, such as <code>wire Codex to the simulator</code>. The step shows in the chat with an Undo.</p>
+  </article></div>
+  </sc-if>
+
+  <sc-if value="{{isDevice}}" hint-placeholder-val="{{false}}">
+  <div class="crumb"><svg class="i" aria-hidden="true"><use href="{{dev.icon}}"></use></svg><span>{{dev.title}}</span><span class="t3">{{dev.sub}}</span><span class="grow"></span><sc-if value="{{dev.web}}" hint-placeholder-val="{{false}}"><button class="ib" aria-label="Back" title="Back"><svg class="i" aria-hidden="true"><use href="#i-left"></use></svg></button><button class="ib" aria-label="Forward" title="Forward"><svg class="i" aria-hidden="true"><use href="#i-right"></use></svg></button></sc-if><button class="ib" aria-label="Reload" title="Reload"><svg class="i" aria-hidden="true"><use href="#i-reload"></use></svg></button><button class="ib" aria-label="Screenshot" title="Screenshot"><svg class="i" aria-hidden="true"><use href="#i-camera"></use></svg></button><button class="ib" aria-label="Annotate" title="Annotate"><svg class="i" aria-hidden="true"><use href="#i-pen"></use></svg></button><button class="btn" onClick="{{dev.toCanvas}}"><svg class="i" aria-hidden="true"><use href="#i-grid"></use></svg>Add to canvas</button></div>
+  <sc-if value="{{dev.phone}}" hint-placeholder-val="{{true}}"><div class="phonewrap"><div class="phone"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></div></sc-if>
+  <sc-if value="{{dev.web}}" hint-placeholder-val="{{false}}"><div class="web flat"><div class="site">canopy docs<b>Wiring</b><p>Tell an agent what it may read and who it may talk to.</p><div>Connect two panes</div><div>What a wire allows</div><div>Wiring a simulator</div><i>Quick start</i></div></div></sc-if>
+  </sc-if>
+
+  </div></sc-if>
+
+  <div class="ft bar {{lineFt}}">
+    <div class="bl"><sc-if value="{{noTree}}" hint-placeholder-val="{{false}}"><button class="branch" onMouseEnter="{{mq}}"><svg class="i" aria-hidden="true"><use href="#i-branch"></use></svg><span class="mq"><span>feat/canvas-smart-fit-between-panels</span></span></button></sc-if></div>
+    <div class="chips"><sc-for list="{{chips}}" as="c" hint-placeholder-count="5"><button class="chip {{c.cls}}" onClick="{{c.go}}" title="{{c.name}}"><span class="num t3">{{c.n}}</span><span class="st {{c.st}}"></span><span class="cn">{{c.name}}</span></button></sc-for></div>
+    <div class="br"><span class="t3 num">{{status}}</span></div>
+  </div>
+</main>
+
+<sc-if value="{{orch}}" hint-placeholder-val="{{true}}">
+<div class="rz" onPointerDown="{{dragOrch}}" title="Drag to resize"></div>
+<aside class="orch" style="width:{{orchW}}px" aria-label="Orchestrator">
+  <div class="hd {{lineHd2}}"><button class="proj"><span class="mq"><span>{{spaceName}}</span></span><span class="t3">follows space</span><svg class="i" aria-hidden="true"><use href="#i-down"></use></svg></button><span class="grow"></span><button class="ib" aria-label="New thread" title="New thread"><svg class="i" aria-hidden="true"><use href="#i-newchat"></use></svg></button><button class="ib" aria-label="More" title="More"><svg class="i" aria-hidden="true"><use href="#i-dots"></use></svg></button><button class="ib" onClick="{{toggleOrch}}" aria-label="Hide orchestrator" title="Hide orchestrator"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
+  <div class="scroll chat" data-fade="1" onScroll="{{fade}}" ref="{{chatRef}}">
+    <sc-for list="{{msgs}}" as="m" hint-placeholder-count="5">
+      <sc-if value="{{m.user}}" hint-placeholder-val="{{false}}"><div class="me">{{m.user}}</div></sc-if>
+      <sc-if value="{{m.step}}" hint-placeholder-val="{{true}}"><div class="step"><svg class="i" aria-hidden="true"><use href="#i-check"></use></svg><span>{{m.step}}</span><button class="btn ghost" onClick="{{m.undo}}">Undo</button></div></sc-if>
+      <sc-if value="{{m.text}}" hint-placeholder-val="{{false}}"><p>{{m.text}}</p></sc-if>
+      <sc-if value="{{m.ask}}" hint-placeholder-val="{{false}}"><div class="card"><p>Close pane 3, zsh?</p><p class="t2">Its tests finished with 0 failures.</p><div class="cf"><button class="btn solid" onClick="{{m.yes}}">Close pane</button><button class="btn" onClick="{{m.no}}">Keep it</button><span class="grow"></span><button class="btn ghost" onClick="{{m.yes}}">Always allow</button></div></div></sc-if>
+    </sc-for>
+  </div>
+  <div class="composer">
+    <label class="sr" for="ask">Ask the orchestrator</label>
+    <textarea id="ask" placeholder="Ask the orchestrator" value="{{ask}}" onChange="{{setAsk}}" onKeyDown="{{askKey}}"></textarea>
+    <div class="cf"><button class="ib" aria-label="Attach" title="Attach"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg></button><span class="ctx"><svg class="i" aria-hidden="true"><use href="#i-eye"></use></svg>{{sees}}</span><span class="grow"></span><button class="ib" aria-label="Dictate" title="Dictate"><svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg></button><button class="send" onClick="{{sendAsk}}" aria-label="Send"><svg class="i" aria-hidden="true"><use href="#i-up"></use></svg></button></div>
+  </div>
+  <div class="ft"><button class="branch">Opus 5.6 <span class="t3">High</span><svg class="i" aria-hidden="true"><use href="#i-updown"></use></svg></button><span class="grow"></span><span class="t3 num">31% context</span></div>
+</aside>
+</sc-if>
+
+<sc-if value="{{pill}}" hint-placeholder-val="{{false}}"><div class="pill" style="{{pillStyle}}"><button class="btn" onClick="{{pillComment}}"><svg class="i" aria-hidden="true"><use href="#i-comment"></use></svg>Comment</button><button class="btn" onClick="{{pillQuote}}"><svg class="i" aria-hidden="true"><use href="#i-quote"></use></svg>Ask</button></div></sc-if>
+<sc-if value="{{menu}}" hint-placeholder-val="{{false}}"><div class="menu" style="{{menuStyle}}"><sc-for list="{{menuItems}}" as="m" hint-placeholder-count="5"><button onClick="{{m.go}}"><svg class="i" aria-hidden="true" style="{{m.style}}"><use href="{{m.icon}}"></use></svg><span>{{m.label}}</span><span class="ct">{{m.k}}</span></button></sc-for></div></sc-if>
+<sc-if value="{{toast}}" hint-placeholder-val="{{false}}"><div class="toast" role="status"><svg class="i" aria-hidden="true"><use href="#i-check"></use></svg><span>{{toast}}</span><button class="btn" onClick="{{toastGo}}">Show pane</button></div></sc-if>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"variant": {"editor": "enum", "options": ["level", "stepped", "compact"], "default": "level"}, "theme": {"editor": "enum", "options": ["dark", "light"], "default": "dark"}, "$preview": {"width": 1440, "height": 900}}'>
+const SCENE = 'all', BASE = 'level', THEME = 'dark';
+const CODE = `//! The camera: where the canvas is looked at from, and how far in.
+use super::units::{Point, Rect, intersects, union};
+
+/// Screen px kept clear around panes when fitting.
+pub const FIT_PAD: f32 = 80.;
+
+pub struct Camera {
+    x: f32,
+    y: f32,
+    zoom: f32,
+}
+
+impl Camera {
+    pub const fn new(x: f32, y: f32, zoom: f32) -> Self {
+        Self { x, y, zoom }
+    }
+
+    pub fn to_screen(self, p: Point) -> Point {
+        [(p[0] - self.x) * self.zoom, (p[1] - self.y) * self.zoom]
+    }
+
+    pub fn pan(&mut self, d: Point) {
+        self.x -= d[0] / self.zoom;
+        
+    }
+
+    pub fn fit(&mut self, rects: &[Rect], viewport: Point) {
+        let Some(bounds) = union(rects) else { return };
+        self.zoom = step_down(fit_zoom(bounds, viewport));
+        self.x = bounds[0] + bounds[2] / 2. - viewport[0] / self.zoom / 2.;
+        self.y = bounds[1] + bounds[3] / 2. - viewport[1] / self.zoom / 2.;
+    }
+
+    /// The camera at \`zoom\` that puts \`world\` under \`anchor\`.
+    pub fn anchored(world: Point, anchor: Point, zoom: f32) -> Self {
+        Self::new(world[0] - anchor[0] / zoom, world[1] - anchor[1] / zoom, zoom)
+    }
+}`.split('\n');
+const GHOST = 'self.y -= d[1] / self.zoom;';
+// A diff: ' ' kept, '-' removed, '+' added, '@' starts a hunk at old line, new line.
+const DIFFS = [
+  { name: 'camera.rs', dir: 'src/canophy', k: 'rs', text: `@18,18
+     pub fn to_screen(self, p: Point) -> Point {
+         [(p[0] - self.x) * self.zoom, (p[1] - self.y) * self.zoom]
+     }
+ 
+-    pub fn pan(&mut self, dx: f32, dy: f32) {
+-        self.x -= dx / self.zoom;
+-        self.y -= dy / self.zoom;
++    pub fn pan(&mut self, d: Point) {
++        self.x -= d[0] / self.zoom;
++        self.y -= d[1] / self.zoom;
+     }
+ 
+     pub fn fit(&mut self, rects: &[Rect], viewport: Point) {` },
+  { name: 'layout.rs', dir: 'src/canophy', k: 'rs', text: `@112,112
+ /// The width a pane opens at.
+-pub fn fit_width(viewport: Point) -> f32 {
+-    viewport[0] - 2. * FIT_PAD
++pub fn fit_width(viewport: Point, left: f32, right: f32) -> f32 {
++    let free = viewport[0] - left - right;
++    let pad = (free * 0.06).min(64.);
++    (free - 2. * pad).min(MAX_WIDTH)
+ }
++
++/// Fits the active pane again when a panel opens, closes or is dragged.
++pub fn refit(camera: &mut Camera, panels: &Panels) {
++    camera.fit(&[panels.active], panels.free());
++}
+ 
+ /// Panes snap to their neighbours when this close.
+ const SNAP: f32 = 8.;` },
+  { name: 'wiring.md', dir: 'docs', k: 'md', text: `@5,5
+ ## Connect two panes
+ 
+-Click the link button, then click both panes.
++Pick **Connect** in the toolbar, then click the first pane and the second.
++From a terminal, use the command line.
++
++    canopy wire 1 5
+ 
+ ## What a wire allows` },
+].map((f) => { let a = 0, b = 0, was = 0; const rows = []; f.text.split('\n').forEach((l) => { if (l[0] === '@') { [a, b] = l.slice(1).split(',').map(Number); rows.push({ gap: (a - was - 1) + ' unchanged lines' }); return; } const k = l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : ''; rows.push({ k, a: k === 'add' ? '' : a++, b: k === 'del' ? '' : b++, t: l.slice(1) }); was = a - 1; });
+  // Pair removed lines with the added lines after them, and mark the part that differs.
+  const two = []; for (let i = 0; i < rows.length;) { if (rows[i].gap || !rows[i].k) { two.push(rows[i].gap ? rows[i] : [rows[i], rows[i]]); i++; continue; } const d = [], p = []; while (rows[i] && rows[i].k === 'del') d.push(rows[i++]); while (rows[i] && rows[i].k === 'add') p.push(rows[i++]); for (let j = 0; j < Math.max(d.length, p.length); j++) { const x = d[j], y = p[j]; two.push([x, y]); if (x && y) { let s = 0, e = 0; while (s < x.t.length && x.t[s] === y.t[s]) s++; while (e < Math.min(x.t.length, y.t.length) - s && x.t[x.t.length - 1 - e] === y.t[y.t.length - 1 - e]) e++; if (s + e > x.t.length * .3) { x.em = [s, x.t.length - e]; y.em = [s, y.t.length - e]; } } } }
+  return { ...f, rows, two, add: rows.filter((r) => r.k === 'add').length, del: rows.filter((r) => r.k === 'del').length }; });
+const HUES = { blue: ['#74aefa', '#1556a5'], green: ['#43d284', '#087138'], purple: ['#da84c9', '#93176d'], orange: ['#ff934b', '#a5440d'] };
+const NOTE = `Before the next release
+
+Panes fit between the file tree and the orchestrator.
+Spaces switch from the left strip only.
+New screenshots for every docs page.
+
+Check by hand
+
+1. Open and close both sides with a pane fitted. The padding stays equal.
+2. Enter a long note and scroll. Only the note moves.
+3. Leave it and scroll again. The canvas pans.
+4. Connect two panes from any of the four dots.
+5. Rename the space. The strip and the chat follow.
+
+Ask Codex
+
+Does the grid hold with nine panes on a laptop screen?
+Can a simulator sit beside a browser in one row?
+
+Later
+
+Tab completion in files.
+Short videos for the docs.
+Quick commands in the new tab menu.
+
+Sizes to try
+
+13 inch laptop, both sides open.
+13 inch laptop, only the canvas.
+27 inch display, nine panes in a grid.
+Window at half the screen, files closed.
+
+Said in review
+
+The grid should read as one sheet.
+Color belongs to the pane, not to the icon.
+A note is a pane like any other.`;
+const TREE = [[0,'.github','d'],[0,'assets','d'],[0,'crates','d'],[0,'defaults','d',1],[1,'mods','d'],[1,'themes','d',1],[2,'canopy-dark.json','json'],[2,'canopy-light.json','json'],[1,'keys.json','json'],[0,'docs','d',1],[1,'canvas.md','md'],[1,'wiring.md','md','','M'],[1,'design-review-checklist-for-the-next-release.pdf','pdf'],[0,'scripts','d',1],[1,'dev','sh'],[0,'site','d',1],[1,'page.tsx','ts'],[1,'site.css','css'],[1,'index.html','html'],[0,'src','d',1],[1,'canophy','d',1],[2,'camera.rs','rs','','M'],[2,'layout.rs','rs','','M'],[2,'motion.rs','rs'],[2,'units.rs','rs'],[1,'main.rs','rs'],[1,'window.rs','rs'],[0,'.gitignore','git'],[0,'AGENTS.md','md'],[0,'Cargo.lock','lock'],[0,'Cargo.toml','toml'],[0,'canopy.svg','svg'],[0,'hero.png','img'],[0,'LICENSE','txt'],[0,'README.md','md']].map((r, i) => ({ i, d: r[0], name: r[1], k: r[2], open: !!r[3], git: r[4] || '' }));
+const L = (s) => s.split('\n').map((x) => ({ t: x.replace(/^[>#~] /, '') || ' ', c: x[0] === '>' ? 'p' : x[0] === '#' ? 'd' : '' }));
+const PANES = [
+  { n: 1, kind: 'agent', title: 'Claude Code', sub: '~/canopy', icon: 'claude', st: 'work', x: 0, y: 0, w: 460, h: 470, lines: L('> read the canvas rules, then look at the jump\n\nRead docs/canopy/canophy.md\n# 212 lines\nRead src/canophy/rules.rs\n# 164 lines\nRan git log on src/canophy\n# 12 commits\n\n~ The camera fits the window, not the space\n~ between the panels. Opening the file tree\n~ moves the middle, so the pane jumps.\n\n> the canvas jumps when the file tree opens, fix it\n\nRead src/canophy/camera.rs\n# 118 lines\nUpdate src/canophy/layout.rs\n# Added 9 lines, removed 2\nRun just test canophy\n# 41 passed\n\n~ Checking the fit at three widths\n# 12s, esc to interrupt') },
+  { n: 2, kind: 'agent', title: 'Codex', sub: '~/canopy', icon: 'codex', st: 'need', x: 510, y: 0, w: 460, h: 370, ask: true, lines: L('> write tests for grid mode with 2 to 9 panes\n\nExplored src/canophy/split.rs\nAdded 6 cases to tests.rs\n\n~ Run just test canophy?') },
+  { n: 3, kind: 'term', title: 'zsh', sub: 'just test', icon: 'term', st: '', x: 510, y: 420, w: 460, h: 400, lines: L('> just test canophy\n\nenters_on_double_click\nescape_leaves_the_pane\nwheel_stays_inside_an_entered_pane\nwheel_pans_over_other_panes\nwheel_scrolls_a_grid_cell\nfit_centers_the_active_pane\nnext_pane_wraps_around\nfour_ports_on_hover\nwire_ends_on_the_nearest_side\ngrid_of_two_is_side_by_side\ngrid_fills_the_height\nfits_between_both_panels\nkeeps_padding_when_narrow\nrestores_width_when_closed\n\n# 41 passed, 0 failed') },
+  { n: 4, kind: 'note', title: 'Note', sub: '', icon: 'note', st: '', x: 0, y: 520, w: 460, h: 300 },
+  { n: 5, kind: 'web', title: 'localhost:3000', sub: 'docs site', icon: 'globe', st: '', x: 1020, y: 0, w: 560, h: 420, tab: true },
+  { n: 6, kind: 'phone', title: 'iPhone 17 Pro', sub: 'iOS simulator', icon: 'phone', st: '', x: 1020, y: 0, w: 380, h: 630, tab: true },
+];
+const SP = [['canopy', 2, 1], ['harbor', 3], ['docs-site', 1], ['orchestrator-connectors', 1], ['mod-kit', 0], ['field-notes', 0], ['playground', 0], ['release-tools', 0]];
+const MORE = [['ios-shell', 2], ['theme-lab', 0], ['simulator', 0], ['wire-protocol', 1], ['bench', 0], ['website', 0], ['voice', 0], ['templates', 0], ['icons', 0], ['sandbox', 0], ['archive', 0]];
+const VARS = {
+  dark: { level: ['#1b1b1b', '#1b1b1b', '#1b1b1b', '#1b1b1b', '#121212', '#252525'], stepped: ['#111111', '#171717', '#202020', '#171717', '#151515', '#292929'], compact: ['#131313', '#131313', '#131313', '#131313', '#0c0c0c', '#1d1d1d'], islands: ['#1c1c1c', '#1c1c1c', '#0d0d0d', '#1c1c1c', '#151515', '#282828'] },
+  light: { level: ['#fbfbfb', '#fbfbfb', '#fbfbfb', '#fbfbfb', '#ffffff', '#ffffff'], stepped: ['#e9e9e9', '#f2f2f2', '#fcfcfc', '#f2f2f2', '#ffffff', '#ffffff'], compact: ['#f6f6f6', '#f6f6f6', '#f6f6f6', '#f6f6f6', '#ffffff', '#ffffff'], islands: ['#ffffff', '#ffffff', '#e8e8e8', '#ffffff', '#fafafa', '#ffffff'] },
+};
+const TOK = /(\/\/.*$|#\[.*\]$)|("[^"]*"|\b\d[\d.]*)|\b(pub|const|fn|struct|impl|use|let|else|return|self|Self|mut|super)\b|\b([A-Z]\w+|f32)\b/g;
+// Splits highlighted runs at [from, to] and marks the middle.
+const mark = (rs, em) => { if (!em) return rs; const o = []; let p = 0; rs.forEach((r) => { [[0, em[0], ''], [em[0], em[1], ' em'], [em[1], 1e9, '']].forEach(([a, b, c]) => { const t = r.t.slice(Math.max(0, a - p), Math.max(0, b - p)); if (t) o.push({ t, c: r.c + c }); }); p += r.t.length; }); return o; };
+const runs = (s) => { const o = []; let p = 0; s.replace(TOK, (m, c, st, k, y, at) => { if (at > p) o.push({ t: s.slice(p, at), c: '' }); o.push({ t: m, c: c ? 'c' : st ? 's' : k ? 'k' : 'y' }); p = at + m.length; return m; }); o.push({ t: s.slice(p) || ' ', c: '' }); return o; };
+const FILES = { 'camera.rs': ['code', 'rs'], 'wiring.md': ['md', 'md'] };
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const sc = SCENE;
+    this.state = {
+      space: SP[0], nameDraft: null, note: NOTE, entered: sc === 'enter' ? 4 : null, link: sc === 'wire', wire: sc === 'wire' ? { from: 4, side: 'e' } : null, wp: null, wiresOn: [[1, 2], [1, 3], [2, 5]], px: 0, py: 0, split: sc === 'split', shutDiff: {}, spaces: sc === 'spaces' ? SP.concat(MORE) : SP, spaceQ: '', stripOpen: sc === 'spaces', tree: sc === 'zen' ? false : null, orch: sc === 'zen' ? false : null, treeW: 256, orchW: 356,
+      side: sc === 'comment' ? 'Comments' : sc === 'diff' || sc === 'split' ? 'Changes' : 'Files', folds: {}, files: ['camera.rs', 'wiring.md'], tab: { diff: 'changes', split: 'changes', comment: 'camera.rs', md: 'wiring.md', device: 'p6' }[sc] || 'canvas',
+      panes: PANES, sel: sc === 'select' ? [1, 2, 3] : [], active: { enter: 4, wire: 4 }[sc] || 1, mode: { enter: 'focus', focus: 'focus', zen: 'focus', grid: 'grid', gridbar: 'grid' }[sc] || 'all', gridIds: [1, 2, 3, 5], cw: 800, ch: 800, W: 1440,
+      comments: [{ f: 'camera.rs', a: 5, b: 5, text: 'Use the space between the two panels here, not a fixed number.' }], draft: sc === 'comment' ? { f: 'camera.rs', a: 18, b: 19 } : null, draftText: '', ghost: true,
+      msgs: [{ user: 'Fix the canvas jump, get Codex on the tests, and wire them up.' }, { step: 'Started Codex, wired 1 to 2' }, { text: 'Claude Code is on the fix and Codex is writing the grid tests. The simulator and the docs page are open as tabs, so I left them off the canvas.' }, { ask: true }], ask: '', menu: null, toast: '', pill: null, sw: false, drag: false,
+    };
+    if (this.state.tab === 'changes') this.state.files = ['changes', 'camera.rs', 'wiring.md'];
+    if ((this.props.variant ?? BASE) === 'islands' || sc === 'color') this.state.panes = PANES.map((p) => ({ ...p, hue: { 1: 'blue', 3: 'green', 5: 'purple' }[p.n] }));
+    if (sc.startsWith('grid')) this.state.panes = this.state.panes.map((p) => (p.n === 5 ? { ...p, tab: false } : p));
+    this.rootRef = (el) => { this.root = el; this.watch('ro1', el, () => this.setState({ W: el.clientWidth })); };
+    this.canvasRef = (el) => { this.cv = el; this.watch('ro2', el, () => this.setState({ cw: el.clientWidth, ch: el.clientHeight })); };
+    this.spacesRef = (el) => { this.sl = el; };
+    this.chatRef = (el) => { this.chat = el; };
+    this.fade = (e) => this.fadeEl(e.currentTarget);
+    this.mq = (e) => {
+      const host = e.currentTarget; host.classList.add('run');
+      host.querySelectorAll('.mq').forEach((m) => { const d = m.firstElementChild.offsetWidth + 14 - m.clientWidth; m.classList.toggle('over', d > 16); m.style.setProperty('--md', -d + 'px'); m.style.setProperty('--mt', Math.max(1.6, d / 38) + 's'); });
+      host.addEventListener('mouseleave', () => host.classList.remove('run'), { once: true });
+    };
+  }
+  watch(k, el, f) { if (this[k]) this[k].disconnect(); this[k] = null; if (el) { this[k] = new ResizeObserver(f); this[k].observe(el); } }
+  fadeEl(el) { el.style.setProperty('--a', Math.min(24, el.scrollTop) + 'px'); el.style.setProperty('--b', Math.min(24, el.scrollHeight - el.clientHeight - el.scrollTop) + 'px'); }
+  componentDidMount() { this.componentDidUpdate(); }
+  componentDidUpdate() {
+    if (!this.root) return;
+    this.root.querySelectorAll('[data-end]').forEach((e) => { if (e._n !== e.childElementCount + '' + e.clientHeight) { e._n = e.childElementCount + '' + e.clientHeight; e.scrollTop = 1e6; } });
+    this.root.querySelectorAll('[data-fade]').forEach((e) => this.fadeEl(e));
+    if (this.cv && (this.cv.clientWidth !== this.state.cw || this.cv.clientHeight !== this.state.ch)) this.setState({ cw: this.cv.clientWidth, ch: this.cv.clientHeight });
+    const over = !!this.sl && this.sl.scrollHeight > this.sl.clientHeight + 1;
+    if (over && !this.state.over) this.setState({ over: true });
+    if (SCENE === 'enter' && !this.sc0 && this.root.querySelector('.ent .note')) { this.sc0 = true; setTimeout(() => { const n = this.root.querySelector('.ent .note'); if (n) n.scrollTop = 64; }, 60); }
+    if (this.chat && this.mc !== this.state.msgs.length) { this.mc = this.state.msgs.length; this.chat.scrollTop = 1e6; }
+  }
+  componentWillUnmount() { this.watch('ro1'); this.watch('ro2'); clearTimeout(this.tt); }
+  drag(key, dir) {
+    return (e) => { const x = e.clientX, w = this.state[key]; e.preventDefault(); this.setState({ drag: true });
+      const mv = (m) => this.setState({ [key]: Math.max(200, Math.min(620, w + (m.clientX - x) * dir)) });
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); this.setState({ drag: false }); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); };
+  }
+  toast(t) { clearTimeout(this.tt); this.setState({ toast: t }); this.tt = setTimeout(() => this.setState({ toast: '' }), 4000); }
+  say(step) { return { msgs: this.state.msgs.concat({ step }) }; }
+  onCanvas() { return this.state.panes.filter((p) => !p.tab); }
+  goPane(n) { const p = this.state.panes.find((q) => q.n === n); if (!p) return; if (p.tab) this.setState({ tab: 'p' + n }); else this.setState((s) => ({ tab: 'canvas', active: n, sel: [], entered: null, mode: s.mode === 'grid' && s.gridIds.includes(n) ? 'grid' : 'focus' })); }
+  step(d) { const s = this.state, ids = this.onCanvas().map((p) => p.n).filter((n) => s.mode !== 'grid' || s.gridIds.includes(n)); if (ids.length) this.goPane(ids[(ids.indexOf(s.active) + d + ids.length) % ids.length]); }
+  toCanvas(n) { this.setState((s) => { const right = Math.max(0, ...s.panes.filter((p) => !p.tab).map((p) => p.x + p.w + 50)); return { panes: s.panes.map((p) => (p.n === n ? { ...p, tab: false, x: right, y: 0 } : p)), tab: 'canvas', active: n, mode: 'all', msgs: s.msgs.concat({ step: 'Pane ' + n + ' moved to the canvas' }) }; }); }
+  toTab(n) { this.setState((s) => ({ panes: s.panes.map((p) => (p.n === n ? { ...p, tab: true } : p)), tab: 'p' + n, mode: 'all' })); }
+  add(kind) { this.setState((s) => { const n = Math.max(0, ...s.panes.map((p) => p.n)) + 1, t = { term: ['zsh', 'term'], agent: ['Claude Code', 'claude'], web: ['localhost:3000', 'globe'], phone: ['iPhone 17 Pro', 'phone'] }[kind], dev = kind === 'web' || kind === 'phone', right = Math.max(0, ...s.panes.filter((p) => !p.tab).map((p) => p.x + p.w + 50)); return { panes: s.panes.concat({ n, kind, title: t[0], sub: '~/' + s.space[0], icon: t[1], st: '', x: right, y: 0, w: 560, h: 380, tab: dev, lines: L(kind === 'agent' ? '# Ready. Type a task.' : '# ~/' + s.space[0]) }), tab: dev ? 'p' + n : 'canvas', active: n, mode: dev ? s.mode : 'focus', menu: null }; }); }
+  // Ends a wire on the pane under the pointer; a plain click keeps the wire following it.
+  endWire(e) { const s = this.state; if (!s.wire) return; const el = document.elementFromPoint(e.clientX, e.clientY), at = el && el.closest('[data-n]'), n = at ? +at.dataset.n : 0; if (n === s.wire.from) return; const from = s.wire.from; this.setState({ wire: null, wp: null, link: false, wiresOn: n && !s.wiresOn.some(([a, b]) => (a === from && b === n) || (a === n && b === from)) ? s.wiresOn.concat([[from, n]]) : s.wiresOn }); }
+  openDiff(name) { this.setState((s) => ({ files: s.files.includes('changes') ? s.files : ['changes'].concat(s.files), tab: 'changes', side: 'Changes', at: name || s.at, shutDiff: name ? { ...s.shutDiff, [name]: false } : s.shutDiff }), () => { const el = name && this.root.querySelector('#d-' + name.replace('.', '-')); if (el) el.parentElement.scrollTop = el.offsetTop - el.parentElement.offsetTop - 4; }); }
+  grid(ids) { this.setState({ entered: null, mode: 'grid', gridIds: ids, sel: [], active: ids[0], tab: 'canvas' }); }
+  sendAll() { const k = this.state.comments.length; this.setState((s) => ({ comments: [], panes: s.panes.map((p) => (p.n === 1 ? { ...p, lines: p.lines.concat(L('\n> ' + k + ' comments on camera.rs')) } : p)) })); this.toast(k + (k === 1 ? ' comment' : ' comments') + ' sent to Claude Code'); }
+  command() {
+    const q = this.state.ask.trim(); if (!q) return; const l = q.toLowerCase(), dev = this.state.panes.find((p) => p.tab && (/sim|phone/.test(l) ? p.kind === 'phone' : p.kind === 'web'));
+    this.setState((s) => ({ ask: '', msgs: s.msgs.concat({ user: q }) }), () => {
+      if (/grid|tile/.test(l)) { this.grid(this.onCanvas().map((p) => p.n)); this.setState(this.say('Put ' + this.onCanvas().length + ' panes in a grid')); }
+      else if (/canvas|add|bring/.test(l) && dev) this.toCanvas(dev.n);
+      else if (/start|helper|agent/.test(l)) { this.add('agent'); setTimeout(() => this.setState(this.say('Started Claude Code')), 0); }
+      else this.setState((s) => ({ msgs: s.msgs.concat({ text: 'Two agents are open. Codex in pane 2 is waiting for you.' }) }));
+    });
+  }
+  // Space the floating islands take from each edge; zero when the panels are docked.
+  insets() {
+    const s = this.state; if ((this.props.variant ?? BASE) !== 'islands') return { l: 0, r: 0, t: 0, b: 0 };
+    const narrow = s.W < 820, tree = (s.tree ?? !narrow) && !narrow, orch = (s.orch ?? s.W >= 1080) && !narrow;
+    return { l: tree ? 20 + (s.stripOpen ? 208 : 76) + s.treeW : 10, r: 10 + (orch ? s.orchW + 10 : 0), t: s.mode === 'grid' ? 60 : 46, b: s.mode === 'grid' ? 10 : 0 };
+  }
+  layout() { const I = this.insets(), o = this.place(this.state.cw - I.l - I.r, this.state.ch - I.t - I.b); Object.values(o).forEach((q) => { q[0] += I.l; q[1] += I.t; if (this.state.mode === 'all') { q[0] += this.state.px; q[1] += this.state.py; } }); return o; }
+  place(W, H) {
+    const s = this.state, ps = this.onCanvas(), out = {}; if (!ps.length) return out;
+    if (s.mode === 'grid') { const ids = s.gridIds.filter((n) => ps.some((p) => p.n === n)), cols = Math.max(1, Math.min(Math.ceil(Math.sqrt(ids.length)), Math.floor(W / 300))), rows = Math.ceil(ids.length / cols); ids.forEach((n, i) => { const last = Math.floor(i / cols) === rows - 1 ? ids.length - cols * (rows - 1) : cols; out[n] = [(i % cols) * W / last, Math.floor(i / cols) * H / rows, W / last, H / rows, 1]; }); return out; }
+    if (s.mode === 'focus') { const pad = Math.min(64, W * .06), w = Math.min(860, W - 2 * pad), h = H - 24 - 78, k = ps.findIndex((p) => p.n === s.active); ps.forEach((p, i) => { const pw = p.kind === 'phone' ? Math.min(420, w) : w; out[p.n] = [(W - pw) / 2 + (i - k) * (w + 32), 24, pw, h, 1]; }); return out; }
+    const x0 = Math.min(...ps.map((p) => p.x)), y0 = Math.min(...ps.map((p) => p.y)), bw = Math.max(...ps.map((p) => p.x + p.w)) - x0, bh = Math.max(...ps.map((p) => p.y + p.h)) - y0;
+    const z = Math.min(1, (W - 64) / bw, (H - 32 - 90) / bh), ox = (W - bw * z) / 2, oy = 32 + (H - 32 - 90 - bh * z) / 2; ps.forEach((p) => { out[p.n] = [ox + (p.x - x0) * z, oy + (p.y - y0) * z, p.w, p.h, z]; }); return out;
+  }
+  renderVals() {
+    const s = this.state, set = (o) => () => this.setState(o), variant = this.props.variant ?? BASE, theme = this.props.theme ?? THEME, dark = theme === 'dark';
+    const c = VARS[theme][variant], f = dark ? '255 255 255' : '0 0 0', compact = variant === 'compact';
+    const narrow = s.W < 820, tree = s.tree ?? s.W >= 820, orch = s.orch ?? s.W >= 1080;
+    const isl = variant === 'islands', I = this.insets(), isGrid = s.mode === 'grid';
+    const vars = { '--L': I.l + 'px', '--R': I.r + 'px', '--TL': (tree || !isl ? I.l : 146) + 'px', '--TR': (orch || !isl ? I.r : 60) + 'px', '--S': (s.stripOpen ? 208 : 76) + 'px', '--tw': s.treeW + 'px', '--ow': s.orchW + 'px', '--f': f, '--strip': c[0], '--side': c[1], '--mid': c[2], '--orch': c[3], '--term': c[4], '--raised': c[5], '--t1': `rgb(${f}/.92)`, '--t2': `rgb(${f}/${dark ? .64 : .66})`, '--t3': `rgb(${f}/${dark ? .5 : .57})`, '--line': `rgb(${f}/${dark ? .1 : .11})`, '--sel': `rgb(${f}/${dark ? .1 : .07})`, '--hov': `rgb(${f}/${dark ? .05 : .04})`, '--solid': dark ? '#ededed' : '#1c1c1c', '--on': dark ? '#171717' : '#fafafa', '--amber': dark ? '#e3a94f' : '#b87400', '--sk': dark ? 'oklch(.8 .055 300)' : 'oklch(.46 .09 300)', '--ss': dark ? 'oklch(.8 .055 150)' : 'oklch(.46 .09 150)', '--sy': dark ? 'oklch(.8 .055 240)' : 'oklch(.46 .09 240)', '--add': dark ? 'oklch(.8 .1 152)' : 'oklch(.48 .11 152)', '--del': dark ? 'oklch(.76 .11 22)' : 'oklch(.52 .15 25)', '--h': compact ? '38px' : '44px', '--row': compact ? '25px' : '30px', '--fs': '13px', colorScheme: theme };
+    const shutW = { level: 76, stepped: 52, compact: 46, islands: 76 }[variant], stripW = s.stripOpen ? 208 : shutW;
+    const midW = isl ? s.W - I.l - I.r : s.W - stripW - (narrow ? 0 : (tree ? s.treeW : 0) + (orch ? s.orchW : 0)), rect = this.layout(), cps = this.onCanvas(), isCanvas = s.tab === 'canvas';
+    const fileOf = (k) => '#f-' + k, openFile = (name) => this.setState((q) => ({ files: q.files.includes(name) ? q.files : q.files.concat(name), tab: name, ...(narrow ? { tree: false } : {}) }));
+    let hide = 99; const rows = []; TREE.forEach((r) => { if (r.d > hide) return; hide = 99; const open = r.k === 'd' && (s.folds[r.i] ?? r.open); if (r.k === 'd' && !open) hide = r.d; rows.push({ name: r.name, git: r.git, cls: (s.tab === r.name ? 'on ' : '') + (r.git ? 'm' : ''), pad: 8 + r.d * 14, chev: { visibility: r.k === 'd' ? 'visible' : 'hidden', transform: open ? 'rotate(90deg)' : 'none' }, icon: r.k === 'd' ? (open ? '#i-folderopen' : '#i-folder') : fileOf(r.k), go: r.k === 'd' ? set({ folds: { ...s.folds, [r.i]: !open } }) : () => openFile(FILES[r.name] ? r.name : r.k === 'md' ? 'wiring.md' : 'camera.rs') }); });
+    const kind = (n) => (n === 'changes' ? ['diff', ''] : FILES[n] || ['code', 'rs']), tabs = [{ id: 'canvas', name: 'Canvas', icon: '#i-canvas' }].concat(s.files.map((n) => ({ id: n, name: n === 'changes' ? 'Changes' : n, icon: n === 'changes' ? '#i-diff' : fileOf(kind(n)[1]), x: 1 })), s.panes.filter((p) => p.tab).map((p) => ({ id: 'p' + p.n, name: p.title, icon: '#i-' + p.icon, x: 1 })))
+      .map((t) => ({ ...t, cls: s.tab === t.id ? 'on' : '', go: set({ tab: t.id }), close: t.x ? () => this.setState((q) => ({ files: q.files.filter((n) => n !== t.id), panes: q.panes.filter((p) => !(p.tab && 'p' + p.n === t.id)), tab: q.tab === t.id ? 'canvas' : q.tab })) : null }));
+    const cs = s.comments, dd = s.draft && s.draft.diff ? s.draft : null, dr = dd ? null : s.draft, draftAt = (a, b, fl) => this.setState({ draft: { f: fl, a, b }, draftText: '', pill: null, tab: 'camera.rs' });
+    const code = CODE.map((t, i) => { const n = i + 1, m = cs.find((q) => q.f === 'camera.rs' && q.b === n && !q.old), ghostLine = !t.trim() && t.length === 8; return { n, runs: ghostLine ? [{ t: t + (s.ghost ? '' : GHOST), c: '' }] : runs(t), ghost: ghostLine && s.ghost, cls: ((m || (dr && n >= dr.a && n <= dr.b)) ? 'hl ' : '') + (dr && dr.b === n ? 'pl ' : '') + (ghostLine ? 'cur ' : '') + (n >= 22 && n <= 25 ? 'chg' : ''), comment: m && m.text, del: set({ comments: cs.filter((q) => q !== m) }), draft: !!dr && dr.b === n, range: dr ? (dr.a === dr.b ? 'Line ' + dr.a : 'Lines ' + dr.a + ' to ' + dr.b) : '', add: () => draftAt(n, n, 'camera.rs') }; });
+    const tint = (n) => { const h = (s.panes.find((p) => p.n === n) || {}).hue; return h ? HUES[h][dark ? 0 : 1] : null; };
+    const mid = (n, side) => { const r = rect[n]; return r && [r[0] + (side ? r[2] * r[4] : 0), r[1] + r[3] * r[4] / 2]; };
+    const wires = s.mode === 'grid' ? [] : s.wiresOn.concat(s.wire ? [[s.wire.from, 0]] : []).map(([a, b]) => { const p = mid(a, 1), r3 = rect[3], q = b ? mid(b, 0) : s.wp || (SCENE === 'wire' && r3 && [r3[0] + 120, r3[1] + r3[3] * r3[4] * .8]); if (!p || !q) return null; const d = Math.max(16, (q[0] - p[0]) / 2); return { d: `M${p[0]},${p[1]} C${p[0] + d},${p[1]} ${q[0] - d},${q[1]} ${q[0]},${q[1]}`, x1: p[0], y1: p[1], x2: q[0], y2: q[1], style: { '--w': tint(a) || (b ? 'rgb(var(--f)/.42)' : 'var(--t1)') } }; }).filter(Boolean);
+    const stop = (fn) => (e) => { e.stopPropagation(); fn(e); }, tog = (n) => this.setState((q) => ({ sel: q.sel.includes(n) ? q.sel.filter((m) => m !== n) : q.sel.concat(n) }));
+    const panes = cps.filter((p) => rect[p.n]).map((p) => { const r = rect[p.n], on = s.active === p.n; return { ...p, icon: '#i-' + p.icon, cls: (on ? 'on ' : '') + (s.entered === p.n ? 'ent ' : '') + (p.hue ? 'hue ' : '') + (s.sel.includes(p.n) ? 'sel on ' : '') + (isGrid ? 'sq' : ''), style: { left: r[0], top: r[1], width: r[2], height: r[3], '--pc': tint(p.n) || 'transparent', transform: `scale(${r[4]})`, borderRadius: isl && isGrid ? [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => (Math.abs(x ? r[0] + r[2] - s.cw + I.r : r[0] - I.l) < 1 && Math.abs(y ? r[1] + r[3] - s.ch + I.b : r[1] - I.t) < 1 ? 16 : 0) + 'px').join(' ') : undefined }, portStyle: { left: r[0], top: r[1], width: r[2] * r[4], height: r[3] * r[4] }, locked: s.entered !== p.n, enter: stop(() => this.setState({ active: p.n, entered: p.n, sel: [], wire: null, mode: s.mode === 'grid' ? 'grid' : 'focus' })), shut: stop(() => this.setState((q) => ({ panes: q.panes.filter((o) => o.n !== p.n), mode: q.mode === 'focus' ? 'all' : q.mode, entered: null }))), wire: (e) => { e.preventDefault(); e.stopPropagation(); this.setState({ wire: { from: p.n }, wp: null, active: p.n }); }, colorMenu: (e) => menu(Object.keys(HUES).map((h) => ({ label: h[0].toUpperCase() + h.slice(1), icon: '#i-dot', k: p.hue === h ? 'On' : '', style: { color: HUES[h][dark ? 0 : 1] }, go: () => this.setState((q) => ({ menu: null, panes: q.panes.map((o) => (o.n === p.n ? { ...o, hue: h } : o)) })) })).concat({ label: 'No color', icon: '#i-x', k: p.hue ? '' : 'On', go: () => this.setState((q) => ({ menu: null, panes: q.panes.map((o) => (o.n === p.n ? { ...o, hue: null } : o)) })) }))(e), term: p.kind === 'agent' || p.kind === 'term', note: p.kind === 'note', web: p.kind === 'web', phone: p.kind === 'phone', pick: (e) => (e.shiftKey ? tog(p.n) : s.mode === 'focus' && !on ? this.goPane(p.n) : this.setState({ active: p.n, entered: s.entered === p.n ? p.n : null })), toggle: stop(() => tog(p.n)), focus: stop(() => this.setState({ active: p.n, entered: null, mode: 'focus', sel: [] })), asTab: stop(() => this.toTab(p.n)), allow: stop(() => this.setState((q) => ({ panes: q.panes.map((o) => (o.n === p.n ? { ...o, ask: false, st: 'work', lines: o.lines.concat(L('# Running just test canophy')) } : o)) }))) }; });
+    const chips = s.panes.map((p) => ({ n: p.n, name: p.title, icon: '#i-' + p.icon, st: p.st, cls: (p.tab ? s.tab === 'p' + p.n : isCanvas && s.active === p.n) ? 'on' : '', go: () => this.goPane(p.n) }));
+    const dp = s.panes.find((p) => 'p' + p.n === s.tab), dev = dp ? { ...dp, icon: '#i-' + dp.icon, phone: dp.kind === 'phone', web: dp.kind !== 'phone', toCanvas: () => this.toCanvas(dp.n) } : {};
+    const nTab = s.panes.length - cps.length, rel = (el) => { const a = el.getBoundingClientRect(), b = this.root.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, h: a.height, w: a.width }; };
+    const menu = (items) => (e) => { e.stopPropagation(); const r = rel(e.currentTarget); this.setState({ menu: { x: Math.max(8, Math.min(r.x, s.W - 232)), y: r.y + r.h + 4, items } }); };
+    const isDiff = s.tab === 'changes', isCode = !isCanvas && !dp && kind(s.tab)[0] === 'code', isMd = !isCanvas && !dp && !isCode && !isDiff, allIds = cps.map((p) => p.n), pos = allIds.indexOf(s.active) + 1;
+    const col = (r, f) => mark(f.k === 'rs' ? runs(r.t) : [{ t: r.t || ' ', c: '' }], r.em), half = (r, f, side) => (r ? { k: r.k, n: r[side], s: r.k === 'add' ? '+' : r.k === 'del' ? '-' : '', runs: col(r, f) } : { k: 'none', n: '', s: '', runs: [{ t: ' ', c: '' }] });
+    const diffs = DIFFS.map((f) => { const open = !s.shutDiff[f.name], base = (key, line, old) => { const c = cs.find((q) => q.f === f.name && q.b === line && !q.old === !old), d = !!dd && dd.key === f.name + key; return { cls: (c || d ? 'hl ' : '') + (d ? 'pl' : ''), comment: c && c.text, del: set({ comments: cs.filter((q) => q !== c) }), draft: d, range: f.name + ', line ' + line, cmt: () => this.setState({ draft: { diff: true, key: f.name + key, f: f.name, a: line, b: line, old }, draftText: '' }) }; };
+      return { id: 'd-' + f.name.replace('.', '-'), name: f.name, dir: f.dir, icon: fileOf(f.k), add: '+' + f.add, del: '-' + f.del, open, chev: { transform: open ? 'rotate(90deg)' : 'none' }, fold: () => this.setState({ shutDiff: { ...s.shutDiff, [f.name]: open } }), go: () => openFile(FILES[f.name] ? f.name : 'camera.rs'),
+        lines: s.split ? f.two.map((r, i) => (r.gap ? r : { two: true, ...base('s' + i, (r[1] || r[0])[r[1] ? 'b' : 'a'], !r[1]), L: half(r[0], f, 'a'), R: half(r[1], f, 'b') })) : f.rows.map((r, i) => (r.gap ? r : { uni: true, ...base('u' + i, r.b || r.a, !r.b), k: r.k, a: r.a, b: r.b, s: r.k === 'add' ? '+' : r.k === 'del' ? '-' : '', runs: col(r, f) })) }; });
+    const sum = (k) => DIFFS.reduce((n, f) => n + f[k], 0), rename = () => { const v = (s.nameDraft || '').trim(), old = s.space; if (!v || v === old[0]) return this.setState({ nameDraft: null }); const next = [v].concat(old.slice(1)); this.setState((q) => ({ nameDraft: null, space: next, spaces: q.spaces.map((x) => (x === old ? next : x)) })); };
+    return {
+      spaceDraft: s.nameDraft ?? s.space[0], nameFocus: (e) => { e.target.select(); this.setState({ nameDraft: s.space[0] }); }, nameSet: (e) => this.setState({ nameDraft: e.target.value }), nameSave: rename, nameKey: (e) => { if (e.key === 'Enter') e.target.blur(); else if (e.key === 'Escape') { const t = e.target; e.stopPropagation(); this.setState({ nameDraft: null }, () => t.blur()); } },
+      isDiff, diffs, diffTotal: { files: DIFFS.length + ' files changed', add: '+' + sum('add'), del: '-' + sum('del'), uni: s.split ? '' : 'on', spl: s.split ? 'on' : '' }, setUnified: set({ split: false }), setSplit: set({ split: true }), openDiff: () => this.openDiff(), foldAll: () => this.setState({ shutDiff: Object.values(s.shutDiff).some(Boolean) ? {} : Object.fromEntries(DIFFS.map((f) => [f.name, true])) }),
+      noteText: s.note, setNote: (e) => this.setState({ note: e.target.value }), linkOn: s.link ? 'on' : '', linkCls: (s.link || s.wire ? 'link' : '') + (isGrid || s.entered ? ' noports' : ''), wireTop: s.wire ? 'top' : '', toggleLink: () => this.setState({ link: !s.link, wire: null }),
+      wireMove: (e) => { if (s.wire && !(SCENE === 'wire' && !e.movementX && !e.movementY)) { const b = this.cv.getBoundingClientRect(); this.setState({ wp: [e.clientX - b.left, e.clientY - b.top] }); } }, wireUp: (e) => this.endWire(e),
+      // The wheel scrolls the entered pane (or a grid cell) and pans the canvas everywhere else.
+      wheel: (e) => { if (s.mode !== 'all' || e.target.closest('.dock')) return; const x = e.deltaX, y = e.deltaY; this.setState((q) => ({ px: Math.max(-900, Math.min(900, q.px - x)), py: Math.max(-700, Math.min(700, q.py - y)), drag: true })); clearTimeout(this.wt); this.wt = setTimeout(() => this.setState({ drag: false }), 120); },
+      variant: (isl ? 'islands level' + (isCanvas ? '' : ' doc') + (tree ? '' : ' notree') + (orch ? '' : ' noorch') + (!tree && !orch && isCanvas ? ' bare' : '') + (isGrid && isCanvas ? ' gridm' : '') + (midW > 900 ? ' roomy' : midW < 500 ? ' snug tiny' : midW < 700 ? ' snug' : '') : variant) + (SCENE === 'gridbar' ? ' showdock' : SCENE === 'color' ? ' showacts' : '') + (s.stripOpen ? '' : ' shut') + (narrow ? ' narrow' : '') + (midW < 760 ? ' tight' : '') + (s.drag ? ' drag' : ''), vars, stripW, tree: tree || isl, noTree: !tree && !isl, orch: orch || isl, noOrch: !orch && !isl, waiting: s.panes.some((p) => p.st === 'need'), treeW: s.treeW, orchW: s.orchW,
+      rootRef: this.rootRef, canvasRef: this.canvasRef, spacesRef: this.spacesRef, chatRef: this.chatRef, fade: this.fade, mq: this.mq,
+      isl, peek: isGrid && isCanvas ? 'peek' : '', isDoc: !isCanvas, tabPad: isl ? 5 : !tree && stripW < 84 ? 92 - stripW : 8, lineHd: 'line', lineHd2: variant === 'stepped' ? 'line' : '', lineFt: isCanvas && !isGrid ? 'line' : '',
+      spaces: s.spaces.filter((q) => q[0].includes(s.spaceQ.toLowerCase())).map((q) => ({ name: q[0], mono: q[0].slice(0, 2).replace(/^./, (x) => x.toUpperCase()), count: q[1] ? q[1] + ' active' : '', needs: !!q[2], cls: q === s.space ? 'on' : '', go: set({ space: q, nameDraft: null }) })), spaceSearch: s.stripOpen && !!s.over, spaceQ: s.spaceQ, setSpaceQ: (e) => this.setState({ spaceQ: e.target.value }),
+      addSpace: () => this.setState((q) => ({ spaces: q.spaces.concat([['space-' + (q.spaces.length + 1), 0]]) })), toggleStrip: () => this.setState((q) => ({ stripOpen: !q.stripOpen })), toggleTree: set({ tree: !tree }), toggleOrch: set({ orch: !orch }), dragTree: this.drag('treeW', 1), dragOrch: this.drag('orchW', -1), spaceName: s.space[0],
+      sideTabs: [['Files', ''], ['Changes', DIFFS.length], ['Comments', cs.length || '']].map(([label, n]) => ({ label, n, cls: s.side === label ? 'on' : '', go: set({ side: label }) })), sideFiles: s.side === 'Files', sideChanges: s.side === 'Changes', sideComments: s.side === 'Comments', rows,
+      changes: DIFFS.map((f) => ({ name: f.name, dir: f.dir, icon: fileOf(f.k), add: '+' + f.add, del: '-' + f.del, cls: isDiff && (s.at || DIFFS[0].name) === f.name ? 'on' : '', go: () => this.openDiff(f.name) })),
+      comments: cs.map((q) => ({ where: q.f + ', line ' + q.b, text: q.text, go: set({ tab: q.f }) })), hasComments: cs.length > 0, noComments: !cs.length, sendAll: () => this.sendAll(),
+      tabs, addMenu: menu([['Terminal', 'term', 'term'], ['Agent', 'bot', 'agent'], ['Browser', 'globe', 'web'], ['Simulator', 'phone', 'phone']].map((m) => ({ label: m[0], icon: '#i-' + m[1], k: '', go: () => this.add(m[2]) }))), tabMenu: menu(tabs.map((t) => ({ label: t.name, icon: t.icon, k: '', go: set({ tab: t.id, menu: null }) }))),
+      menu: !!s.menu, menuItems: s.menu ? s.menu.items : [], menuStyle: s.menu ? { left: s.menu.x, top: s.menu.y } : {}, closeMenu: () => s.menu && this.setState({ menu: null }),
+      isCanvas: isCanvas || isl, isCode, isMd, isDevice: !!dp, dev, panes, wires, chips, many: cps.length > 1, prev: () => this.step(-1), next: () => this.step(1), overview: set({ mode: 'all', sel: [], entered: null, px: 0, py: 0 }),
+      selBar: s.sel.length > 0, focusBar: !s.sel.length && s.mode === 'focus', normalBar: !s.sel.length && s.mode !== 'focus', selLabel: s.sel.length + ' selected', focusLabel: pos + ' of ' + allIds.length, gridOn: s.mode === 'grid' ? 'on' : '', gridAll: () => (s.mode === 'grid' ? this.setState({ mode: 'all' }) : this.grid(allIds)), gridSel: () => this.grid(s.sel), clearSel: set({ sel: [] }),
+      addTerm: () => this.add('term'), addAgent: () => this.add('agent'), addWeb: () => this.add('web'), addPhone: () => this.add('phone'), switcher: s.sw || SCENE === 'switch' && s.sw !== null,
+      code, ghostText: GHOST, draftText: s.draftText, setDraft: (e) => this.setState({ draftText: e.target.value }), cancelDraft: set({ draft: null }), saveDraft: () => s.draftText.trim() && this.setState({ comments: cs.concat({ f: s.draft.f, a: s.draft.a, b: s.draft.b, old: s.draft.old, text: s.draftText.trim() }), draft: null }),
+      onSelect: () => setTimeout(() => { const g = window.getSelection(); if (!g || g.isCollapsed || !g.toString().trim()) return this.state.pill && this.setState({ pill: null }); const up = (nd) => { const el = (nd.nodeType === 1 ? nd : nd.parentElement).closest('[data-ln]'); return el ? +el.dataset.ln : 0; }, a = up(g.anchorNode), b = up(g.focusNode), r = rel(g.getRangeAt(0)); this.setState({ pill: { x: r.x, y: Math.max(50, r.y - 42), a: Math.min(a, b), b: Math.max(a, b), q: g.toString().trim().slice(0, 80) } }); }, 0),
+      pill: !!s.pill, pillStyle: s.pill ? { left: s.pill.x, top: s.pill.y } : {}, pillComment: () => (s.pill.a ? draftAt(s.pill.a, s.pill.b, 'camera.rs') : this.setState({ comments: cs.concat({ f: 'wiring.md', a: 0, b: 'quoted', text: s.pill.q }), pill: null, side: 'Comments' })), pillQuote: () => this.setState({ ask: 'About "' + s.pill.q + '": ', pill: null, orch: true }),
+      status: isCanvas ? (s.mode === 'grid' ? 'Grid' : Math.round((Object.values(rect)[0] || [0, 0, 0, 0, 1])[4] * 100) + '%') : isCode ? 'Ln 24, Col 9' : '', msgs: s.msgs.map((m, i) => ({ ...m, undo: set({ msgs: s.msgs.filter((q) => q !== m) }), yes: () => this.setState((q) => ({ panes: q.panes.filter((p) => p.n !== 3), msgs: q.msgs.map((o, j) => (j === i ? { step: 'Closed pane 3' } : o)) })), no: set({ msgs: s.msgs.filter((q) => q !== m) }) })),
+      ask: s.ask, setAsk: (e) => this.setState({ ask: e.target.value }), sendAsk: () => this.command(), askKey: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.command(); } }, sees: cps.length + ' on canvas, ' + nTab + ' in tabs', toast: s.toast, toastGo: () => { this.setState({ toast: '' }); this.goPane(1); },
+      onKey: (e) => { const typing = /INPUT|TEXTAREA/.test(e.target.tagName); if (e.key === 'Tab' && e.altKey) { e.preventDefault(); this.setState({ sw: true }); this.step(e.shiftKey ? -1 : 1); } else if (e.key === 'Tab' && isCode && s.ghost && !typing && e.target === this.root) { e.preventDefault(); this.setState({ ghost: false }); } else if (e.key === 'Escape') this.setState({ menu: null, pill: null, draft: null, sel: [], wire: null, link: false, entered: null, mode: isCanvas && s.mode === 'focus' ? 'all' : s.mode }); else if (e.metaKey && e.key === 'b') { e.preventDefault(); this.setState({ tree: !tree }); } }, onKeyUp: (e) => { if (e.key === 'Alt' && s.sw) this.setState({ sw: false }); },
+    };
+  }
+}
+
+</script>
+</body>
+</html>
