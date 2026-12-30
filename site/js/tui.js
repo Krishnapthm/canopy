@@ -256,7 +256,7 @@ function codex(tl, t, o) {
   }
   foot.push([]);
   if (ask) {
-    const ok = t > ask.t1 - 0.5; foot.push([S(2, 'Would you like to run the following command?', C.fg)].map((s) => cut([s], cols)[0]), [], cut([S(2, '$', D), S(4, ask.x, C.fg)], cols), [], [S(0, '›', C.blue), S(2, '1. Yes, proceed (y)', ok ? C.key : C.blue)], cut([S(2, "2. Yes, and don't ask again for this command (p)", C.fg)], cols), cut([S(2, '3. No, and tell Codex what to do differently (esc)', C.fg)], cols), [], cut([S(2, 'Press enter to confirm or esc to cancel', D)], cols));
+    const ok = t > ask.t1 - 0.5; foot.push([S(2, 'Would you like to run the following command?', C.fg)].map((s) => cut([s], cols)[0]), [], cut([S(2, '$', D), S(4, ask.x, C.fg)], cols), [], [S(0, '›', C.blue), S(2, '1. Yes, proceed (y)', ok ? C.key : C.blue)], cut([S(2, "2. Yes, and don't ask again for this command (p)", C.fg)], cols), ...wrap(rich('3. No, and tell Codex what to do differently (esc)', C.fg), cols - 2, cols - 5).map((l, i) => segs(l, i ? 5 : 2)), [], cut([S(2, 'Press enter to confirm or esc to cancel', D)], cols));
   } else {
     const f = { x: 0, w: cols, bg: C.xinput }, pad = () => { const r = []; r.band = f; return r; }, tx = typing ? prefix(t, typing) : ''; foot.push(pad());
     if (!tx) { const r = [S(0, '›', C.fg), S(2, 'Ask Codex to do anything', C.xdim)]; r.band = f; r.cur = { c: 2, ch: 'A' }; foot.push(r); }
