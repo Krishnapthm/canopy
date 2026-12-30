@@ -755,7 +755,7 @@ The main ones:
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`.
   Remote machines and mobile access are paused. Local Simulator panes remain available.
 - Files: the branch button below the tree shows another local branch in the tree only, read-only. `files.branch_open {root, branch, path}` opens one file as it is on that branch without switching the checkout. `files.branch_switch {root, branch}` still switches the local checkout. Save Canopy editor drafts before switching.
-- Window: `window.minimize`, `window.maximize` (or back), `window.close`.
+- Window: `window.minimize`, `window.maximize` (or back), `window.close`, `window.shot {path}` (a PNG of the whole window, as `canopy shot` does; asks the user first).
 - `app.update_check` toasts whether a newer release exists. `app.update {version?}` installs it for a copy install.sh made (any other copy opens the release page); only the person can run it, so agents never install Canopy.
 - `app.quit` exits Canopy while the core keeps terminals and agents running.
 - macOS also has `app.hide`, `app.hide_others`, and `app.show_all`.
