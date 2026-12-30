@@ -648,7 +648,8 @@ The main ones:
   may run every command but the user's own. Every other agent runs at once what acts on its own panes and terminals (itself, what
   it opened or spawned) and on panes wired to it, what only opens something, and what only changes the view. Anything else asks
   the user first (the command waits for the answer; questions show one at a time, and one agent may have 3 waiting): another's pane or terminal, reading it included, closing a wired terminal you
-  did not spawn, and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
+  did not spawn, wiring anything that is not your own (never remembered by Always allow, since a wire gives rights), sending text to a
+  plain shell, even one you opened (it would run it), and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
   focused pane is refused: name it. `agents.confirm` and `agents.allow` tune this. These rules guard agents from mistakes; they
   are not a security boundary, since any process can use the socket and raw `hc` skips them.
   Only the orchestrator or the user may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,

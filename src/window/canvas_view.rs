@@ -7464,8 +7464,18 @@ mod input_tests {
             let mut may = |name: &str, args: serde_json::Value| this.gate("t1", name, &args, window, cx).is_none();
             assert!(may("wire.connect", json!({"a":"t1","b":"t4"})) && may("wire.connect", json!({"a":"t4","b":"t7"})));
             assert!(!may("wire.connect", json!({"a":"t1","b":"t2"})) && !may("wire.connect", json!({"a":"t2","b":"t1"})) && !may("wire.connect", json!({"a":"t2","b":"t3"})));
+            // A plain shell runs what it is sent, its own too.
+            assert!(may("agent.send", json!({"terminal":"t1","text":"x"})) && !may("agent.send", json!({"terminal":"t4","text":"ls"})));
             assert!(may("canvas.pane_new", json!({"kind":"browser","wire":"t1"})) && !may("canvas.pane_new", json!({"kind":"browser","wire":"t2"})));
+            // Two panes wired to it are not its to join, and no Always allow could bring a wire back.
+            let wires = this.canvas_state.doc.wires.clone();
+            for peer in ["t2", "t3"] { this.canvas_state.doc.wires.push(crate::canvas::Wire { a: "t1".into(), b: peer.into(), born: false }); }
+            assert!(this.gate("t1", "canvas.pane_read", &json!({"pane":"t2"}), window, cx).is_none(), "wired");
+            assert!(this.may_run("t1", "wire.connect", &json!({"a":"t2","b":"t3"})).unwrap().1);
+            assert!(this.allowance("t1", "wire.connect", &json!({"a":"t2","b":"t3"})).is_none());
+            this.canvas_state.doc.wires = wires;
             // A mod's command is held to the panes it names.
+            let mut may = |name: &str, args: serde_json::Value| this.gate("t1", name, &args, window, cx).is_none();
             assert!(may("quick-commands.run", json!({"name":"api","terminal":"t1"})));
             assert!(!may("quick-commands.run", json!({"name":"api"})), "nothing named: the user is asked");
             assert!(!may("quick-commands.run", json!({"name":"api","terminal":"t2"})));

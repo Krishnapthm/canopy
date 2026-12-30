@@ -291,9 +291,16 @@ impl AppWindow {
         }
         // It turns off the user's close question for good.
         if name == "canvas.close" && args["dont_ask"] == true { return Err((format!("{name}: only the user can turn the close question off (dont_ask)"), true)); }
-        let (_, targets) = self.reach(caller, name, args);
+        let (ids, targets) = self.reach(caller, name, args);
+        let widens = match name {
+            // A wire gives each end rights over the other, so only the user joins what is not all the agent's.
+            "wire.connect" => targets.iter().any(|t| t.tier != tier::Tier::Own),
+            // Typing into a plain shell runs commands, which the agent's own CLI would have asked about.
+            "agent.send" => ids.iter().any(|id| !self.live.get(id).is_some_and(is_agent)),
+            _ => false,
+        };
         match tier::agent_rule(authority, effect, tier::unnamed(name, args), &targets, self.person.agents_confirm) {
-            tier::Verdict::Run => Ok((effect, false)),
+            tier::Verdict::Run => Ok((effect, widens)),
             tier::Verdict::Ask => Ok((effect, true)),
             tier::Verdict::Refuse(refusal) => Err(refuse(refusal)),
         }
@@ -409,10 +416,11 @@ impl AppWindow {
 
     /// What "Always allow" would remember for this request: the targets that are not the agent's
     /// own, else the paths and names it acts on. `None`: it cannot be named, so it asks each time.
-    fn allowance(&self, caller: &str, name: &str, args: &Value) -> Option<tier::AgentAllowed> {
+    pub(in crate::window) fn allowance(&self, caller: &str, name: &str, args: &Value) -> Option<tier::AgentAllowed> {
         use crate::commands::Type;
         let record = self.live.get(caller)?;
-        if args["target"].is_object() { return None; }
+        // An allowed wire would come back after the user removed it.
+        if args["target"].is_object() || name == "wire.connect" { return None; }
         let agent = format!("{}@{}", record["program"]["key"].as_str()?, record["cwd"].as_str()?);
         let (ids, targets) = self.reach(caller, name, args);
         let mut acts_on: Vec<&str> = ids.iter().zip(&targets).filter(|(_, t)| t.tier != tier::Tier::Own).map(|(id, _)| id.as_str()).collect();
