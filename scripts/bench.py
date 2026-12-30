@@ -19,6 +19,7 @@ import argparse
 import ctypes
 from ctypes import wintypes
 import json
+import math
 import os
 import shutil
 import socket
@@ -497,22 +498,94 @@ def measure(name, app, seconds, sample):
     return row
 
 
+def status_ms():
+    """One `status` request on the window's socket, in ms."""
+    with socket.socket(socket.AF_UNIX) as s:
+        start = time.monotonic()
+        s.connect(f"{ROOT}/home/canopy.sock")
+        s.sendall(b'{"status": true}\n')
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                sys.exit("bench: the window closed the socket without a reply")
+            if chunk.endswith(b"\n"):
+                return (time.monotonic() - start) * 1000
+
+
 def reply_ms(name):
     """How long the window takes to answer: 100 `status` requests, 50 ms apart. The
     main thread answers them between frames, so it's also what a key press waits."""
     took = []
     for _ in range(100):
         time.sleep(0.05)
-        with socket.socket(socket.AF_UNIX) as s:
-            start = time.monotonic()
-            s.connect(f"{ROOT}/home/canopy.sock")
-            s.sendall(b'{"status": true}\n')
-            while not s.recv(65536).endswith(b"\n"):
-                pass
-            took.append((time.monotonic() - start) * 1000)
+        took.append(status_ms())
     took.sort()
     print(f"{name:16} reply: median {took[50]:.1f} ms, 95th {took[95]:.1f} ms, worst {took[-1]:.1f} ms", flush=True)
     return {"reply_ms": round(took[50], 1), "reply_p95_ms": round(took[95], 1), "reply_max_ms": round(took[-1], 1)}
+
+
+def percentiles(took):
+    """p50 and p95 of times in ms, nearest rank."""
+    took = sorted(took)
+    at = lambda q: round(took[math.ceil(q * len(took) / 100) - 1], 1)
+    return {"p50_ms": at(50), "p95_ms": at(95)}
+
+
+def timed(name, samples, once):
+    """Calls `once` (returning ms) `samples` times after one warm-up, and prints p50 and p95."""
+    if ONLY and name != ONLY:
+        return {"scenario": name, "skipped": True}
+    once()
+    row = {"scenario": name, "samples": samples, **percentiles([once() for _ in range(samples)])}
+    print(f"{name:24} p50 {row['p50_ms']:8.1f} ms  p95 {row['p95_ms']:8.1f} ms  ({samples} samples)", flush=True)
+    return row
+
+
+def cli_ms(bin, args, stdin=None, times=1):
+    """Wall time of `times` `canopy <args>` processes, one after another, in ms."""
+    e = env()
+    start = time.monotonic()
+    for _ in range(times):
+        out = subprocess.run([bin, *args], env=e, input=stdin, capture_output=True, text=True, timeout=120)
+        if out.returncode:
+            sys.exit(f"bench: canopy {' '.join(args)} failed: {out.stdout}{out.stderr}")
+    return (time.monotonic() - start) * 1000
+
+
+# shortcut: the step format of the `canopy run` plan, not built yet; match it when it lands.
+# Renaming a terminal to the same name 25 times changes nothing after the first.
+RUN_STEP = {"do": "rename", "target": "t1", "name": "bench"}
+
+
+def has_run(bin):
+    """Whether this binary has `canopy run`. One that doesn't exits 2 on the unknown argument."""
+    return subprocess.run([bin, "run", "--help"], env=env(), capture_output=True, timeout=30).returncode == 0
+
+
+def run_set(bin, row):
+    """How long agent calls take: the socket, the CLI, `pane list` as terminals grow, `canopy run`."""
+    do(bin, "space.new", {"name": "bench", "folder": ROOT})
+    time.sleep(3)  # the shell is up and the window at rest
+    row(timed("status-socket", 100, status_ms))
+    row(timed("status-process", 100, lambda: cli_ms(bin, ["status"])))
+    row(timed("status-25-processes", 20, lambda: cli_ms(bin, ["status"], times=25)))
+    terminals = 1
+    for count in (1, 6, 12):
+        for _ in range(count - terminals):
+            do(bin, "tab.new", {})
+        terminals = count
+        time.sleep(3)
+        listed = sum(p["kind"] == "terminal" for p in do(bin, "canvas.pane_list", {"lines": 0})["panes"])
+        if listed != count:
+            sys.exit(f"bench: expected {count} terminals in pane list, got {listed}")
+        row(timed(f"pane-list-{count}", 20, lambda: cli_ms(bin, ["pane", "list"])))
+        row(timed(f"pane-list-{count}-lines-0", 20, lambda: cli_ms(bin, ["pane", "list", "--lines", "0"])))
+    if not has_run(bin):
+        print("run-empty, run-25-steps: skipped, this binary has no `canopy run`", flush=True)
+        return
+    for name, steps in (("run-empty", 0), ("run-25-steps", 25)):
+        stdin = json.dumps([RUN_STEP] * steps)
+        row(timed(name, 100, lambda: cli_ms(bin, ["run"], stdin)))
 
 
 # The shipped layouts; the first is the one a run starts in.
@@ -538,13 +611,14 @@ def main():
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--zoom", type=float, default=1.0)
-    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "agents", "memory", "memory-long"], default="all",
+    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "agents", "memory", "memory-long", "run"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
                     "titles: eight agents whose titles spin after a prefix; "
                     "panes: ten shells fitted on the canvas, then one more that is a plain spinner; "
                     "agents: twelve agents on the canvas, all idle, one working in silence, all working; "
                     "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane; "
-                    "memory-long: a day of use in short: a still window, zooming, full histories, then everything closed")
+                    "memory-long: a day of use in short: a still window, zooming, full histories, then everything closed; "
+                    "run: p50 and p95 of agent calls (status, pane list at 1, 6 and 12 terminals, canopy run)")
     ap.add_argument("--bare", action="store_true", help="macOS: start the app without its bundle's environment")
     ap.add_argument("--only", help="measure only this scenario, e.g. spinners+stream")
     a = ap.parse_args()
@@ -618,6 +692,9 @@ def main():
             rows.append(measure("spinners+stream", app.pid, a.seconds, a.sample))
             do(bin, "tab.new", {"name": "title", "argv": reports("title")})
             rows.append(measure("spinners+title", app.pid, a.seconds, a.sample))
+            return
+        if a.set == "run":
+            run_set(bin, rows.append)
             return
         if a.set == "panes":
             panes_set(bin, lambda name: rows.append(measure(name, app.pid, a.seconds, a.sample)))
