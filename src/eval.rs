@@ -252,6 +252,7 @@ impl World {
             Look::Screenshot(id) => Err(format!("no picture of {id} can be taken")),
             Look::Changes(id) => self.changes[&id].as_str().map(|t| crate::canvas::envelope(&id, "changes", &[], t)).ok_or_else(|| format!("no changes of {id} can be read")),
             Look::Instructions(name) => self.notes().body(&name).map(str::to_owned),
+            Look::Android => Ok("[]".into()),
             Look::Sims if !self.simulators => Err("simulators need a Mac with Xcode".into()),
             Look::Sims => Ok(self.devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid)).collect::<Vec<_>>().join("\n")),
         });
@@ -271,6 +272,7 @@ impl Canvas for World {
             Open::Browser(url) => self.add("browser", "", url),
             Open::Note => self.add("note", "", "note"),
             Open::Mod(name) => self.add(&format!("mod:{name}"), "", name),
+            Open::Android => self.add("sim", "", "Android"),
             Open::Sim(udid) => {
                 let udid = udid.clone().unwrap_or_default();
                 let device = self.devices.iter().find(|d| d.udid == udid).map(|d| d.name.clone()).unwrap_or_default();

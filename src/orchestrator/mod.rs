@@ -68,15 +68,17 @@ pub enum Look {
     Screenshot(String),
     Changes(String),
     Instructions(String),
+    Android,
     Sims,
 }
 
 impl Look {
     /// `sims`, the last, only on a Mac with Xcode.
-    pub const KINDS: [&str; 7] = ["pane", "memory", "setting", "screenshot", "changes", "instructions", "sims"];
+    pub const KINDS: [&str; 8] = ["pane", "memory", "setting", "screenshot", "changes", "instructions", "android", "sims"];
 
     pub fn parse(args: &Value) -> Result<Self, String> {
         let what = args["what"].as_str().unwrap_or_default();
+        if what == "android" { return Ok(Self::Android); }
         if what == "sims" { return Ok(Self::Sims); }
         let target = args["target"].as_str().map(str::trim).filter(|t| !t.is_empty())
             .ok_or("look needs target: a pane id, search words, a setting's key or an instruction's name")?.to_owned();
@@ -121,7 +123,7 @@ fn definitions_for(sims: bool) -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: Tool::Look.name().into(),
-            description: "Read something. Never changes anything. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane. changes: everything changed, by anyone, in the repository a terminal or agent pane started in, since it started. instructions: one of the user's instruction files.".into(),
+            description: "Read something. Never changes anything. android: list Android panes and selection status. pane: what a pane shows. memory: search what the user told you. setting: read a setting, or list the ones whose key holds a word. screenshot: a picture of a pane. changes: everything changed, by anyone, in the repository a terminal or agent pane started in, since it started. instructions: one of the user's instruction files.".into(),
             schema: json!({"type": "object", "additionalProperties": false, "required": ["what"], "properties": {
                 "what": {"enum": kinds},
                 "target": {"type": "string", "description": "A pane id, search words, a setting's key or a file's name."}}}),

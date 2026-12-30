@@ -164,6 +164,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.sim_devices", &[], "List the available simulators (udid, name, runtime, state booted or shutdown) for a script, without opening a pane. `canopy pane devices` prints them."),
     cmd("canvas.sim_pop", &[opt("pane")], "Pop a simulator pane's device out into its own window, or bring it back. Acts on pane, else the selected simulator pane."),
     cmd("canvas.sim_reveal", &[req("path")], "Show a saved screenshot or recording in Finder."),
+    cmd("canvas.sim_android", &[req("pane"), req("operation")], "Run a typed Android operation on a wired, authorized phone."),
     cmd("canvas.sim_input", &[req("pane"), req("action"), opt("x"), opt("y"), opt("x1"), opt("y1"), opt("x2"), opt("y2"), opt("ms"), opt("text"), opt("button")], "An agent's input for a live simulator pane, in device points from the top left: action tap (x, y), swipe (x1, y1, x2, y2, ms, default 300), type (text, US keyboard) or press (button: home, lock, power, siri, volume-up, volume-down, action). Starts the device if the pane is off screen."),
     cmd("canvas.sync", &[], "Sync input (like tmux synchronize-panes) for the selected panes, or turn it off: typing in one goes to all. Esc or deselecting ends it."),
     cmd("canvas.equalize", &[], "Give the selected panes (else the focused pane) the standard size (settings terminal_size); tile view re-tiles."),

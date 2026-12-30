@@ -6,7 +6,7 @@ description: Use inside a reachable Canopy terminal for panes, canvas, wiring, q
 # Canopy
 
 Canopy is the window the person is looking at: spaces holding a canvas of panes
-(terminals, agents, files, notes, browsers, iOS simulators, mod panes). Two
+(terminals, agents, files, notes, browsers, iOS simulators, physical Android phones, mod panes). Two
 programs share the work:
 
 - `canopy` changes what the person sees: open, read and close panes, wire them,
@@ -41,6 +41,8 @@ pane IDs when the canvas layout is shown. Resize a selected tiled pane with
 split a grid evenly. Toggling tile view off restores earlier canvas positions.
 
 ## Show and check things in Canopy
+
+For a physical Android phone, use `canopy pane new android` and [the device tools](references/simulator.md). Let the person choose the phone.
 
 Run `canopy wire` to find browser and simulator pane IDs, including panes the
 person wired by hand. Use those IDs with `canopy pane read`, `open`, `shot` and

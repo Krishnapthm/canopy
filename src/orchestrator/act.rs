@@ -12,9 +12,9 @@ use crate::sim::Device;
 use crate::tier::{self, Confirm, Effect, Gate, Origin, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
-const NEVER_SET: &[&str] = &["app.core"];
+const NEVER_SET: &[&str] = &["app.core", "android.adb", "android.scrcpy"];
 /// Sections that change what agents may do or where data goes: setting one asks the user first.
-const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace", "voice"];
+const GUARDED: &[&str] = &["android", "orchestrator", "agents", "brain", "memory", "updates", "trace", "voice"];
 /// Settings outside those sections that ask too: each weakens what keeps pages apart.
 const GUARDED_KEYS: &[&str] = &["browser.keep_cookies"];
 /// Whether changing `key` always asks the user (see [`GUARDED`]).
@@ -92,7 +92,7 @@ const ACTIONS: &[Spec] = &[
 ];
 
 /// `open`'s kinds; `sim`, the last, only on a Mac with Xcode.
-const KINDS: [&str; 8] = ["terminal", "file", "browser", "space", "note", "mod", "voice", "sim"];
+const KINDS: [&str; 9] = ["terminal", "file", "browser", "space", "note", "mod", "voice", "android", "sim"];
 const CHANGES: [&str; 8] = ["color", "pin", "unpin", "dock", "undock", "pop_out", "bring_back", "shutdown"];
 const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
 const MODES: [&str; 2] = ["add", "replace"];
@@ -146,6 +146,7 @@ pub enum Open {
     Mod(String),
     /// A simulator by name or udid; `None`: the one [`pick_sim`] picks.
     Sim(Option<String>),
+    Android,
 }
 
 /// What `rename` names. A `$n` may turn out to be a space.
@@ -407,6 +408,7 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
                 "browser" => Open::Browser(a.text("url").unwrap_or_default()),
                 "note" => Open::Note,
                 "mod" => Open::Mod(a.text("mod").map(|m| m.trim_start_matches("mod:").to_owned()).ok_or("open mod needs mod")?),
+                "android" => Open::Android,
                 "sim" => Open::Sim(a.text("device")),
                 _ => Open::Terminal(dir),
             };
@@ -577,7 +579,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 Open::Terminal(Some(dir)) => folder(dir)?,
                 Open::Sim(_) if !scene.simulators => return Err(fail("simulators need a Mac with Xcode".into())),
                 Open::Mod(name) if !scene.mods.contains(name) => return Err(fail(format!("no pane mod \"{name}\". Installed: {}", scene.mods.join(", ")))),
-                Open::Terminal(None) | Open::File(_) | Open::Browser(_) | Open::Note | Open::Mod(_) | Open::Sim(_) => {}
+                Open::Terminal(None) | Open::File(_) | Open::Browser(_) | Open::Note | Open::Mod(_) | Open::Android | Open::Sim(_) => {}
             },
             Action::CloseSpace { space } => {
                 let Some(found) = scene.spaces.iter().find(|s| s.id == space.0) else { return Err(fail(format!("no space \"{}\"", space.0))) };
@@ -805,6 +807,7 @@ impl Action {
             Action::Open { what: Open::Note, .. } => "open a note".into(),
             Action::VoiceSetup => "open voice setup".into(),
             Action::Open { what: Open::Mod(name), .. } => format!("open a {name} pane"),
+            Action::Open { what: Open::Android, .. } => "open the Android picker".into(),
             Action::Open { what: Open::Sim(device), .. } => format!("open the simulator {}", device.as_deref().unwrap_or("that is booted")),
             Action::CloseSpace { space: id } => format!("close space {} and everything in it", space(id)),
             Action::Rename { what, name } => {
@@ -1088,7 +1091,7 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             let (pane, was_open) = canvas.open(what, name.as_deref())?;
             let words = match what {
                 Open::Terminal(_) => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into(),
-                Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(),
+                Open::Android => "opened the Android picker".into(), Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(),
             };
             let reverse = (!was_open).then(|| Reverse::Close(pane.clone())).into_iter().collect();
             Ok(Applied::Done(Done { reverse, made: Some(Made::Pane(pane)), words, ..Done::default() }))

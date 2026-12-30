@@ -594,6 +594,12 @@ tables in config.toml override them. Set a key to `""` to unbind it.
 
 ## Commands
 
+`canvas.pane_new {kind:"android"}` opens a physical phone picker on the canvas.
+Only the person pairs or selects a phone. A wired agent uses
+`canvas.sim_android {pane,operation}` with an action from the simulator skill
+reference. Read and control each require consent. Install, uninstall and clear
+each require confirmation. Closing the pane or choosing a phone again resets access.
+
 - `app.welcome`: show the welcome screen again.
 - `app.reset`: restore the default app layout.
 
@@ -767,6 +773,12 @@ canopy commands    # every command and its arguments
 "terminal" }`, `{ "pane", "terminal" }`) or `{ "error": "..." }` and exits 1.
 
 ## The person
+
+In `[android]`, `adb` and `scrcpy` override discovery with absolute paths.
+`max_size` caps the longest edge in pixels, `max_fps` caps frames per second and
+`mbps` sets the H.264 bitrate. `wireless` offers pairing, `reconnect` allows one
+retry on the same transport and `agents` allows wired agents to request access.
+The host manages both programs. Never install or update them for the user.
 
 Run `canopy config` for every setting's default and explanation. Settings live in
 `config.toml` in the app home, grouped in sections (`[tile] gap = 4` is `tile.gap`).

@@ -4967,6 +4967,9 @@ impl AppWindow {
             return reply;
         }
         if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
+            if self.canvas_state.doc.panes.iter().any(|p| p.sim() == Some(crate::android::PICKER)) {
+                return json!({"error":"Close Android panes before capturing the whole window, or request a device screenshot"});
+            }
             return match crate::control::save_shot(window, std::path::Path::new(path)) {
                 Ok(()) => json!({ "path": path }),
                 Err(error) => json!({ "error": format!("cannot save screenshot: {error:#}") }),

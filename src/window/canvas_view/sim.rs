@@ -4,6 +4,8 @@
 //! resting and fallback picture. Nothing polls. See docs/site/content/simulator.md.
 use super::*;
 use crate::menu::Item;
+use crate::android;
+mod phone;
 use crate::sim::{self, Device, Target};
 use std::sync::mpsc::Sender;
 #[cfg(target_os = "macos")]
@@ -56,6 +58,7 @@ pub(super) enum Screen {
 
 /// A sim pane's runtime state; nothing here is saved.
 pub(super) struct SimView {
+    pub(super) phone: Option<phone::Picker>,
     pub screen: Screen,
     pub device: Option<Device>,
     /// Every available simulator as of the last refresh, for the picker menu.
@@ -208,13 +211,13 @@ impl AppWindow {
 
     /// Adds a sim pane showing `target` (None: it lists simulators to pick), opening `url`
     /// once it is booted, and starts showing it.
-    pub(super) fn add_sim_pane(&mut self, target: Option<Target>, url: Option<sim::Url>, point: canophy::Point, space: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> String {
+    pub(super) fn add_sim_pane(&mut self, android: bool, target: Option<Target>, url: Option<sim::Url>, point: canophy::Point, space: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> String {
         let doc = &mut self.canvas_state.doc;
         let id = doc.next_file_id();
         let z = doc.panes.iter().map(|p| p.z).max().unwrap_or(0) + 1;
         // A phone in its bezel (about 1:2) under the header, in world px like every pane.
         let [w, h] = DEFAULT_SIZE;
-        doc.panes.push(canvas::Pane { id: id.clone(), kind: canvas::Kind::Sim { udid: String::new() }, rect: canophy::WorldRect::new(point[0], point[1], w, h), z, space, color: None, pinned: None });
+        doc.panes.push(canvas::Pane { id: id.clone(), kind: canvas::Kind::Sim { udid: if android { android::PICKER.into() } else { String::new() } }, rect: canophy::WorldRect::new(point[0], point[1], w, h), z, space, color: None, pinned: None });
         self.canvas_changed(cx);
         self.new_sim_view(&id).request(target, url);
         self.refresh_sim(&id, true, window, cx);
@@ -223,7 +226,7 @@ impl AppWindow {
 
     fn new_sim_view(&mut self, id: &str) -> &mut SimView {
         self.canvas_state.sims.entry(id.to_owned()).or_insert_with(|| SimView {
-            screen: Screen::Loading, device: None, devices: vec![], png: None, pending: Pending::default(), _task: None, revision: 0,
+            phone: None, screen: Screen::Loading, device: None, devices: vec![], png: None, pending: Pending::default(), _task: None, revision: 0,
             #[cfg(target_os = "macos")] live: None,
             #[cfg(target_os = "macos")] popped: None,
             #[cfg(target_os = "macos")] _events: None,
@@ -241,7 +244,7 @@ impl AppWindow {
 
     /// Whether the pane is waiting on simctl, so a read should wait for the result.
     pub(super) fn sim_loading(&self, id: &str) -> bool {
-        self.canvas_state.sims.get(id).is_some_and(|v| matches!(v.screen, Screen::Loading | Screen::Booting))
+        self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.sim() != Some(android::PICKER)) && self.canvas_state.sims.get(id).is_some_and(|v| v.phone.is_none() && matches!(v.screen, Screen::Loading | Screen::Booting))
     }
 
     /// Drops the views of closed sim panes: frees their screenshots, stops their helpers and
@@ -249,6 +252,7 @@ impl AppWindow {
     pub(super) fn forget_sims(&mut self, ids: &[String], cx: &mut App) {
         for id in ids {
             let Some(view) = self.canvas_state.sims.remove(id) else { continue };
+            if let Some(qr) = view.phone.and_then(|p| p.qr) { drop_shot(qr, cx); }
             for waiter in view.pending.waiting {
                 let (Waiter::Opened { tx, .. } | Waiter::Read(tx)) = waiter;
                 let _ = tx.send(json!({"error": format!("the simulator pane {id} closed")}));
@@ -272,6 +276,7 @@ impl AppWindow {
     /// target or URL (see Pending) boots too. The last screenshot stays up until the new one is ready.
     pub(super) fn refresh_sim(&mut self, id: &str, boot: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(saved) = self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| p.sim()).map(str::to_owned) else { return };
+        if saved == android::PICKER { return self.android_setup(id, window, cx); }
         if self.canvas_state.shutting_down_sims.contains(&saved) { return; }
         let view = self.new_sim_view(id);
         if !sim::available() {
@@ -394,6 +399,7 @@ impl AppWindow {
         screen.update(cx, |s, cx| {
             // A device booted again after live failed (shut down in Xcode, then Boot) streams again.
             let revived = !s.device.booted && device.booted;
+            s.android = view.phone.as_ref().and_then(|p| p.session.clone());
             s.device = device;
             s.set_shot(shot, cx);
             if revived { s.retry(cx) } else { s.sync(cx) }
@@ -409,6 +415,10 @@ impl AppWindow {
                 "action":{"name":"canvas.sim_reveal","args":{"path":path}}}}), window, cx),
             SimEvent::Changed => cx.notify(),
             SimEvent::Fallback(reason) => {
+                if self.canvas_state.sims.get(pane).is_some_and(|v| v.phone.is_some()) {
+                    self.command_error("Android", reason, window, cx);
+                    return self.android_setup(pane, window, cx);
+                }
                 self.new_sim_view(pane).pending.notice = Some(reason.clone());
                 self.refresh_sim(pane, false, window, cx);
             }
@@ -551,6 +561,17 @@ impl AppWindow {
     /// pane named by `pane`, else the selected one.
     pub(in crate::window) fn sim_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let toast = |this: &mut Self, e: &str, window: &mut Window, cx: &mut Context<Self>| this.open_overlay(mods::new_overlay_id(), json!({"kind":"toast","notification":{"title":e}}), window, cx);
+        let selected = self.selected_sim();
+        if let Some(id) = a["pane"].as_str().or(selected.as_deref()).filter(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == *id && p.sim() == Some(android::PICKER)))
+            && !matches!(name, "canvas.sim_hub" | "canvas.sim_reveal" | "canvas.sim_devices") {
+            if name == "canvas.sim_android" { return self.android_tool(id, a, window, cx); }
+            if !person || self.control_caller.is_some() { return self.fail("Use canvas.sim_android with a grant from the person"); }
+            if matches!(name, "canvas.sim_device" | "canvas.sim_refresh") {
+                self.android_setup(id, window, cx);
+                return self.answer(Ok(json!({})));
+            }
+            if !matches!(name, "canvas.sim_home" | "canvas.sim_zoom" | "canvas.sim_screenshot") { return self.fail("Unavailable on Android"); }
+        }
         match name {
             "canvas.sim_hub" => {
                 let r = sim::open_device_hub();
@@ -791,7 +812,9 @@ impl AppWindow {
         }
         let mut actions = sim_device_actions();
         if self.sim_device(pane).is_some_and(|device| device.booted) {
-            actions.push(super::helper_bar::sim_shutdown_action(id));
+            if pane.sim() == Some(android::PICKER) {
+                actions.retain(|a| !matches!(a.command.as_str(), "canvas.sim_record" | "canvas.sim_refresh"));
+            } else { actions.push(super::helper_bar::sim_shutdown_action(id)); }
         }
         // A pinned pane keeps its screen size (scale 1), so its bar does too.
         let s = bottom_bar_scale(layout.scale, layout.body[2], actions.len())?;
@@ -901,6 +924,7 @@ impl AppWindow {
             return center().child(note("Shutting down…".into())).into_any_element();
         }
         let Some(view) = self.canvas_state.sims.get(&id) else { return center().into_any_element() };
+        if let Some(p) = view.phone.as_ref().filter(|p| p.pending.is_some()) { return self.android_picker(&id, p, cx); }
         #[cfg(target_os = "macos")]
         if let Some(screen) = view.live.as_ref().filter(|_| matches!(view.screen, Screen::Shot(_) | Screen::Loading)) {
             if view.popped.is_some() {
@@ -910,6 +934,7 @@ impl AppWindow {
             }
             return div().size_full().bg(c("canvas")).child(AnyView::from(screen.clone()).cached(StyleRefinement::default().size_full())).into_any_element();
         }
+        if let Some(picker) = &view.phone { return self.android_picker(&id, picker, cx); }
         match &view.screen {
             Screen::Shot(image) => center().p(px(8.)).child(img(image.clone()).size_full().object_fit(gpui::ObjectFit::Contain)).into_any_element(),
             Screen::Loading => center().into_any_element(),
@@ -949,6 +974,7 @@ impl AppWindow {
 
     /// The header title and detail of a sim pane: name, then runtime and live status.
     pub(super) fn sim_title(&self, card: &canvas::Pane, cx: &App) -> (String, String) {
+        if card.sim() == Some(android::PICKER) && self.sim_device(card).is_none() { return ("Android".into(), "Choose a device".into()); }
         let Some(d) = self.sim_device(card) else { return ("Simulator".into(), String::new()) };
         if !d.booted { return (d.name.clone(), format!("{} · Shut down", d.runtime)); }
         #[cfg(target_os = "macos")]
@@ -962,6 +988,7 @@ impl AppWindow {
     /// `canopy pane read` for a sim pane: the device, its screen as a fresh PNG, what you and
     /// agents did lately, and how to drive it.
     pub(super) fn sim_read(&self, id: &str, udid: &str, cx: &App) -> String {
+        if udid == android::PICKER { return "Android device. Use canvas.sim_android with a pane grant.".into(); }
         let view = self.canvas_state.sims.get(id);
         let device = view.and_then(|v| v.device.as_ref());
         let mut png = view.and_then(|v| v.png.as_ref()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();

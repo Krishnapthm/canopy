@@ -1544,6 +1544,9 @@ impl AppWindow {
                 self.canvas_state.selected.iter().rev().find(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == **id && matches(p))).cloned()
             };
             let Some(id) = id else { return self.fail("Select a browser or simulator pane, or name one with pane") };
+            if self.control_caller.is_some() && self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.sim() == Some(crate::android::PICKER)) {
+                return self.fail("Android annotations are controlled by the person");
+            }
             let result = match name {
                 "canvas.annotate_send" => self.send_pane_comments(&id, window, cx),
                 "canvas.annotate_action" => self.annotation_action(&id, args["action"].as_str().unwrap_or_default(), window, cx),

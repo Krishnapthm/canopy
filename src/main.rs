@@ -32,6 +32,7 @@ mod mirror_sync;
 mod panes;
 mod plan_review;
 mod secret;
+mod android;
 mod sim;
 #[cfg(target_os = "macos")]
 mod sim_live;

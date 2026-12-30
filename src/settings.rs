@@ -513,6 +513,14 @@ person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     zoom_on_enter: bool = true, "canvas" => "Fit a pane between the sides when you enter it, then restore the previous view when you leave.";
     canvas_push: CanvasPush = CanvasPush::Live, "canvas" => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
+    android_adb: String = String::new(), "android" => "Absolute adb path. Leave empty to search PATH and Android SDK locations.";
+    android_scrcpy: String = String::new(), "android" => "Absolute scrcpy path. Leave empty to find scrcpy and its matching server.";
+    android_max_size: u32 = 1600, "android" => "Longest video edge in pixels (320 to 4096).";
+    android_max_fps: u32 = 60, "android" => "Video frame rate limit (1 to 120).";
+    android_mbps: u32 = 8, "android" => "H.264 target bitrate in Mbps (1 to 64).";
+    android_wireless: bool = true, "android" => "Offer wireless pairing in Android panes.";
+    android_reconnect: bool = true, "android" => "Retry a lost stream on the same authorized transport.";
+    android_agents: bool = true, "android" => "Allow wired agents to request access. Each pane starts private.";
     #[serde(skip_serializing_if = "KeepCookies::is_until_quit")]
     browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
@@ -1504,6 +1512,10 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),
         (person.voice_stop_after == 0 || (5..=3600).contains(&person.voice_stop_after), "voice.stop_after must be 0 or in 5..3600"),
+        ((320..=4096).contains(&person.android_max_size), "android.max_size must be in 320..4096"),
+        ((1..=120).contains(&person.android_max_fps), "android.max_fps must be in 1..120"),
+        ((1..=64).contains(&person.android_mbps), "android.mbps must be in 1..64"),
+        ([&person.android_adb, &person.android_scrcpy].iter().all(|s| s.is_empty() || std::path::Path::new(s).is_absolute() && !s.contains('\0')), "android.adb and android.scrcpy must be absolute paths"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),

@@ -139,6 +139,7 @@ fn reopening(pane: &canvas::Pane) -> Option<(Open, bool)> {
         canvas::Kind::File { path, role } => Some((Open::File(path.clone()), *role == canvas::FileRole::Doc)),
         // One address comes back: not the other tabs, a fixed size or the local file it shows.
         canvas::Kind::Browser { viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), viewport.is_none() && source.is_none())),
+        canvas::Kind::Sim { udid } if udid == crate::android::PICKER => Some((Open::Android, true)),
         canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| (Open::Sim(Some(udid.clone())), true)),
         canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some((Open::Note, true)),
         canvas::Kind::Terminal { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
@@ -632,6 +633,7 @@ impl AppWindow {
 
     /// A simulator pane by its device, once that is known.
     fn sim_name(&self, pane: &canvas::Pane) -> Option<String> {
+        if pane.sim() == Some(crate::android::PICKER) { return Some("Android".into()); }
         let device = self.sim_device(pane)?;
         Some(format!("simulator {} ({})", device.name, if device.booted { "booted" } else { "off" }))
     }
@@ -725,6 +727,11 @@ impl AppWindow {
                 Ok(text) => ToolReply::ok(text.to_owned()),
                 Err(e) => ToolReply::error(e),
             },
+            Ok(Look::Android) => {
+                let panes = self.canvas_state.doc.panes.iter().filter(|p| p.sim() == Some(crate::android::PICKER))
+                    .map(|p| json!({"pane":p.id, "selected":self.sim_device(p).is_some()})).collect::<Vec<_>>();
+                ToolReply::ok(json!(panes).to_string())
+            }
             Ok(Look::Sims) => return self.look_sims(call, window, cx),
         };
         self.look_reply(call, reply, cx);
@@ -897,6 +904,7 @@ impl Canvas for Hands<'_, '_> {
             Open::Browser(url) => json!({"kind": "browser", "url": url, "place": "canvas"}),
             Open::Note => json!({"kind": "mod:note", "place": "canvas"}),
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
+            Open::Android => json!({"kind":"android","place":"canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
         };
         let mut args = args;

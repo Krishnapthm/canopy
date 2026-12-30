@@ -843,6 +843,7 @@ impl AppWindow {
         ];
         if browser::available() { items.push(pane("Browser", "browser", "icons/globe.svg")); }
         if crate::sim::available() { items.push(pane("Simulator", "sim", "icons/smartphone.svg")); }
+        items.push(pane("Android", "android", "icons/smartphone.svg"));
         // Each dockable mod pane kind (`"dock": true` in its mod.json, such as Changes) shows its
         // space's open tab of that kind, or docks a new one. Changes can be turned off on the
         // welcome's panel page (`workspace.panels`).

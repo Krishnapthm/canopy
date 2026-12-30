@@ -36,6 +36,7 @@ Each section is explained on the page of the feature it changes.
 | `[changes]` | [files](files#config) |
 | `[spaces]` | [spaces](spaces#config) |
 | `[tile]` | [canvas](canvas#config) |
+| `[android]` | [simulator](simulator#config) |
 | `[browser]` | [browser](browser#config) |
 | `[visuals]` | [visuals](visuals#config) |
 | `[agents]` | [teach agents](teach-agents#config) |

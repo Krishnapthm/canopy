@@ -34,7 +34,7 @@ pub enum Who<'a> {
 /// driving verbs are the ones that load or move a page.
 pub fn needs_lease(command: &str) -> bool {
     matches!(command,
-        "canvas.sim_input" | "canvas.sim_home" | "canvas.sim_shutdown" | "canvas.pane_open"
+        "canvas.sim_android" | "canvas.sim_input" | "canvas.sim_home" | "canvas.sim_shutdown" | "canvas.pane_open"
         | "canvas.browser_tab_new" | "canvas.browser_tab_close" | "canvas.browser_tab_select"
         | "canvas.browser_back" | "canvas.browser_forward" | "canvas.browser_reload"
         | "canvas.browser_home" | "canvas.browser_viewport")

@@ -102,6 +102,11 @@ fn kind_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>) -> Vec<BarAc
             BarAction { icon: "icons/link.svg".into(), label: "Connect".into(), command: "canvas.connect".into(), args: json!({}) },
             BarAction { icon: "icons/x.svg".into(), label: "Close".into(), command: "canvas.close".into(), args: json!({}) },
         ]).collect(),
+        canvas::Kind::Sim { udid } if udid == crate::android::PICKER => [
+            ("icons/smartphone.svg", "Choose Android device", "canvas.sim_device"),
+            ("icons/link.svg", "Connect", "canvas.connect"),
+            ("icons/x.svg", "Close", "canvas.close"),
+        ].into_iter().map(|(icon,label,command)| BarAction { icon: icon.into(), label: label.into(), command: command.into(), args: json!({"pane":pane.id}) }).collect(),
         canvas::Kind::Sim { udid } if udid.is_empty() => vec![
             BarAction { icon: "icons/smartphone.svg".into(), label: "Choose simulator".into(), command: "canvas.sim_device".into(), args: json!({}) },
             BarAction { icon: "icons/external-link.svg".into(), label: "Open in Device Hub".into(), command: "canvas.sim_hub".into(), args: json!({}) },

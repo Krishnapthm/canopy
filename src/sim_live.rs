@@ -26,7 +26,7 @@ pub enum Event {
 }
 
 /// A +1 CVPixelBufferRef in transit from the reader thread; `take` it on the UI thread.
-pub struct Surface(usize);
+pub struct Surface(pub(crate) usize);
 
 // The buffer is only retained here and used by whoever takes it.
 unsafe impl Send for Surface {}

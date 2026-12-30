@@ -69,6 +69,9 @@ pub(super) struct SimScreen {
     shot: Option<Arc<RenderImage>>,
     surface: Option<CVPixelBuffer>,
     helper: Option<sim_live::Helper>,
+    pub android: Option<crate::android::Session>,
+    stream: Option<crate::android::stream::Stream>,
+    retried: bool,
     pub live: Live,
     /// Shown on the canvas or in a pop-out window: only then does a helper run.
     pub shown: bool,
@@ -108,11 +111,12 @@ impl SimScreen {
         let bg = Rgba::from(c("canvas"));
         let fill = ((bg.r * 255.).round() as u32) << 16 | ((bg.g * 255.).round() as u32) << 8 | (bg.b * 255.).round() as u32;
         let info = cx.spawn(async move |this, cx| {
+            if device_type == "android" { return; }
             let info = cx.background_executor().spawn(async move { sim_live::device_info(&device_type, 3., fill) }).await;
             let _ = this.update(cx, |this, cx| { this.info = info; cx.emit(SimEvent::Changed); cx.notify(); });
         });
         Self {
-            pane, device, info: None, shot: None, surface: None, helper: None, live: Live::Off, shown: false, agent_until: None,
+            pane, device, info: None, shot: None, surface: None, helper: None, android: None, stream: None, retried: false, live: Live::Off, shown: false, agent_until: None,
             bounds: Rc::default(), room: None, touching: false, scrolling: None, focus: cx.focus_handle(), log: VecDeque::new(), typed: None,
             recording: None, popped: false, _pump: None, _agent: None, _agent_idle: None, _linger: None, _tasks: vec![info],
         }
@@ -159,6 +163,17 @@ impl SimScreen {
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = &self.android {
+            let (tx, rx) = async_channel::bounded(1);
+            self.stream = Some(crate::android::stream::Stream::start(session.clone(), tx));
+            self.live = Live::Starting;
+            self._pump = Some(cx.spawn(async move |this, cx| {
+                while let Ok(event) = rx.recv().await {
+                    if this.update(cx, |this, cx| this.event(event, cx)).is_err() { break; }
+                }
+            }));
+            return;
+        }
         let (tx, rx) = async_channel::unbounded();
         match sim_live::Helper::start(&self.device.udid, tx) {
             Ok(helper) => {
@@ -181,6 +196,7 @@ impl SimScreen {
 
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
         // Dropping the helper closes its stdin and it exits; its last events go nowhere.
+        self.stream = None;
         self.helper = None;
         self._pump = None;
         self.live = Live::Off;
@@ -190,9 +206,15 @@ impl SimScreen {
     }
 
     fn fail(&mut self, error: String, cx: &mut Context<Self>) {
+        self.stream = None;
         self.helper = None;
         self._pump = None;
         self.surface = None;
+        if !self.retried && self.wanted() && self.android.as_ref().is_some_and(|s| s.setup.reconnect) {
+            self.retried = true;
+            self.start(cx);
+            return;
+        }
         self.live = Live::Failed(error.clone());
         cx.emit(SimEvent::Fallback(error));
         cx.emit(SimEvent::Changed);
@@ -205,6 +227,15 @@ impl SimScreen {
             Event::Frame => if self.shown { cx.notify() },
             Event::Surface(surface) => {
                 self.surface = Some(surface.take());
+                if self.android.is_some() {
+                    let buffer = self.surface.as_ref().unwrap();
+                    let points = [buffer.get_width() as f32, buffer.get_height() as f32];
+                    if self.info.as_ref().is_none_or(|i| i.points != points) || self.live == Live::Starting {
+                        self.info = Some(sim_live::DeviceInfo { points, scale: 1., chrome: None });
+                        self.live = Live::On { input: true };
+                        cx.emit(SimEvent::Changed);
+                    }
+                }
                 if self.live == Live::Starting { self.live = Live::On { input: false }; cx.emit(SimEvent::Changed); }
                 cx.notify();
             }
@@ -220,6 +251,9 @@ impl SimScreen {
     fn input_ready(&self) -> bool { self.live == Live::On { input: true } }
 
     fn send(&mut self, input: Input) {
+        if let (Some(stream), Some(info)) = (&self.stream, &self.info) {
+            stream.send(input, info.points.map(|v| v as u16));
+        }
         if let Some(helper) = &mut self.helper { helper.send(input); }
     }
 
@@ -240,6 +274,7 @@ impl SimScreen {
     }
 
     fn typed(&mut self, text: &str) {
+        if self.android.is_some() { return; }
         match &mut self.typed {
             Some((at, run)) if at.elapsed() < Duration::from_secs(5) => { run.push_str(text); *at = Instant::now(); }
             _ => { self.flush_typing(); self.typed = Some((Instant::now(), text.to_owned())); }
@@ -420,6 +455,7 @@ impl SimScreen {
             self.send(Input::Key { usage, down: false });
             if shift { self.send(Input::Key { usage: 0xe1, down: false }); }
         }
+        if self.android.is_some() { return skipped; }
         match by { By::You => self.typed(text), By::Agent => self.note(by, format!("typed {text:?}")) }
         skipped
     }
