@@ -17,6 +17,12 @@ const LOOK_BYTES: usize = 6000;
 pub(crate) const ROLE: &str = "canopy.role";
 /// The core label holding a terminal's group.
 pub(crate) const GROUP: &str = "canopy.group";
+/// The core label on a terminal an agent opened through the window: that agent's terminal.
+pub(in crate::window) const STARTER: &str = "canopy.starter";
+/// The terminal that started this one: the core's `parent`, else the label above.
+pub(in crate::window) fn started_by(record: &Value) -> Option<&str> {
+    record["parent"].as_str().or(record["labels"][STARTER].as_str()).filter(|t| !t.is_empty())
+}
 /// The longest one step of an `act` may take off the UI thread, as `canopy pane` waits for the
 /// same simulator commands. A step that stalls must not hold every later list.
 const ACT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -183,12 +189,12 @@ impl AppWindow {
         self.live.iter().filter(|(_, r)| r["labels"][ROLE] == ORCHESTRATOR).map(|(a, _)| a.clone()).min()
     }
 
-    /// Whether `addr` is `ancestor` or started by it, through the core's `parent`.
+    /// Whether `addr` is `ancestor` or started by it.
     fn descends(&self, addr: &str, ancestor: &str) -> bool {
         let mut at = addr;
         for _ in 0..64 {
             if at == ancestor { return true; }
-            match self.live.get(at).and_then(|r| r["parent"].as_str()) { Some(p) => at = p, None => return false }
+            match self.live.get(at).and_then(started_by) { Some(p) => at = p, None => return false }
         }
         false
     }

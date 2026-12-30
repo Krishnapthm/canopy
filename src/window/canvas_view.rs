@@ -37,7 +37,7 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod orchestrator;
-pub(super) use orchestrator::{Ask, UNKNOWN_CALLER};
+pub(super) use orchestrator::{Ask, STARTER, UNKNOWN_CALLER, started_by};
 mod shell;
 mod surface;
 pub(in crate::window) use surface::Surface;
@@ -7116,6 +7116,7 @@ mod input_tests {
                 ("t4", json!({"state":"live", "pid":104, "program":{"key":"shell"}, "parent":"t1"})),
                 ("t5", json!({"state":"live", "pid":105, "program":{"key":"shell"}, "parent":"gone"})),
                 ("t6", json!({"state":"finished", "pid":106, "program":agent})),
+                ("t7", json!({"state":"live", "pid":107, "program":{"key":"shell"}, "labels":{"canopy.starter":"t1"}})),
             ] { this.live.insert(id.into(), record); }
             let agent = |id: &str| Source::Agent(id.into());
             // Two agents in one folder, whatever either claims.
@@ -7123,6 +7124,7 @@ mod input_tests {
             assert_eq!(this.source(Some(&[901, 102, 50]), None), agent("t2"));
             assert_eq!(this.source(Some(&[902, 103]), None), Source::User(Some("t3".into())));
             assert_eq!(this.source(Some(&[903, 104]), None), agent("t1"), "a shell an agent started is the agent");
+            assert_eq!(this.source(Some(&[903, 107]), None), agent("t1"), "one it opened through the window too");
             for (pids, why) in [(&[904, 105][..], "nobody knows who started it"), (&[905, 106], "a finished terminal"), (&[906, 7], "outside Canopy"), (&[], "the system did not say")] {
                 assert_eq!(this.source(Some(pids), Some("t3")), Source::Unknown, "{why}");
             }
@@ -7142,7 +7144,7 @@ mod input_tests {
 
             // An agent wires only what it already has rights to, itself or through a new pane.
             let mut may = |name: &str, args: serde_json::Value| this.gate("t1", name, &args, window, cx).is_none();
-            assert!(may("wire.connect", json!({"a":"t1","b":"t4"})));
+            assert!(may("wire.connect", json!({"a":"t1","b":"t4"})) && may("wire.connect", json!({"a":"t4","b":"t7"})));
             assert!(!may("wire.connect", json!({"a":"t1","b":"t2"})) && !may("wire.connect", json!({"a":"t2","b":"t1"})) && !may("wire.connect", json!({"a":"t2","b":"t3"})));
             assert!(may("canvas.pane_new", json!({"kind":"browser","wire":"t1"})) && !may("canvas.pane_new", json!({"kind":"browser","wire":"t2"})));
             // A mod's command is held to the panes it names.

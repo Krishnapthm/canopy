@@ -3066,7 +3066,9 @@ impl AppWindow {
         let argv = argv.unwrap_or_default();
         let size = self.spawn_size.take().or(size);
         self.require_document(on)?;
-        let labels = json!({ "herdr.space": crate::mirror::local(space, on), "herdr.tab": crate::mirror::local(ctx, on), "herdr.seen": "0" });
+        let mut labels = json!({ "herdr.space": crate::mirror::local(space, on), "herdr.tab": crate::mirror::local(ctx, on), "herdr.seen": "0" });
+        // The core knows no parent for a terminal the window starts, so an agent's is labelled.
+        if let Some((agent, _)) = self.lease_agent().filter(|_| on.is_none()) { labels[canvas_view::STARTER] = json!(agent); }
         let (addr, cwd) = run_following_folder(cwd, follow, on, |cwd| match self.core.run(argv.clone(), cwd.clone(), labels.clone(), on, size, crate::terminal::initial_display(window)) {
             // An agent on a machine without `sh` (Windows): in its PowerShell instead.
             Err(e) if on.is_some() && argv.first().map(String::as_str) == Some("sh") && format!("{e:#}").contains("not found") => {
@@ -4953,8 +4955,8 @@ impl AppWindow {
             // Its parent is gone, so what started this shell is not known.
             let Some(record) = self.live.get(at) else { return Source::Unknown };
             if canvas_view::is_agent(record) { return Source::Agent(at.to_owned()); }
-            match record["parent"].as_str().filter(|p| !p.is_empty()) {
-                Some(parent) => at = parent,
+            match canvas_view::started_by(record) {
+                Some(starter) => at = starter,
                 None => return Source::User(Some(terminal.to_owned())),
             }
         }
