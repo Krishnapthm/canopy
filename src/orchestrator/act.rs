@@ -56,7 +56,7 @@ struct Spec {
 }
 
 const ACTIONS: &[Spec] = &[
-    Spec { name: "open", about: "Open a pane or a space, or voice: the user's form to set up dictation. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Type::OneOf(&KINDS), true), ("path", Type::Text, false), ("url", Type::Text, false), ("folder", Type::Text, false), ("name", Type::Text, false), ("device", Type::Text, false), ("mod", Type::Text, false)] },
+    Spec { name: "open", about: "Open a pane or a space, or voice: the user's form to set up dictation. path: file. url: browser. mod: mod. phone: the user's Android phone, live, or the QR code that pairs one. For a phone, open and wire only this, no sim. device: a sim or phone name, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Type::OneOf(&KINDS), true), ("path", Type::Text, false), ("url", Type::Text, false), ("folder", Type::Text, false), ("name", Type::Text, false), ("device", Type::Text, false), ("mod", Type::Text, false)] },
     Spec { name: "go", about: "Take the user to a pane (any space) or a space (id, name or \"$n\"). One of the two.", fields: &[("pane", Type::Pane, false), ("space", Type::Text, false)] },
     Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Type::Pane, false), ("space", Type::Text, false)] },
     Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Type::OneOf(&LAYOUTS), true)] },
@@ -79,7 +79,7 @@ const ACTIONS: &[Spec] = &[
 ];
 
 /// `open`'s kinds; `sim`, the last, only on a Mac with Xcode.
-const KINDS: [&str; 8] = ["terminal", "file", "browser", "space", "note", "mod", "voice", "sim"];
+const KINDS: [&str; 9] = ["terminal", "file", "browser", "space", "note", "mod", "voice", "phone", "sim"];
 const CHANGES: [&str; 8] = ["color", "pin", "unpin", "dock", "undock", "pop_out", "bring_back", "shutdown"];
 const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
 const MODES: [&str; 2] = ["add", "replace"];
@@ -133,6 +133,9 @@ pub enum Open {
     Mod(String),
     /// A simulator by name or udid; `None`: the one [`pick_sim`] picks.
     Sim(Option<String>),
+    /// An Android phone by name or id; `None`: the one connected, else a pane showing the code
+    /// that pairs one ([`pick_phone`]).
+    Phone(Option<String>),
 }
 
 /// What `rename` names. A `$n` may turn out to be a space.
@@ -155,11 +158,17 @@ pub enum Change {
 }
 
 /// The device `asked` names in `devices` (booted first), by udid or name. None asked: the booted
-/// one, else the one used last, else the first.
+/// one, else the one used last, else the first. "iPhone" or "iPad" alone asks for any of that kind.
 pub fn pick_sim<'a>(devices: &'a [Device], asked: Option<&str>) -> Result<&'a Device, String> {
+    // `max_by_key` takes the last of equals: reversed, so none used means the first.
+    let usual = |kind: &str| {
+        let of_kind = || devices.iter().filter(|d| d.name.starts_with(kind));
+        of_kind().find(|d| d.booted).or_else(|| of_kind().rev().max_by_key(|d| &d.last_used))
+    };
     let found = match asked.map(str::trim) {
-        // `max_by_key` takes the last of equals: reversed, so none used means the first.
-        None | Some("booted") => devices.iter().find(|d| d.booted).or_else(|| devices.iter().rev().max_by_key(|d| &d.last_used)),
+        None | Some("booted") => usual(""),
+        Some(word) if word.eq_ignore_ascii_case("iphone") => usual("iPhone"),
+        Some(word) if word.eq_ignore_ascii_case("ipad") => usual("iPad"),
         Some(word) => devices.iter().find(|d| d.udid == word).or_else(|| devices.iter().find(|d| d.name.eq_ignore_ascii_case(word))),
     };
     found.ok_or_else(|| {
@@ -169,6 +178,23 @@ pub fn pick_sim<'a>(devices: &'a [Device], asked: Option<&str>) -> Result<&'a De
             Some(_) | None => "there are no simulators: add one in Xcode".into(),
         }
     })
+}
+
+/// A connected Android phone Canopy may show now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadyPhone { pub id: String, pub name: String }
+
+/// The phone `asked` names, else the only one. `Ok(None)`: none is connected, so one is to be paired.
+fn pick_phone<'a>(phones: &'a [ReadyPhone], asked: Option<&str>) -> Result<Option<&'a ReadyPhone>, String> {
+    let names = || phones.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+    match (phones, asked.map(str::trim).filter(|w| !w.is_empty())) {
+        ([], _) => Ok(None),
+        ([phone], None) => Ok(Some(phone)),
+        (_, None) => Err(format!("several phones are connected: name one in device: {}", names())),
+        // Never another phone than the one asked for.
+        (_, Some(word)) => phones.iter().find(|p| p.id == word || p.name.to_lowercase().contains(&word.to_lowercase())).map(Some)
+            .ok_or_else(|| format!("no phone \"{word}\" is connected. Connected: {}", names())),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -393,7 +419,7 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             only("path", &["file"])?;
             only("url", &["browser"])?;
             only("folder", &["terminal", "space"])?;
-            only("device", &["sim"])?;
+            only("device", &["sim", "phone"])?;
             only("mod", &["mod"])?;
             let title = a.text("name").map(|n| name(&n)).transpose()?;
             let dir = a.text("folder").map(|f| folder(&f, here, &crate::mods::home())).transpose()?;
@@ -406,6 +432,7 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
                 "note" => Open::Note,
                 "mod" => Open::Mod(a.text("mod").map(|m| m.trim_start_matches("mod:").to_owned()).ok_or("open mod needs mod")?),
                 "sim" => Open::Sim(a.text("device")),
+                "phone" => Open::Phone(a.text("device")),
                 _ => Open::Terminal(dir),
             };
             Action::Open { what, name: title }
@@ -575,7 +602,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 Open::Terminal(Some(dir)) => folder(dir)?,
                 Open::Sim(_) if !scene.simulators => return Err(fail("simulators need a Mac with Xcode".into())),
                 Open::Mod(name) if !scene.mods.contains(name) => return Err(fail(format!("no pane mod \"{name}\". Installed: {}", scene.mods.join(", ")))),
-                Open::Terminal(None) | Open::File(_) | Open::Browser(_) | Open::Note | Open::Mod(_) | Open::Sim(_) => {}
+                Open::Terminal(None) | Open::File(_) | Open::Browser(_) | Open::Note | Open::Mod(_) | Open::Sim(_) | Open::Phone(_) => {}
             },
             Action::CloseSpace { space } => {
                 let Some(found) = scene.spaces.iter().find(|s| s.id == space.0) else { return Err(fail(format!("no space \"{}\"", space.0))) };
@@ -808,6 +835,7 @@ impl Action {
             Action::VoiceSetup => "open voice setup".into(),
             Action::Propose(args) => format!("propose a change: {}", args["title"].as_str().unwrap_or_default()),
             Action::Open { what: Open::Mod(name), .. } => format!("open a {name} pane"),
+            Action::Open { what: Open::Phone(_), .. } => "open the Android phone".into(),
             Action::Open { what: Open::Sim(device), .. } => format!("open the simulator {}", device.as_deref().unwrap_or("that is booted")),
             Action::CloseSpace { space: id } => format!("close space {} and everything in it", space(id)),
             Action::Rename { what, name } => {
@@ -1043,6 +1071,8 @@ pub enum Wait {
     Type(PaneId, String),
     /// Cancel the turn of the pane's agent.
     Interrupt(PaneId),
+    /// List the Android phones that are ready.
+    Phones,
     /// List the simulators.
     Devices,
     /// Shut down the device in the simulator pane.
@@ -1057,6 +1087,7 @@ pub enum Answer {
     Typed,
     Interrupted,
     Devices(Vec<Device>),
+    Phones(Vec<ReadyPhone>),
     /// The device that was shut down, and whether the orchestrator had booted it (`ours`).
     Shutdown { udid: String, ours: bool },
     /// What the proposal was told first: its problems, or that the user is asked.
@@ -1091,11 +1122,12 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
     let done = |words: String, reverse: Option<Reverse>| Ok(Applied::Done(Done { reverse: reverse.into_iter().collect(), words, ..Done::default() }));
     match action {
         Action::Open { what: Open::Sim(_), .. } => Ok(Applied::Wait(Wait::Devices)),
+        Action::Open { what: Open::Phone(_), .. } => Ok(Applied::Wait(Wait::Phones)),
         Action::Open { what, name } => {
             let (pane, was_open) = canvas.open(what, name.as_deref())?;
             let words = match what {
                 Open::Terminal(_) => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into(),
-                Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(),
+                Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(), Open::Phone(_) => "opened the phone".into(),
             };
             let reverse = (!was_open).then(|| Reverse::Close(pane.clone())).into_iter().collect();
             Ok(Applied::Done(Done { reverse, made: Some(Made::Pane(pane)), words, ..Done::default() }))
@@ -1375,7 +1407,7 @@ impl Run {
             let Some(Ok(id)) = panes.get(self.sent.len()).map(|to| resolve(to, &self.made)) else { return };
             let error = match result {
                 Ok(Answer::Typed) => None,
-                Ok(Answer::Interrupted | Answer::Devices(_) | Answer::Shutdown { .. } | Answer::Proposed(_)) => Some("that answer is not for this action".to_owned()),
+                Ok(Answer::Interrupted | Answer::Devices(_) | Answer::Phones(_) | Answer::Shutdown { .. } | Answer::Proposed(_)) => Some("that answer is not for this action".to_owned()),
                 Err(e) => Some(e),
             };
             self.sent.push(Sent { name: canvas.label(&id), pane: id.0, error });
@@ -1390,6 +1422,12 @@ impl Run {
                 let device = pick_sim(&devices, asked.as_deref())?;
                 let pane = canvas.open_sim(device)?;
                 Ok(Done { words: format!("opened {}", device.name), reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), ..Done::default() })
+            }
+            (Action::Open { what: Open::Phone(asked), .. }, Answer::Phones(phones)) => {
+                let phone = pick_phone(&phones, asked.as_deref())?;
+                let (pane, was_open) = canvas.open(&Open::Phone(phone.map(|p| p.id.clone())), None)?;
+                let words = phone.map_or_else(|| "opened a pane with the QR code that pairs a phone".to_owned(), |p| format!("opened {}", p.name));
+                Ok(Done { words, reverse: (!was_open).then(|| Reverse::Close(pane.clone())).into_iter().collect(), made: Some(Made::Pane(pane)), ..Done::default() })
             }
             (Action::Pane { pane, .. }, Answer::Shutdown { udid, ours }) => {
                 let id = resolve(pane, &self.made)?;

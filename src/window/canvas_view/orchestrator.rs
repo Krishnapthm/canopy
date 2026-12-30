@@ -1169,6 +1169,10 @@ impl AppWindow {
             }
             Wait::Type(pane, text) => cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text).map(|()| Answer::Typed) }),
             Wait::Interrupt(pane) => cx.background_executor().spawn(async move { crate::runtime::interrupt_cli(&pane.0).map(|()| Answer::Interrupted) }),
+            Wait::Phones => {
+                let person = self.person.clone();
+                cx.background_executor().spawn(async move { crate::android::ready_phones(&person).map(Answer::Phones) })
+            }
             Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),
             Wait::Shutdown(pane) => {
                 let udid = self.canvas_state.doc.panes.iter().find(|p| p.id == pane.0).and_then(|p| p.sim()).unwrap_or_default().to_owned();
@@ -1219,7 +1223,7 @@ impl AppWindow {
                 Ok(text) => ToolReply::ok(text.to_owned()),
                 Err(e) => ToolReply::error(e),
             },
-            Ok(Look::Sims) => return self.look_sims(call, window, cx),
+            Ok(Look::Devices) => return self.look_devices(call, window, cx),
         };
         self.look_reply(call, reply, cx);
     }
@@ -1255,10 +1259,20 @@ impl AppWindow {
         }).detach();
     }
 
-    fn look_sims(&mut self, call: ToolCallId, window: &mut Window, cx: &mut Context<Self>) {
+    fn look_devices(&mut self, call: ToolCallId, window: &mut Window, cx: &mut Context<Self>) {
+        let person = self.person.clone();
         let read = cx.background_executor().spawn(async move {
-            if !crate::sim::available() { return Err("simulators need a Mac with Xcode".to_owned()); }
-            crate::sim::devices().map(|devices| devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid)).collect::<Vec<_>>().join("\n"))
+            let mut lines = match crate::sim::available().then(crate::sim::devices) {
+                Some(Ok(devices)) => devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid)).collect(),
+                Some(Err(e)) => vec![e],
+                None => vec!["simulators need a Mac with Xcode".to_owned()],
+            };
+            match crate::android::ready_phones(&person) {
+                Ok(phones) if phones.is_empty() => lines.push("No Android phone is connected: open kind phone shows the code that pairs one.".into()),
+                Ok(phones) => lines.extend(phones.iter().map(|p| format!("{} (Android phone) connected {}", p.name, p.id))),
+                Err(e) => lines.push(e),
+            }
+            Ok::<_, String>(lines.join("\n"))
         });
         cx.spawn_in(window, async move |this, cx| {
             let reply = read.await.map_or_else(ToolReply::error, |text| ToolReply::ok(cut(&text)));
@@ -1393,6 +1407,8 @@ impl Canvas for Hands<'_, '_> {
             Open::Note => json!({"kind": "mod:note", "place": "canvas"}),
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
+            Open::Phone(None) => json!({"kind": "phone", "place": "canvas"}),
+            Open::Phone(id) => json!({"kind": "sim", "udid": id, "place": "canvas"}),
         };
         let mut args = args;
         if let Some(space) = self.space() { args["space"] = json!(space); }

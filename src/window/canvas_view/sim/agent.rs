@@ -177,7 +177,7 @@ impl AppWindow {
         let panes: Vec<&str> = self.canvas_state.doc.panes.iter().filter(|p| p.sim().is_some() && wires.contains(&p.id)).map(|p| p.id.as_str()).collect();
         match panes.as_slice() {
             [pane] => Ok((*pane).to_owned()),
-            [] => Err("no device is wired to you. Open a simulator with canopy pane new sim booted, or ask the user to open a Simulator pane, choose their phone and wire it to you".into()),
+            [] => Err("no device is wired to you. Open a simulator with canopy pane new sim booted, or show the code that pairs a phone with canopy pane new phone".into()),
             many => Err(format!("several devices are wired to you ({}): choose one with --pane", many.join(", "))),
         }
     }

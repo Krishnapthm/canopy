@@ -118,7 +118,7 @@ their own clipboard.
 | cv/browser.rs:695 | wakes a resting page | `canvas.browser_wake` |
 | cv/browser_cef.rs:312-384 | clicks, types and scrolls in a page | page input, not a command |
 | cv/sim/phone.rs:337 | picks a device for a pane | `canvas.sim_point` |
-| cv/sim/phone.rs:366-388, 415 | pairs a phone over Wi-Fi: start, code, QR, cancel | not needed: pairing a phone grants access and needs the code on the phone; user only |
+| cv/sim/phone.rs:366-388, 415 | pairs a phone over Wi-Fi: start, code, QR, cancel | `canvas.pane_new {kind: "phone"}` shows the QR code; the scan, and the typed code, stay the user's |
 | cv/sim/phone.rs:400 | dismisses the phone explanation | not needed: dismisses a one-time explanation |
 | cv/sim/agent.rs:295, 306 | gives, takes or cuts off agent control | `canvas.sim_control` |
 | cv/sim_screen.rs:724-730 | presses a hardware button | `canvas.sim_press` |

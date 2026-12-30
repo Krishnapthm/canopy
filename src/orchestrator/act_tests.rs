@@ -473,7 +473,33 @@ fn a_simulator_is_picked_by_name_udid_or_booted() {
         assert_eq!(pick_sim(&devices, asked).unwrap().udid, udid, "{asked:?}");
     }
     assert_eq!(pick_sim(&devices[1..], None).unwrap().udid, "B", "none booted: one is booted");
+    let mut mixed = devices.clone();
+    mixed[0].name = "iPad Air".into();
+    assert_eq!(pick_sim(&mixed, Some("iphone")).unwrap().udid, "B", "a kind picks among that kind only");
+    assert!(pick_sim(&mixed, Some("iPhone 99")).is_err(), "a model it does not have is never swapped for another");
     assert!(pick_sim(&devices, Some("Pixel")).unwrap_err().contains("no simulator \"Pixel\""));
+}
+
+#[test]
+fn a_phone_is_the_one_asked_for_or_a_code_to_pair_one() {
+    let phone = |id: &str, name: &str| ReadyPhone { id: id.into(), name: name.into() };
+    let two = [phone("android:A", "Pixel 8"), phone("android:B", "Galaxy S24")];
+    let id = |phones: &[ReadyPhone], asked: Option<&str>| pick_phone(phones, asked).map(|p| p.map(|p| p.id.clone()));
+    assert_eq!(id(&[], Some("Pixel")), Ok(None));
+    assert_eq!(id(&two[..1], None), Ok(Some("android:A".into())));
+    assert_eq!(id(&two, Some("galaxy")), Ok(Some("android:B".into())));
+    assert!(id(&two, None).unwrap_err().contains("Pixel 8, Galaxy S24"));
+    assert!(id(&two[..1], Some("Galaxy")).unwrap_err().contains("Connected: Pixel 8"), "never another phone");
+
+    // Without simulators too, and the pane it made can be wired in the same list.
+    let list = json!({"actions": [{"do": "open", "kind": "phone"}, {"do": "delegate", "agent": "claude", "name": "a"}, {"do": "wire", "from": "$2", "to": "$1"}]});
+    let mut run = Run::new(parse(&list, &Scene { simulators: false, ..more() }).unwrap().actions);
+    let mut fake = Fake::default();
+    assert_eq!(run.go(&mut fake), Some(Wait::Phones));
+    run.answered(&mut fake, Ok(Answer::Phones(vec![])));
+    assert_eq!(run.go(&mut fake), None);
+    let done = run.outcome();
+    assert!(done.ok && done.line.starts_with("Opened a pane with the QR code"), "{}", done.line);
 }
 
 fn more() -> Scene {
@@ -560,7 +586,7 @@ fn new_arguments_are_checked_before_anything_runs() {
     let without = Scene { simulators: false, ..more() };
     assert!(checked(json!({"do": "open", "kind": "sim"}), &without).unwrap_err().contains("Xcode"));
     assert!(!schema(false).to_string().contains("shutdown\""));
-    assert!(!schema(false).to_string().contains("\"sim\""));
+    assert!(!schema(false).to_string().contains("\"sim\"") && schema(false).to_string().contains("\"phone\""));
 }
 
 #[test]

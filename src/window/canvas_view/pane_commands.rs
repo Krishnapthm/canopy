@@ -9,6 +9,8 @@ struct PlanArgs { path: String, opener: Option<crate::comments::AgentAddr>, wire
 pub(super) enum ReuseTarget<'a> {
     Browser(&'a str),
     Sim(Option<&'a crate::sim::Target>),
+    /// A phone, or an empty picker to pair one in.
+    Phone,
 }
 
 /// WebKit spells an empty HTTP path as a root slash.
@@ -35,6 +37,7 @@ pub(super) fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentA
             (ReuseTarget::Browser(url), canvas::Kind::Browser { page, .. }) if url.is_empty() || page.url.is_empty() => 1,
             (ReuseTarget::Sim(None | Some(crate::sim::Target::Booted)), canvas::Kind::Sim { udid }) if udid.is_empty() || simulator(udid) => u8::from(!udid.is_empty()),
             (ReuseTarget::Sim(Some(crate::sim::Target::Udid(wanted))), canvas::Kind::Sim { udid }) if udid == wanted || udid.is_empty() => u8::from(udid == wanted),
+            (ReuseTarget::Phone, canvas::Kind::Sim { udid }) if udid.is_empty() || !simulator(udid) => u8::from(!udid.is_empty()),
             _ => return None,
         };
         Some((priority, pane))
@@ -172,7 +175,11 @@ impl AppWindow {
             self.open_orchestrator(person, window, cx);
             return Ok(json!({"kind":"chat","wired":false}));
         }
-        let mut kinds = ["file", "browser", "sim", "chat"].map(str::to_owned).to_vec();
+        // A phone is a Simulator pane that starts at the code that pairs one.
+        let pairs = kind == "phone";
+        if pairs && !a["udid"].is_null() { return Err(super::sim::CHOOSE_PHONE.into()); }
+        let kind = if pairs { "sim" } else { kind };
+        let mut kinds = ["file", "browser", "sim", "phone", "chat"].map(str::to_owned).to_vec();
         kinds.extend(self.folders.iter().filter(|(_, f)| f.hint.pane.is_some()).map(|(id, _)| format!("mod:{id}")));
         if !kinds.iter().any(|k| k == kind) {
             return Err(format!("canvas.pane_new: kind must be one of: {}", kinds.join(", ")));
@@ -249,7 +256,12 @@ impl AppWindow {
                 }
                 return Ok(reply);
             }
-            if kind == "sim" && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()), device, &leased)? {
+            if pairs && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Phone, device, &leased)? {
+                let (id, empty) = (pane.id.clone(), pane.sim() == Some(""));
+                if empty { self.show_pairing_code(&id, window, cx); }
+                return Ok(json!({"pane":id,"kind":"sim","wired":true,"reused":true}));
+            }
+            if kind == "sim" && !pairs && let Some(pane) = wired_pane(doc, caller, ReuseTarget::Sim(target.as_ref()), device, &leased)? {
                 let id = pane.id.clone();
                 let udid = pane.sim().filter(|udid| !udid.is_empty()).map(str::to_owned);
                 if let Some(target) = target {
@@ -281,7 +293,9 @@ impl AppWindow {
         } else if kind == "sim" {
             // A new simulator is the memory-hungry thing: look first, and refuse a helper's.
             if target.is_some() { self.memory_gate(device, window, cx)?; }
-            (self.add_sim_pane(target, sim_url, point, space, window, cx), None, kind.to_owned())
+            let id = self.add_sim_pane(target, sim_url, point, space, window, cx);
+            if pairs { self.show_pairing_code(&id, window, cx); }
+            (id, None, kind.to_owned())
         } else {
             let drawn = canvas::Kind::Mod { kind: kind.to_owned(), props: Default::default() };
             (self.add_app_pane(drawn, point, space, cx), None, kind.to_owned())
@@ -614,7 +628,7 @@ mod tests {
                 stamp: std::time::UNIX_EPOCH,
             });
             this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
-            assert_eq!(this.pane_new(&json!({"kind":"mod:nope"}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, sim, chat, mod:changes, mod:memory, mod:note"));
+            assert_eq!(this.pane_new(&json!({"kind":"mod:nope"}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, sim, phone, chat, mod:changes, mod:memory, mod:note"));
             let reply = this.pane_new(&json!({"kind":"mod:note","wire":"t1"}), false, window, cx).unwrap();
             assert_eq!(reply, json!({"pane":"p1","kind":"mod:note","wired":true}));
             assert_eq!(crate::wire::neighbors(&this.canvas_state.doc.wires, "t1"), ["p1"]);
@@ -669,6 +683,13 @@ mod tests {
             this.canvas_state.doc.panes.last_mut().unwrap().kind = canvas::Kind::Sim { udid: "U1".into() };
             assert!(this.device_allows("p9", crate::device::Need::Act(crate::device::Tool::Tap)).is_ok());
             assert!(this.device_allows("p9", crate::device::Need::Risk(crate::device::Risky::Uninstall)).unwrap_err().contains("config.toml"));
+            // The pairing code may be shown for an agent; choosing a phone stays the user's.
+            this.control_caller = Some("t1".into());
+            assert_eq!(this.pane_new(&json!({"kind":"phone","udid":"android:R5CT"}), false, window, cx).unwrap_err(), super::super::sim::CHOOSE_PHONE);
+            this.control_caller = None;
+            let pairing = this.pane_new(&json!({"kind":"phone"}), false, window, cx).unwrap();
+            assert!(pairing["kind"] == "sim" && this.canvas_state.sims[pairing["pane"].as_str().unwrap()].pairing.is_some(), "{pairing}");
+            this.canvas_state.doc.panes.retain(|p| p.id != pairing["pane"]);
             // A real phone answers only the agent wired to it, does what its switch says, and no
             // agent can wire itself, move the switch or lift a cut off.
             let phone = "android:R5CT";
@@ -1009,7 +1030,7 @@ export default class extends View { render() { return div(); } }
         view.update_in(cx, |this, window, cx| {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md");
             this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
-            assert_eq!(this.pane_new(&json!({"kind":"video","path":path}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, sim, chat, mod:changes, mod:memory, mod:note"));
+            assert_eq!(this.pane_new(&json!({"kind":"video","path":path}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, sim, phone, chat, mod:changes, mod:memory, mod:note"));
             let overlay_count = this.overlays.len();
             assert_eq!(this.run_as("canvas.pane_new", json!({"kind":"browser","place":"canvas"}), true, window, cx), json!({"pane":"p1","kind":"browser","wired":false,"url":""}));
             assert_eq!(this.run_as("canvas.pane_open", json!({"pane":"p1"}), true, window, cx), json!({"asked":"url"}));

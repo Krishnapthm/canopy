@@ -1593,7 +1593,8 @@ Simulator panes show a device live: an iOS Simulator (a Mac with Xcode) or an An
 both, on the device wired to you: `list`, `tools` (what you may use now, and why the rest is off), `see`,
 `apps`, `logs`, `tap`, `swipe`, `type`, `press`, `open`, `launch`, `stop` and `install`. The switch in the
 pane's header is the user's alone: Look allows seeing, Act allows the rest, and cut off stops everything.
-Only the user picks, pairs and wires a phone. Never go around the switch with `adb` or `xcrun simctl`.
+`canopy pane new phone` shows the QR code that pairs a phone; only the user can scan it, and only they pick or
+wire a phone that is already connected. Never go around the switch with `adb`, `scrcpy` or `xcrun simctl`.
 An iOS pane shows its frames, and the person's taps, swipes, typing and hardware buttons. A shut down or
 unreachable simulator shows a screenshot instead.
 `canopy pane devices` (every available simulator: udid, name, runtime, booted or shutdown),

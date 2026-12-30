@@ -252,8 +252,9 @@ impl World {
             Look::Screenshot(id) => Err(format!("no picture of {id} can be taken")),
             Look::Changes(id) => self.changes[&id].as_str().map(|t| crate::canvas::envelope(&id, "changes", &[], t)).ok_or_else(|| format!("no changes of {id} can be read")),
             Look::Instructions(name) => self.notes().body(&name).map(str::to_owned),
-            Look::Sims if !self.simulators => Err("simulators need a Mac with Xcode".into()),
-            Look::Sims => Ok(self.devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid)).collect::<Vec<_>>().join("\n")),
+            Look::Devices if !self.simulators => Ok("simulators need a Mac with Xcode\nNo Android phone is connected: open kind phone shows the code that pairs one.".into()),
+            Look::Devices => Ok(self.devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid))
+                .chain(["No Android phone is connected: open kind phone shows the code that pairs one.".to_owned()]).collect::<Vec<_>>().join("\n")),
         });
         found.map_or_else(ToolReply::error, ToolReply::ok)
     }
@@ -271,6 +272,7 @@ impl Canvas for World {
             Open::Browser(url) => self.add("browser", "", url),
             Open::Note => self.add("note", "", "note"),
             Open::Mod(name) => self.add(&format!("mod:{name}"), "", name),
+            Open::Phone(_) => self.add("sim", "", "phone pairing code"),
             Open::Sim(udid) => {
                 let udid = udid.clone().unwrap_or_default();
                 let device = self.devices.iter().find(|d| d.udid == udid).map(|d| d.name.clone()).unwrap_or_default();
@@ -486,6 +488,8 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, task: &Value, call:
                             world.pane_mut(&pane.0).map(|p| { p.status = "idle".into(); Answer::Interrupted })
                         }
                         Wait::Devices => Ok(Answer::Devices(world.devices.clone())),
+                        // No task has a phone connected: opening one shows the code.
+                        Wait::Phones => Ok(Answer::Phones(vec![])),
                         Wait::Shutdown(pane) => world.shutdown(&pane),
                         // The fake world has no card: the question counts as asked.
                         Wait::Propose(_) => Ok(Answer::Proposed(json!({"asked": "the user is asked"}))),

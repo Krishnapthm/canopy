@@ -10,7 +10,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: canopy pane list [--group <name>] [--lines <n>] | new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new chat [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
+const USAGE: &str = "usage: canopy pane list [--group <name>] [--lines <n>] | new plan <path> [--no-wire] | new file <path> [--no-wire] | new browser <url|path> [--fresh|--no-wire] [--place panel|canvas|pinned] | new mod:<name> [--no-wire] | new chat [--no-wire] | new sim [<udid>|booted] [--url <url>] [--fresh|--no-wire] [--place panel|canvas|pinned] | new phone [--no-wire] | devices | read <pane> | shot <pane> [file.png] | open <pane> <url|path|udid|booted> | tap <pane> <x> <y> | swipe <pane> <x1> <y1> <x2> <y2> [ms] | type <pane> <text> | press <pane> <button> | close <pane>";
 
 /// The app command and its arguments for `canopy pane <args>`; `caller` is
 /// `$HC_TERMINAL_ID`, which identifies the terminal to wire to by default.
@@ -41,7 +41,7 @@ fn request(args: &[String], caller: Option<&str>) -> Result<(&'static str, Value
         a["url"] = json!(url);
     }
     // An agent opening a page or simulator wants to see it beside its work, not in a panel tab.
-    let shown = matches!(a["kind"].as_str(), Some("browser" | "sim"));
+    let shown = matches!(a["kind"].as_str(), Some("browser" | "sim" | "phone"));
     if fresh && !shown { return Err("--fresh is for browser and sim panes".into()); }
     if shown && a["wire"].is_string() && !fresh && place.is_none() { a["reuse"] = json!(true); }
     if let Some(place) = place.or(shown.then_some("canvas")) { a["place"] = json!(place); }
@@ -57,6 +57,7 @@ fn plain_request(words: &[&str]) -> Result<(&'static str, Value), String> {
         ["new", kind] if *kind == "chat" || kind.starts_with("mod:") => {
             Ok(("canvas.pane_new", json!({"kind":kind})))
         }
+        ["new", "phone"] => Ok(("canvas.pane_new", json!({"kind":"phone"}))),
         ["new", "sim", rest @ ..] if matches!(rest, [] | [_]) => {
             let mut a = json!({"kind":"sim"});
             if let Some(udid) = rest.first() { a["udid"] = json!(udid); }
@@ -194,6 +195,7 @@ mod tests {
         assert_eq!(req(&["new", "sim", "booted", "--url", "http://127.0.0.1:8765/", "--place", "panel"], None).unwrap(), ("canvas.pane_new", json!({"kind":"sim","udid":"booted","url":"http://127.0.0.1:8765/","place":"panel"})));
         assert!(req(&["new", "browser", "localhost:3000", "--url", "x"], None).unwrap_err().starts_with("--url is for sim panes"));
         assert_eq!(req(&["new", "sim", "booted", "--url"], None).unwrap_err(), "--url needs a value");
+        assert_eq!(req(&["new", "phone"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"phone","wire":"t1","place":"canvas","reuse":true})));
         assert_eq!(req(&["devices"], None).unwrap(), ("canvas.sim_devices", json!({})));
         assert_eq!(req(&["new", "browser", "localhost:3000", "--place", "canvas"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"browser","url":"localhost:3000","wire":"t1","place":"canvas"})));
         assert_eq!(req(&["new", "browser", "localhost:3000", "--no-wire", "--place", "canvas"], Some("t1")).unwrap(), ("canvas.pane_new", json!({"kind":"browser","url":"localhost:3000","place":"canvas"})));

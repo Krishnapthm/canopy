@@ -83,7 +83,7 @@ impl Short {
                     args.remove("kind");
                     command = "tab.new";
                 } else {
-                    let shown = matches!(args["kind"].as_str(), Some("browser" | "sim"));
+                    let shown = matches!(args["kind"].as_str(), Some("browser" | "sim" | "phone"));
                     if let Some(caller) = cx.caller { args.entry("wire").or_insert_with(|| json!(caller)); }
                     // As `canopy pane new`: a page or simulator shows beside the work, and a wired one is used again.
                     if shown {
