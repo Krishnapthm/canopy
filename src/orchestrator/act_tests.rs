@@ -268,6 +268,7 @@ fn the_schema_lists_every_action() {
         // close takes one of two, so the table requires neither; rename needs a real target.
         if name == "close" || name == "go" { action["pane"] = json!("t1"); }
         if name == "message" { action["pane"] = json!("t2"); }
+        if name == "pane" { action["change"] = json!("pin"); } // color, the first, needs a color too
         if name == "sync" { action["off"] = json!(true); }
         if name == "rename" { action["target"] = json!("t1"); }
         assert!(parse_one(0, &action, &spaced(), None).is_ok(), "{name}: {:?}", parse_one(0, &action, &spaced(), None));
