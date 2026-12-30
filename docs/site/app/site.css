@@ -137,7 +137,7 @@ body {
 .doc > * + h2 { margin-top: 3rem; }
 .doc :is(p, li) { text-wrap: pretty; }
 /* A drawing was made for a narrow column and would tower over the page at full width. */
-.doc .shot:not(.wide):has(> .scene) { max-width: 48rem; }
+.doc .shot:not(.wide):has(> .scene) { max-width: 51rem; }
 .doc strong { font-weight: 600; }
 .doc :is(ul, ol) { padding-left: 1.25rem; }
 .doc ul { list-style: disc; }

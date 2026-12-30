@@ -14,7 +14,7 @@ export function Frame({ name, alt }: { name: FrameName; alt: string }) {
     view.onload = async () => {
       const [{ fillPanes }] = await Promise.all([import("@/lib/panes"), (view.contentWindow as Window & { ready?: Promise<void> }).ready]);
       if (!view.contentDocument) return; // the reader has left the page
-      await fillPanes(view.contentDocument, recipe(name).panes);
+      await fillPanes(view.contentDocument, name, recipe(name));
       view.style.opacity = "1";
     };
     view.src = address(recipe(name));

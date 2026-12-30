@@ -58,7 +58,7 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   await send("Page.navigate", { url: new URL(address(shot), server.url).href });
   for (let i = 0; !(await run("!!window.app")); i++) { if (i > 100) throw new Error("the design did not open"); await Bun.sleep(100); }
-  await run(`(async () => { await window.ready; await (await import("/panes.js")).fillPanes(document, ${JSON.stringify(shot.panes ?? {})}); })()`);
+  await run(`(async () => { await window.ready; await (await import("/panes.js")).fillPanes(document, ${JSON.stringify(name)}, ${JSON.stringify(shot)}); })()`);
   // Without the design's own type every measure is wrong, so a missing font stops the preview.
   await run(`(async () => { for (const f of ["400 13px Geist", "400 13px 'Geist Mono'", "400 14px 'JetBrains Mono'"]) if (!(await document.fonts.load(f)).length) throw new Error(f + " did not load"); await document.fonts.ready; })()`);
   await Bun.sleep(900);

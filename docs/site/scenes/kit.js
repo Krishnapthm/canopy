@@ -1,21 +1,13 @@
-// What every picture in the docs is built from: the landing page's parts, the docked window and one clock.
+// What the moving pictures are built from: the landing page's parts and one clock.
 import { Canvas } from '../../../site/js/canvas.js';
 import * as P from '../../../site/js/parts.js';
 import { calm, tui } from '../../../site/js/tui.js';
 
 export { calm, P };
 
-const SPACES = [['We', 'wren', 1], ['Ca', 'canopy'], ['Bl', 'blog'], ['No', 'notes']];
-const spaces = `<nav class="strip"><span class="space"><b>${P.icon('i-home')}</b>Home</span>${SPACES.map(([mark, name, on]) => `<span class="space ${on ? 'on' : ''}"><b>${mark}</b>${name}</span>`).join('')}<span class="space"><b class="ghost">${P.icon('i-plus')}</b>New</span></nav>`;
 const world = (panes) => `<div class="world">${Object.entries(panes).map(([id, p], i) => P.pane({ id, n: i + 1, body: p.agent && P.agentBody(id), ...p })).join('')}</div>`;
 
-/** The docked window around `panes` ({ id: { x, y, w, h, ...pane options } }). */
-export const docked = (panes, panel = false) => `<div class="ui docked${panel ? ' with-panel' : ''}"><div class="lamps"><b></b><b></b><b></b></div>
-  <div class="top"><span class="ib">${P.icon('i-folder')}</span><span class="tab on">${P.icon('i-canvas')}<span>Canvas</span></span><span class="ib">${P.icon('i-plus')}</span><span class="grow"></span><span class="ib">${P.icon('i-down')}</span><span class="ib">${P.icon('i-chat')}</span></div>
-  ${spaces}${panel ? `<div class="files"><div class="seg"><span class="on">Files</span><span>Changes</span><span>Comments</span></div><div class="rows">${P.tree()}</div></div>` : ''}<div class="view"><div class="canvas">${world(panes)}</div>${P.toolbar}</div>
-  <div class="foot">${Object.entries(panes).map(([id, p], i) => `<span data-foot="${id}">${i + 1}<i class="st"></i>${P.nameOf(p)}</span>`).join('')}<span class="grow"></span>100%</div></div>`;
-
-/** Only the canvas, for a close-up. */
+/** The canvas around `panes` ({ id: { x, y, w, h, ...pane options } }). */
 export const bare = (panes) => `<div class="ui"><div class="canvas">${world(panes)}</div></div>`;
 
 /** Puts the panes where they belong, at full size: a pane's x and y count from the canvas's top left corner. */
@@ -30,7 +22,7 @@ export function lay(root, panes, wires) {
 /** Starts the agent in each pane named in `scripts` (the script language is in site/js/tui.js). They move only by step(). */
 export const agents = (root, panes, scripts, more) => Object.entries(scripts).map(([id, script]) => {
   const { agent } = panes[id];
-  const marks = root.querySelectorAll(`[data-id="${id}"] .st, [data-foot="${id}"] .st`);
+  const marks = root.querySelectorAll(`[data-id="${id}"] .st`);
   return tui(root.querySelector(`[data-tui="${id}"]`), { kind: agent, script, banner: false, driven: true, loop: false, ...more,
     onState: (s) => marks.forEach((m) => { m.className = `st ${s}`; }) });
 });
