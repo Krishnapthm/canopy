@@ -20,7 +20,7 @@ state or call back into `src/`. Their one outside effect is copying to the clipb
 | src/window/canvas_view.rs:5393 | middle, Space or hand drag pans | missing: `canvas.pan {x, y}` |
 | src/window/canvas_view.rs:5626 | drags: moves panes and spaces, pans, sizes a selection box | missing: `canvas.pane_move {pane, x, y}`, `canvas.space_move {space, x, y}`, `canvas.select {panes}` |
 | src/window/canvas_view.rs:5652, 5668 | drops what was dragged | part of the rows above |
-| src/window.rs:6172, cv/keyboard.rs:60 | holds Space to pan | view of `canvas.pan` |
+| src/window.rs:6200, cv/keyboard.rs:60 | holds Space to pan | view of `canvas.pan` |
 | src/window/canvas_view.rs:5603 | presses empty canvas: leaves the pane, clears the selection | `canvas.leave` |
 | src/window/canvas_view.rs:5126, 5205, 6026 | presses another pane: leaves the entered one, selects this one | `canvas.leave`; missing: `canvas.select {panes}` |
 | src/window/canvas_view.rs:5193, 5205 | double-clicks a pane: enters it | `canvas.enter` (selected pane only); missing: `canvas.enter {pane}` |
@@ -38,7 +38,7 @@ state or call back into `src/`. Their one outside effect is copying to the clipb
 | cv/bar.rs:159 | clears the selection | `canvas.leave` |
 | cv/bar.rs:122, 188 | previous and next pane arrows | `canvas.switch` |
 | cv/bar.rs:108, 238 | picks a pane in the pane list | missing: `canvas.pane_go {pane}` |
-| cv/bar.rs:306, src/window.rs:6192, 6258 | picks or cancels in the pane switcher, cancels a pane drag | missing: `canvas.switch_end {pane?}` |
+| cv/bar.rs:306, src/window.rs:6220, 6286 | picks or cancels in the pane switcher, cancels a pane drag | missing: `canvas.switch_end {pane?}` |
 | cv/visual_pane.rs:163, 174 | double-clicks a visual: opens it live | missing: `canvas.visual_live {pane}` |
 
 ## Tabs, sides and window
@@ -57,12 +57,12 @@ state or call back into `src/`. Their one outside effect is copying to the clipb
 | cv/shell.rs:721, 742 | opens usage or quick commands | missing: `app.tool {name: "usage"\|"quick"}` |
 | cv/file_column.rs:84 | searches files | missing: `panel.search {query?}` |
 | cv/file_column.rs:110 | picks Files, Changes or Comments | missing: `panel.segment {name}` |
-| src/window.rs:5529, 6268, 6282 | drags a layout separator | `layout.resize` |
-| src/window.rs:5376, 5444, 5457 | presses inside a layout block: focuses it | `pane.focus` |
+| src/window.rs:5557, 6296, 6310 | drags a layout separator | `layout.resize` |
+| src/window.rs:5404, 5472, 5485 | presses inside a layout block: focuses it | `pane.focus` |
 | src/window/pane_drag.rs:64, 129 | drags a pane to another place in a tab layout | missing: `pane.move {pane, target, edge?}` |
 | src/window/floats.rs:236, 347 | drags a float to another corner | missing: `overlay.move {id, edge, align}` |
 | src/window/movable.rs:119, 120, 170 | drags or raises a movable window | missing: `overlay.move {id, x, y}` |
-| src/window.rs:5659, 5675, 5690, 5691 | clicks outside an overlay: closes it | `overlay.close` |
+| src/window.rs:5687, 5703, 5718, 5719 | clicks outside an overlay: closes it | `overlay.close` |
 | src/window/titlebar.rs:298 | minimize, maximize, close buttons | `window.minimize`, `window.maximize`, `window.close` |
 | src/window/titlebar.rs:104, 374, cv/browser.rs:784 | double-clicks a title bar | `window.maximize` |
 | src/window/titlebar.rs:104, 351, 374, 411, cv/browser.rs:784 | drags or resizes the window | missing: `window.bounds {x, y, width, height}` |
