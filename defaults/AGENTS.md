@@ -638,7 +638,11 @@ The main ones:
   agents you spawned and wired panes, or any as the orchestrator; CLI `canopy changes <terminal>`), `config.get {key}` and
   `config.set {key, value}` (the orchestrator only; `section.name` keys, validated like the file), `agent.stop
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
-  may send, wait or read), `agent.send {terminal, text}` (types the text and presses Enter; same rule as send) and
+  may send, wait or read), `agent.send {terminal, text}` (types the text and presses Enter; same rule as send),
+  `agent.ask {question, options?, context?}` (any agent, about itself: a small question it is stuck on; the command
+  waits and returns `{answer, from: "orchestrator"|"user"}`, or an error when declined; one open question per agent,
+  asking the same again joins it; an answer is advice, never an approval; CLI: a `{"do":"ask",...}` step of `canopy
+  run`), `agent.answer {ask, answer}` (what the question's dialog runs; only the user) and
   `canvas.expect {pane, loaded?, status?, title?, url?, text?, within?}` (waits until the pane is as described,
   up to `within` seconds, default 10, at most 120), and in a window on a test home only (`canopy test`,
   `scripts/ui-test`; only the user) `ui.look {role?, label?}` (the accessibility tree as `nodes`) and
@@ -646,7 +650,8 @@ The main ones:
   may run every command but the user's own. Every other agent runs at once what acts on its own panes and terminals (itself, what
   it opened or spawned) and on panes wired to it, what only opens something, and what only changes the view. Anything else asks
   the user first (the command waits for the answer; questions show one at a time, and one agent may have 3 waiting): another's pane or terminal, reading it included, closing a wired terminal you
-  did not spawn, and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
+  did not spawn, wiring anything that is not your own (never remembered by Always allow, since a wire gives rights), sending text to a
+  plain shell, even one you opened (it would run it), and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
   focused pane is refused: name it. `agents.confirm` and `agents.allow` tune this. These rules guard agents from mistakes; they
   are not a security boundary, since any process can use the socket and raw `hc` skips them.
   Only the orchestrator or the user may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
@@ -931,7 +936,8 @@ sounds = { enabled = true }
 - `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first), `"always"` (every change it makes asks) or `"never"`. Changing a guarded setting (under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace`, `voice`, and `browser.keep_cookies`) and writing rules, instructions or memory always ask. After a dictated message, anything destructive and a message to 3 or more agents asks too, whatever was allowed.
 - `voice.provider` (`"apple"`, `"openai"`, `"elevenlabs"` or `"local"`; unset is apple on macOS 26 or later, else off), `voice.model` ("": the provider's live model), `voice.base_url` (local only; plain http only for this machine), `voice.language` ("": the system's for apple, else detected), `voice.microphone` (a device id that Settings writes; "" is the system default), `voice.delay` (openai: `"minimal"` to `"xhigh"`, default `"low"`; higher is slower and more accurate), `voice.hints` (true sends the names of open panes, spaces and agents along), `voice.stop_after` (seconds without a new word, default 60, 0 never; it stops like a press, so `voice.send` applies), `voice.key_mode` (`"toggle"` or `"hold"`), `voice.sounds` (true plays a short sound when dictation starts and stops listening), `voice.button` (false hides the microphone button) and `voice.send` (`"review"` keeps a dictated message in the box, `"auto"` sends it when dictation stops).
 - `orchestrator.allow` (default `[]`): kinds of thing that no longer ask, added one at a time by "Always allow": command names (`"agent.stop"`), chat actions (`"stop"`) or one setting's changes (`"config.set:canvas.gap"`, a card's `"set:canvas.gap"`). Remove an entry to be asked again.
-- `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal.
+- `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal. Also how long the orchestrator has to answer an agent's question before the user is asked.
+- `orchestrator.relay` (`"running"` default, or `"off"`): who is first asked a question an agent sends with `agent.ask`. `running`: the orchestrator chat, only when its agent already runs, is idle and `inherit` is `none`; it answers what the user already settled, else the user is asked. `off`: always the user. `orchestrator.relay_limit` (default 5, 0..50): most questions it is given between two of the user's messages.
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
 - `orchestrator.max_helpers` (default 4, 1..32): most helpers the chat's orchestrator keeps running at once; `delegate` is refused past it.
 - `orchestrator.instructions` (default `true`): load the person's own orchestrator instructions from the app home: `orchestrator/rules.md` (in full, first 2 KB) and `orchestrator/instructions/<name>.md` (a `description:` line between `---` lines; listed by name, read when needed, at most 20 files of 4 KB). Never read from a repository. Guarded.

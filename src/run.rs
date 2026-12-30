@@ -15,13 +15,13 @@ pub const MAX_STEPS: usize = 50;
 
 /// A short name for a registry command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Short { Open, Close, Rename, Read, Shot, List, Arrange, Group, Wire, Unwire, Send, Set, Go, Tap, Swipe, Type, Press, Expect, Look, PressUi, Propose }
+pub enum Short { Open, Close, Rename, Read, Shot, List, Arrange, Group, Wire, Unwire, Send, Set, Go, Tap, Swipe, Type, Press, Expect, Look, PressUi, Propose, Ask }
 
 const PANE: Arg = req("pane", Type::Pane);
 
 impl Short {
-    pub const ALL: [Short; 21] = [Self::Open, Self::Close, Self::Rename, Self::Read, Self::Shot, Self::List, Self::Arrange, Self::Group,
-        Self::Wire, Self::Unwire, Self::Send, Self::Set, Self::Go, Self::Tap, Self::Swipe, Self::Type, Self::Press, Self::Expect, Self::Look, Self::PressUi, Self::Propose];
+    pub const ALL: [Short; 22] = [Self::Open, Self::Close, Self::Rename, Self::Read, Self::Shot, Self::List, Self::Arrange, Self::Group,
+        Self::Wire, Self::Unwire, Self::Send, Self::Set, Self::Go, Self::Tap, Self::Swipe, Self::Type, Self::Press, Self::Expect, Self::Look, Self::PressUi, Self::Propose, Self::Ask];
 
     pub fn word(self) -> &'static str {
         match self {
@@ -29,7 +29,7 @@ impl Short {
             Self::List => "list", Self::Arrange => "arrange", Self::Group => "group", Self::Wire => "wire", Self::Unwire => "unwire",
             Self::Send => "send", Self::Set => "set", Self::Go => "go", Self::Tap => "tap", Self::Swipe => "swipe",
             Self::Type => "type", Self::Press => "press", Self::Expect => "expect",
-            Self::Look => "look", Self::PressUi => "press_ui", Self::Propose => "propose",
+            Self::Look => "look", Self::PressUi => "press_ui", Self::Propose => "propose", Self::Ask => "ask",
         }
     }
 
@@ -42,7 +42,7 @@ impl Short {
             Self::Arrange => "canvas.arrange", Self::Group => "group.set", Self::Wire => "wire.connect", Self::Unwire => "wire.remove",
             Self::Send => "agent.send", Self::Set => "config.set", Self::Go => "pane.focus",
             Self::Tap | Self::Swipe | Self::Type | Self::Press => "canvas.sim_input", Self::Expect => "canvas.expect",
-            Self::Look => "ui.look", Self::PressUi => "ui.press", Self::Propose => "app.propose",
+            Self::Look => "ui.look", Self::PressUi => "ui.press", Self::Propose => "app.propose", Self::Ask => "agent.ask",
         }
     }
 
@@ -66,6 +66,7 @@ impl Short {
             Self::Propose => const { &[req("title", Type::Text), req("why", Type::Text), req("changes", Type::List(&Type::Object))] },
             Self::Look => const { &[opt("role", Type::Text), opt("label", Type::Text)] },
             Self::PressUi => const { &[opt("id", Type::Id), opt("role", Type::Text), opt("label", Type::Text)] },
+            Self::Ask => const { &[req("question", Type::Text), opt("options", Type::List(&Type::Text)), opt("context", Type::Text)] },
             Self::Expect => const { &[PANE, opt("loaded", Type::Flag), opt("status", Type::Text), opt("title", Type::Text), opt("url", Type::Text), opt("text", Type::Text), opt("within", Type::Number)] },
         }
     }
@@ -109,7 +110,7 @@ impl Short {
             }
             Self::List => { args.entry("lines").or_insert(json!(0)); }
             Self::Tap | Self::Swipe | Self::Type | Self::Press => { args.insert("action".into(), json!(self.word())); }
-            Self::Read | Self::Shot | Self::Arrange | Self::Group | Self::Wire | Self::Unwire | Self::Send | Self::Set | Self::Go | Self::Expect | Self::Look | Self::PressUi | Self::Propose => {}
+            Self::Read | Self::Shot | Self::Arrange | Self::Group | Self::Wire | Self::Unwire | Self::Send | Self::Set | Self::Go | Self::Expect | Self::Look | Self::PressUi | Self::Propose | Self::Ask => {}
         }
         Ok((command, args))
     }

@@ -147,6 +147,8 @@ pub enum Origin {
     Spoken,
     /// Canopy passes a helper's report on: the turn may only answer.
     Report,
+    /// Canopy passes an agent's question on (`agent.ask`): every tool is refused.
+    Relay,
 }
 
 /// What decides whether a list of actions waits for the user.
@@ -621,6 +623,8 @@ mod tests {
         "terminal.paste_image Anyone Changes",
         "terminal.search Anyone Harmless",
         "file.find User Harmless",
+        "agent.ask Anyone Creates",
+        "agent.answer User Changes",
         "agent.focus Anyone Changes",
         "agent.next Anyone Changes",
         "agent.prev Anyone Changes",

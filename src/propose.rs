@@ -502,7 +502,9 @@ impl Prepared {
 
 /// A value as the card shows it: JSON, with anything invisible spelled out.
 fn shown(value: &Value) -> String {
-    value.to_string().chars().map(|c| if hidden(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
+    // A whole number is `24` in config.toml, not `24.0`.
+    let text = match value.as_f64().filter(|n| n.fract() == 0.0 && n.abs() < 1e15) { Some(n) => n.to_string(), None => value.to_string() };
+    text.chars().map(|c| if hidden(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
 }
 
 fn diff(step: &Step) -> (String, usize) {

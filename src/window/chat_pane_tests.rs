@@ -3,6 +3,7 @@
 
 // Named imports: a glob would bring gpui's `test` macro with it.
 use super::{AppWindow, BrainEvent, Context, Fix, Window};
+use crate::window::Source;
 use crate::brain::{TokenUsage, ToolCallId};
 use crate::orchestrator::Tool;
 use crate::thread::{Entry, Project, ThreadId};
@@ -687,5 +688,174 @@ fn names_colors_pins_and_spaces_headless(cx: &mut TestAppContext) {
         act(this, json!([{"do": "close", "space": space}]), window, cx);
         assert!(this.model.space(&space).is_none());
         done(this, window, cx);
+    });
+}
+
+// ---- an agent's question (quiet.rs) ------------------------------------------------------
+
+type Replies = std::sync::mpsc::Receiver<Value>;
+
+/// A command from the agent in terminal `caller`, as the socket would bring it.
+fn from_agent(this: &mut AppWindow, caller: &str, name: &str, args: Value, window: &mut Window, cx: &mut Context<AppWindow>) -> Replies {
+    this.live.entry(caller.into()).or_insert_with(|| json!({"address": caller, "state": "live", "program": {"agent": true}, "labels": {}}));
+    let (tx, rx) = std::sync::mpsc::channel();
+    this.held_reply = Some(tx.clone());
+    let answer = this.control(json!({"do": name, "args": args}), Source::Agent(caller.into()), window, cx);
+    if this.held_reply.take().is_some() { tx.send(answer).unwrap(); }
+    rx
+}
+
+fn ask(this: &mut AppWindow, caller: &str, question: &str, window: &mut Window, cx: &mut Context<AppWindow>) -> Replies {
+    from_agent(this, caller, "agent.ask", json!({"question": question, "options": ["npm", "pnpm"]}), window, cx)
+}
+
+/// What the command got, past the note that it waits.
+fn got(replies: &Replies) -> Option<Value> {
+    std::iter::from_fn(|| replies.try_recv().ok()).find(|r| r["waiting"] != true)
+}
+
+/// The dialog that asks the user, if one waits.
+fn dialog(this: &AppWindow) -> Option<String> {
+    assert!(this.asks.len() <= 1);
+    this.asks.keys().next().cloned()
+}
+
+#[track_caller]
+fn answer(this: &mut AppWindow, text: &str, window: &mut Window, cx: &mut Context<AppWindow>) -> Value {
+    let id = dialog(this).expect("the user is asked");
+    this.run_as("agent.answer", json!({"ask": id, "answer": text}), true, window, cx)
+}
+
+/// The fake brain replies `text` and ends the turn.
+fn reply(this: &mut AppWindow, text: &str, window: &mut Window, cx: &mut Context<AppWindow>) {
+    event(this, BrainEvent::Text(text.into()), window, cx);
+    done(this, window, cx);
+}
+
+fn relay_lines(folder: &std::path::Path) -> Vec<(Option<String>, String)> {
+    thread(folder).into_iter().filter_map(|e| match e { Entry::Asked { answer, note, .. } => Some((answer, note)), _ => None }).collect()
+}
+
+const QUIET: &str = "window::chat_pane::window_tests::an_agents_question_headless";
+
+#[test]
+fn an_agents_question_goes_to_the_orchestrator_or_the_user() { in_own_process(QUIET); }
+
+#[gpui::test]
+fn an_agents_question_headless(cx: &mut TestAppContext) {
+    if !running_alone(QUIET) { return; }
+    let (view, cx, home) = chat_window(cx, "quiet");
+    // No brain runs yet: it is not started, the user is asked, and only an option is taken.
+    let replies = view.update_in(cx, |this, window, cx| {
+        let replies = ask(this, "t9", "Which?", window, cx);
+        assert!(!this.chat.is_live() && !this.chat.relaying());
+        // The same question joins; another one is refused.
+        let again = ask(this, "t9", "Which?", window, cx);
+        assert!(got(&replies).unwrap()["error"].is_string(), "the newer command takes over");
+        assert!(got(&ask(this, "t9", "Other?", window, cx)).unwrap()["error"].as_str().unwrap().contains("already have an open question"));
+        assert!(answer(this, "yarn", window, cx)["error"].is_string());
+        assert_eq!(got(&again), None);
+        answer(this, "pnpm", window, cx);
+        assert_eq!(dialog(this), None);
+        again
+    });
+    let result = got(&replies).unwrap();
+    assert_eq!((&result["answer"], &result["from"]), (&json!("pnpm"), &json!("user")));
+    // An idle brain is asked first; its tools are refused; its answer is one line in the chat.
+    let replies = view.update_in(cx, |this, window, cx| {
+        say(this, "we use pnpm", window, cx);
+        done(this, window, cx);
+        this.person.orchestrator_confirm = crate::tier::Confirm::Never;
+        let replies = ask(this, "t9", "npm or pnpm?", window, cx);
+        assert!(this.chat.relaying() && !this.chat.running() && dialog(this).is_none());
+        let panes = this.canvas_state.doc.panes.len();
+        act(this, json!([{"do": "open", "kind": "terminal"}]), window, cx);
+        event(this, BrainEvent::Tool { id: ToolCallId("q".into()), tool: Tool::Ask, args: json!({"questions": [{"text": "?", "choices": [{"label": "a"}, {"label": "b"}]}]}) }, window, cx);
+        assert_eq!((this.canvas_state.doc.panes.len(), this.chat.question_waiting(), this.chat.act_waiting()), (panes, false, false));
+        reply(this, r#"{"answer": "pnpm"}"#, window, cx);
+        replies
+    });
+    cx.run_until_parked();
+    let result = got(&replies).unwrap();
+    assert_eq!((&result["answer"], &result["from"]), (&json!("pnpm"), &json!("orchestrator")));
+    assert_eq!(relay_lines(&home.old), [(Some("pnpm".into()), String::new())]);
+    // The answer unlocks nothing: a gated command still asks.
+    view.update_in(cx, |this, window, cx| {
+        let replies = from_agent(this, "t9", "canvas.tile", json!({}), window, cx);
+        assert!(dialog(this).is_some() && got(&replies).is_none());
+        this.close_overlay(&dialog(this).unwrap(), window, cx);
+    });
+    // Passed on, then a reply that is not the object asked for.
+    for (text, note) in [(r#"{"user": "that is your taste"}"#, "that is your taste"), ("pnpm, surely", "could not be used")] {
+        let replies = view.update_in(cx, |this, window, cx| {
+            let replies = ask(this, "t9", note, window, cx);
+            reply(this, text, window, cx);
+            replies
+        });
+        cx.run_until_parked();
+        view.update_in(cx, |this, window, cx| {
+            assert!(relay_lines(&home.old).last().unwrap().1.contains(note));
+            this.close_overlay(&dialog(this).expect("passed on"), window, cx);
+        });
+        assert_eq!(got(&replies).unwrap()["error"], "the user declined to answer");
+    }
+    // The user writes while it runs: their message goes on a fresh process.
+    let replies = view.update_in(cx, |this, window, cx| {
+        let replies = ask(this, "t9", "while you type", window, cx);
+        let generation = this.chat.generation();
+        say(this, "hello", window, cx);
+        assert!(!this.chat.relaying() && this.chat.running() && this.chat.generation() > generation);
+        replies
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        answer(this, "npm", window, cx);
+        // A turn of the user's runs: no model call.
+        let busy = ask(this, "t9", "while busy", window, cx);
+        assert!(!this.chat.relaying() && dialog(this).is_some());
+        answer(this, "npm", window, cx);
+        assert_eq!(got(&busy).unwrap()["from"], "user");
+        done(this, window, cx);
+    });
+    assert_eq!(got(&replies).unwrap()["from"], "user");
+    // No reply in time.
+    view.update_in(cx, |this, window, cx| {
+        ask(this, "t9", "slow", window, cx);
+        assert!(this.chat.relaying());
+    });
+    cx.executor().advance_clock(std::time::Duration::from_secs(91));
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        assert!(!this.chat.relaying() && !this.chat.is_live());
+        answer(this, "npm", window, cx);
+        say(this, "again", window, cx);
+        done(this, window, cx);
+        // Off, and past the limit: no model call.
+        for (relay, limit, question) in [(crate::settings::RelayWhen::Off, 5, "off"), (crate::settings::RelayWhen::Running, 0, "none left")] {
+            (this.person.orchestrator_relay, this.person.orchestrator_relay_limit) = (relay, limit);
+            ask(this, "t9", question, window, cx);
+            assert!(!this.chat.relaying() && this.chat.is_live());
+            answer(this, "npm", window, cx);
+        }
+        // The one relayed since the user's last message is the limit.
+        this.person.orchestrator_relay_limit = 1;
+        ask(this, "t9", "first", window, cx);
+        assert!(this.chat.relaying());
+        reply(this, r#"{"answer": "npm"}"#, window, cx);
+    });
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        let last = ask(this, "t9", "second", window, cx);
+        assert!(!this.chat.relaying() && dialog(this).is_some());
+        // The answer outlives a command that was killed: asking again returns it.
+        drop(last);
+        answer(this, "npm", window, cx);
+        assert_eq!(got(&ask(this, "t9", "second", window, cx)).unwrap()["answer"], "npm");
+        assert_eq!(dialog(this), None);
+        // An agent that is gone takes its question along.
+        let gone = ask(this, "t9", "last", window, cx);
+        this.live.remove("t9");
+        this.close_stale_asks(window, cx);
+        assert!(got(&gone).unwrap()["error"].is_string() && dialog(this).is_none());
     });
 }
