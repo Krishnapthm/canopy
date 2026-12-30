@@ -266,6 +266,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("memory", "memory"),
     ("thread", "models"),
     ("notify", "notifications"),
+    ("run", "cli"),
     ("theme", "settings"),
     ("brain", "models"),
     ("voice", "voice"),

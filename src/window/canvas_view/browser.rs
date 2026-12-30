@@ -593,6 +593,11 @@ impl AppWindow {
         Some(tab_key(id, &pane.page()?.id))
     }
 
+    /// Whether the pane's page is between a navigation and its settling.
+    pub(super) fn page_loading(&self, id: &str) -> bool {
+        self.active_page(id).is_some_and(|page| page.loading)
+    }
+
     /// Whether the pane's page has a web view (loaded or loading).
     pub(super) fn page_has_view(&self, id: &str) -> bool {
         self.active_page(id).is_some_and(Page::has_view)

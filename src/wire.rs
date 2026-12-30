@@ -44,15 +44,30 @@ pub(crate) fn hc<S: AsRef<str>>(args: &[S], limit: Duration) -> Result<(i32, Str
     hc_at(crate::caller::socket(), args, limit)
 }
 
+/// `hc` run as if typed in terminal `from` (none: in no terminal), for the window to act for a caller.
+pub(crate) fn hc_as<S: AsRef<str>>(from: Option<&str>, args: &[S], limit: Duration) -> Result<(i32, String, String), String> {
+    let (mut cmd, program) = hc_command(crate::caller::socket(), args);
+    match from {
+        Some(id) => cmd.env("HC_TERMINAL_ID", id),
+        None => cmd.env_remove("HC_TERMINAL_ID"),
+    };
+    crate::mods::run_command(cmd, &program, limit)
+}
+
 /// `hc` against the core at `socket`; None keeps the inherited environment's core.
 pub(crate) fn hc_at<S: AsRef<str>>(socket: Option<&std::ffi::OsStr>, args: &[S], limit: Duration) -> Result<(i32, String, String), String> {
+    let (cmd, program) = hc_command(socket, args);
+    crate::mods::run_command(cmd, &program, limit)
+}
+
+fn hc_command<S: AsRef<str>>(socket: Option<&std::ffi::OsStr>, args: &[S]) -> (std::process::Command, String) {
     let program = crate::core_bin::path().to_string_lossy().into_owned();
     let mut cmd = crate::spawn::command(&program);
     cmd.args(args.iter().map(AsRef::as_ref)).current_dir(crate::mods::home());
     if let Some(socket) = socket {
         cmd.env("HC_SOCKET", socket);
     }
-    crate::mods::run_command(cmd, &program, limit)
+    (cmd, program)
 }
 
 /// The message in an `hc` error (`{"error":{"message":...}}` on stderr), else the text.

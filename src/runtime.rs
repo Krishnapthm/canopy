@@ -67,6 +67,12 @@ pub(crate) fn send_cli_within(terminal: &str, text: &str, limit: Duration) -> Re
     if code == 0 { Ok(()) } else { Err(crate::wire::hc_message(&err)) }
 }
 
+/// [`send_cli`] in the name of `from` (none: the user): the core tags the message with its sender.
+pub(crate) fn send_as(from: Option<&str>, terminal: &str, text: &str) -> Result<(), String> {
+    let (code, _out, err) = crate::wire::hc_as(from, &["send", terminal, "--", text], Duration::from_secs(10))?;
+    if code == 0 { Ok(()) } else { Err(crate::wire::hc_message(&err)) }
+}
+
 /// `hc interrupt <terminal>`: cancels the program's turn. Ok only when the core saw it stop.
 pub(crate) fn interrupt_cli(terminal: &str) -> Result<(), String> {
     let (code, out, err) = crate::wire::hc(&["interrupt", "--json", terminal], Duration::from_secs(15))?;

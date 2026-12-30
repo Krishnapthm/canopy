@@ -601,6 +601,9 @@ person_settings! {
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
     verify_memory_warning: bool = true, "verify" as "memory_warning" => "Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
+    run_enabled: bool = true, "run" => "Let `canopy run` run a list of steps. Each step is permission checked as if run alone.";
+    run_timeout: u32 = 60, "run" => "Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count.";
+    run_activity: RunActivity = RunActivity::Pill, "run" => "How a run shows on the agent's pane: pill, toast or off (not drawn yet).";
     memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
     memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
     memory_boot: MemoryBoot = MemoryBoot::Index, "memory" => "What the orchestrator reads of its memory at session start: index (the profile and one line per note; it looks up the rest when needed) or full (the project card and the latest journal too).";
@@ -699,6 +702,16 @@ pub enum VoiceDelay {
     Medium,
     High,
     Xhigh,
+}
+
+/// How a running `canopy run` shows (`[run] activity`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunActivity {
+    #[default]
+    Pill,
+    Toast,
+    Off,
 }
 
 /// What the dictation shortcut does (`[voice] key_mode`).
@@ -1540,6 +1553,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ([&person.simulator_android_adb, &person.simulator_android_scrcpy].iter().all(|s| s.is_empty() || std::path::Path::new(s).is_absolute() && !s.contains('\0')), "simulator.android.adb and simulator.android.scrcpy must be full paths"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
+        ((1..=600).contains(&person.run_timeout), "run.timeout must be in 1..600"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
     ] {

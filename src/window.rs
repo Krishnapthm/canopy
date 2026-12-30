@@ -466,6 +466,8 @@ pub struct AppWindow {
     agent_focused: Option<String>,
     /// A CLI of another build was already told.
     warned_build: bool,
+    /// `canopy run`: the last runs, and the `canvas.expect`s waiting to come true.
+    runs: canvas_view::Runs,
     /// Commands agents wait on the user's answer for, by dialog overlay id.
     asks: std::collections::HashMap<String, canvas_view::Ask>,
     /// Panes showing another terminal for now (pane → address), e.g. a sub-agent
@@ -668,6 +670,7 @@ impl AppWindow {
             agent_focused: None,
             warned_build: false,
             asks: Default::default(),
+            runs: Default::default(),
             swapped: HashMap::new(),
             float_drag: None,
             pane_drag: None,
@@ -802,7 +805,10 @@ impl AppWindow {
                 this.place_write = Some(t);
             }
         }));
-        cx.observe(&cx.entity(), |this, _, _| this.pane_rev += 1).detach();
+        cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
+            this.pane_rev += 1;
+            this.check_expects(window, cx);
+        }).detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.close_menus(window, cx);
@@ -3671,6 +3677,7 @@ impl AppWindow {
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
+            "canvas.expect" => self.expect(a, window, cx),
             "canvas.tab" => {
                 let n = a["index"].as_u64().unwrap_or(0) as usize;
                 // A number key without a tab does nothing; an agent hears about it.
@@ -3679,7 +3686,7 @@ impl AppWindow {
             "canvas.tile" => self.group_panes(window, cx),
             "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
-            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
+            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.send" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
@@ -3970,6 +3977,11 @@ impl AppWindow {
             "tab.rename" => {
                 let Some(id) = Self::owned(a, "id").or(active_ctx) else { return self.fail("no tab to rename") };
                 let Some(name) = Self::arg(a, "name") else { return self.fail("tab.rename needs name (empty: its number)") };
+                // A terminal or pane id names the tab it is in.
+                let id = match self.model.tab(&id) {
+                    Some(_) => id,
+                    None => self.model.tab_of(&self.model.pane_of(&id).unwrap_or_else(|| id.clone())).map_or(id, |t| t.id.clone()),
+                };
                 let Some(c) = self.model.tab_mut(&id) else { return self.fail(format!("no tab {id:?}")) };
                 c.name = name.trim().to_owned();
             }
@@ -4978,6 +4990,10 @@ impl AppWindow {
         // What any process may ask: nothing about the user's panes, and nothing that changes one.
         let safe = ["commands", "raise", "status"].iter().any(|k| cmd.get(*k).is_some()) && cmd.get("shot").is_none() && cmd.get("ls").is_none();
         if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
+        // `canopy run` (control.rs): the check before a list runs, its result, and reading it back.
+        if let Some(steps) = cmd.get("run_check") { return self.run_check(steps, &source); }
+        if let Some(result) = cmd.get("run_record") { return self.run_record(result, &source); }
+        if let Some(id) = cmd.get("run_show").and_then(Value::as_str) { return self.run_show(id, &source); }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             // Before any gate: each checks the command and arguments that will run.
             let (name, args) = match crate::commands::resolve(name, cmd.get("args").cloned().unwrap_or(Value::Null)) {

@@ -85,7 +85,7 @@ impl Type {
     }
 
     /// The type as `canopy commands` prints it.
-    fn label(self) -> String {
+    pub(crate) fn label(self) -> String {
         match self {
             Self::Text => "text".into(),
             Self::Name => "name".into(),
@@ -227,6 +227,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("agent.changes", &[req("terminal", Terminal)], "Everything changed, by anyone, in the git repository a terminal was started in, since it started: the files and diff, read only. From the window it opens a Changes pane.").with(Authority::Peer, Effect::Harmless),
     cmd("agent.stop", &[req("terminal", Terminal)], "End an agent's terminal and the helpers it started. The orchestrator or the agent that spawned it may; an orchestrator's stop asks the person per orchestrator.confirm.").with(Authority::Spawner, Effect::Destroys),
     cmd("agent.check", &[req("terminal", Terminal), req("verb", OneOf(&["send", "wait", "read"]))], "Ask whether the caller may send to, wait for or read a terminal (verb: send, wait or read). Replies with ok or the refusal. `canopy send|wait|read` call it first.").with(Authority::Peer, Effect::Harmless),
+    cmd("agent.send", &[req("terminal", Terminal), req("text", Text)], "Type text into an agent's terminal and press Enter; the agent is told who sent it. The orchestrator, the agent that spawned it, or a pane wired to it may. `canopy send` runs it.").with(Authority::Peer, Effect::Changes),
+    cmd("canvas.expect", &[req("pane", Pane), opt("loaded", Flag), opt("status", Text), opt("title", Text), opt("url", Text), opt("text", Text), opt("within", Number)], "Wait until a pane is as described, up to within seconds (default 10, at most 120). loaded: a page or simulator finished loading; status: the agent's status; title, url and text match as contains. Answers with pane, or says what was expected and what was seen."),
     cmd("canvas.pane_shot", &[req("pane", Pane), opt("path", Path)], "Save a pane as drawn on screen to a PNG (default: <temp>/canopy/<pane>.png); refuses when it is off screen. Replies with path."),
     cmd("canvas.pane_open", &[req("pane", Pane), req("target", Text), opt("tab", OneOf(&["new"]))], "Point a browser or simulator pane at a target. A browser loads an HTTP(S) address, an absolute local path or a file URL and makes it Home. Pass tab: new to open the URL in a new browser pane next to it (the next tab when it is docked); the reply names that pane. A bare localhost:3000 uses http. Open URL without a target focuses the address field when a browser pane is given or selected. A sim takes a udid or \"booted\" (refreshing the screenshot when already showing that device) or a URL to open on its device, booting it first; the reply waits for the device and includes name, runtime, state and url, or a screenshot path when no url was opened. A browser reply waits until the page has loaded and adds title."),
     cmd("canvas.browser_tab_new", &[opt("pane", Pane), opt("url", Url)], "Open another browser pane next to one: the next tab when it is docked, else beside it on the canvas, with its color and wires. Pass an HTTP(S) address, an absolute local path or a file URL, or omit url for an empty page. Replies with the new pane and tab. With no pane and no single browser pane selected, runs canvas.new."),

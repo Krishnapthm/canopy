@@ -96,19 +96,22 @@ pub fn cli(args: &[String]) -> i32 {
 }
 
 /// `canopy send|wait|read <terminal> ...`: the window checks the caller, then `hc` runs.
+/// shortcut: an older window answers `send` with an unknown command; restart it.
 fn checked_hc(verb: &str, terminal: &str, rest: &[String], fail: &dyn Fn(&str, i32) -> i32) -> i32 {
     if verb == "send" && rest.is_empty() { return fail("usage: canopy send <terminal> <text>", 2); }
     // With no window to ask, a helper may still report to its parent, and only to it.
     if verb == "send" && crate::control::no_window() && let Ok(caller) = crate::caller::current() {
         return send_to_parent(&caller.id, terminal, &rest.join(" "), fail);
     }
-    let reply = match crate::control::call(&json!({"do": "agent.check", "args": {"terminal": terminal, "verb": verb}})) {
-        Ok(r) => r,
-        Err(e) => return fail(&e, 2),
-    };
+    // The window checks and delivers a message in one request; `wait` and `read` run here after its check.
+    let request = if verb == "send" { json!({"do": "agent.send", "args": {"terminal": terminal, "text": rest.join(" ")}}) }
+        else { json!({"do": "agent.check", "args": {"terminal": terminal, "verb": verb}}) };
+    let reply = match crate::control::call(&request) { Ok(r) => r, Err(e) => return fail(&e, 2) };
     if let Some(e) = reply["error"].as_str() { return fail(e, 1); }
     if verb == "send" {
-        return match crate::runtime::send_cli(terminal, &rest.join(" ")) { Ok(()) => 0, Err(e) => fail(&e, 1) };
+        // Not sent yet: the user's answer comes later.
+        if let Some(asked) = reply["asked"].as_str() { println!("{asked}"); }
+        return 0;
     }
     let mut hc: Vec<String> = vec![verb.into(), terminal.into()];
     hc.extend(rest.iter().cloned());

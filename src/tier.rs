@@ -333,7 +333,7 @@ mod tests {
         for line in expected.iter().take(3) { assert!(table.iter().any(|t| t == line), "missing {line:?} in {table:#?}"); }
         let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
         let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
-            "canvas.pane_lease", "wire.connect", "wire.remove", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check",
+            "canvas.pane_lease", "wire.connect", "wire.remove", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check", "agent.send",
             "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.start_over", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.instructions", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review", "plan.show", "plan.decide", "voice.toggle", "voice.setup", "voice.status", "voice.key", "voice.key_remove", "voice.download",
             "space.close", "layout.reset", "file.trash", "panel.close_tab", "canvas.browser_tab_close", "canvas.browser_clear", "canvas.browser_cookies", "canvas.sim_shutdown", "canvas.sim_control", "canvas.sim_reconnect", "canvas.pdf_clear"];
         want.sort_unstable();

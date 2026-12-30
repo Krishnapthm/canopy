@@ -153,7 +153,7 @@ fn installed_agents() -> Result<Vec<(String, Vec<String>)>, String> {
 }
 
 /// What a pane is called in the list, for kinds that have no terminal name.
-fn pane_title(pane: &canvas::Pane) -> String {
+pub(super) fn pane_title(pane: &canvas::Pane) -> String {
     let file = |path: &str| std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
     match &pane.kind {
         canvas::Kind::File { path, .. } | canvas::Kind::Image { path } | canvas::Kind::Pdf { path, .. } => file(path),
@@ -208,26 +208,39 @@ impl AppWindow {
         }
     }
 
+    /// Whether the agent `caller` may run `name` with `args` at all, before anyone is asked: the
+    /// rules of the gate, which `canopy run` also checks a whole list against. With `targeted`
+    /// off, only the rules that need no target apply. Err: why not, and whether the user is told.
+    pub(in crate::window) fn may_run(&self, caller: &str, name: &str, args: &Value, targeted: bool) -> Result<(tier::Effect, tier::Tier), (String, bool)> {
+        // Holds with the orchestrator off too: starting a program is never a tier's to grant.
+        if let Some(error) = start_refusal(args, installed_agents) { return Err((error, true)); }
+        // A mod's own command says nothing about itself: it counts as a change.
+        let (authority, effect) = crate::commands::find(name).map_or((None, tier::Effect::Changes), |c| (Some(c.authority), c.effect));
+        let key = args["key"].as_str().filter(|_| name == "config.set");
+        if let Some(key) = key.filter(|k| orchestrator::never_set(k)) { return Err((format!("only the user can change {key}"), false)); }
+        let (authority, targets) = tier::needs(name, authority, args);
+        let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
+            .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
+        // The refusal names a target the caller lacks, not one it may use.
+        let target = targets.iter().find(|t| tier::tier(Some(self.facts_for(caller, Some(t)))) == tier).map(String::as_str);
+        if targeted || authority == tier::Authority::User {
+            tier::decide(name, authority, tier, Some(caller), target).map_err(|error| (error, true))?;
+        }
+        Ok((effect, tier))
+    }
+
     /// Checks a request that names a caller. `None`: run it. `Some(reply)`: it was refused (the
     /// reply says which rule) or the person was asked first.
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
         // The chat's own brain does not come this way: its two tools are checked in src/orchestrator.
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
-        // Holds with the orchestrator off too: starting a program is never a tier's to grant.
-        if let Some(error) = start_refusal(args, installed_agents) { return Some(self.refuse(caller, name, error, window, cx)); }
-        // A mod's own command says nothing about itself: it counts as a change.
-        let (authority, effect) = crate::commands::find(name).map_or((None, tier::Effect::Changes), |c| (Some(c.authority), c.effect));
+        let (effect, tier) = match self.may_run(caller, name, args, true) {
+            Ok(allowed) => allowed,
+            Err((error, false)) => return Some(json!({"error": error})),
+            Err((error, true)) => return Some(self.refuse(caller, name, error, window, cx)),
+        };
         let key = args["key"].as_str().filter(|_| name == "config.set");
-        if let Some(key) = key.filter(|k| orchestrator::never_set(k)) { return Some(json!({"error": format!("only the user can change {key}")})); }
-        let (authority, targets) = tier::needs(name, authority, args);
-        let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
-            .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
-        // The refusal names a target the caller lacks, not one it may use.
-        let target = targets.iter().find(|t| tier::tier(Some(self.facts_for(caller, Some(t)))) == tier).map(String::as_str);
-        if let Err(error) = tier::decide(name, authority, tier, Some(caller), target) {
-            return Some(self.refuse(caller, name, error, window, cx));
-        }
         let guarded = key.is_some_and(orchestrator::guarded);
         let kind = tier::kind(name, key);
         if !tier::asks(self.person.orchestrator_confirm, tier, effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
@@ -410,10 +423,34 @@ impl AppWindow {
             "config.set" => self.config_set(a),
             "agent.changes" => match self.agent_changes(a, person, window, cx) { Some(r) => r, None => return },
             "agent.stop" => self.agent_stop(a, cx),
+            "agent.send" => match self.agent_send(a, window, cx) { Some(r) => r, None => return },
             "agent.check" => Ok(json!({"ok": true})),
             other => Err(format!("{other} is not an orchestrator command")),
         };
         self.answer(r);
+    }
+
+    /// `agent.send`: types the message off the UI thread, in the caller's name. `None` once the
+    /// held reply will carry the result.
+    fn agent_send(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Result<Value, String>> {
+        let (terminal, text) = (a["terminal"].as_str().unwrap_or_default().to_owned(), a["text"].as_str().unwrap_or_default().to_owned());
+        let from = self.control_caller.clone();
+        let reply = self.held_reply.take();
+        let sent = cx.background_executor().spawn({
+            let terminal = terminal.clone();
+            async move { crate::runtime::send_as(from.as_deref(), &terminal, &text) }
+        });
+        if let Some(reply) = reply {
+            cx.background_executor().spawn(async move {
+                let _ = reply.send(sent.await.map_or_else(|e| json!({"error": e}), |()| json!({})));
+            }).detach();
+            return None;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let Err(error) = sent.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| this.command_error("agent.send", &error, window, cx));
+        }).detach();
+        Some(Ok(json!({"ok": true})))
     }
 
     // ---- pane list ----------------------------------------------------------------------

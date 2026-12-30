@@ -37,6 +37,8 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod orchestrator;
+mod run;
+pub(in crate::window) use run::Runs;
 pub(super) use orchestrator::{Ask, STARTER, UNKNOWN_CALLER, started_by};
 mod shell;
 mod surface;
