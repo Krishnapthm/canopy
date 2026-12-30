@@ -26,13 +26,14 @@ fn same_browser_address(a: &str, b: &str) -> bool {
 /// Several equally good ones are an error, unless `any` of them will do (a helper's device).
 fn wired_pane<'a>(doc: &'a Document, caller: &crate::comments::AgentAddr, target: ReuseTarget<'_>, any: bool, skip: &dyn Fn(&str) -> bool) -> Result<Option<&'a canvas::Pane>, String> {
     let neighbors = crate::wire::neighbors(&doc.wires, &caller.0);
+    // "booted" never means a phone: only its id names one.
+    let simulator = |udid: &str| crate::device::Id::parse(udid).platform() == Some(crate::device::Platform::Ios);
     let candidates: Vec<_> = doc.panes.iter().filter(|pane| neighbors.contains(&pane.id) && !skip(&pane.id)).filter_map(|pane| {
-        if pane.sim() == Some(crate::android::PICKER) { return None; }
         let priority = match (&target, &pane.kind) {
             // The pane already showing the address, else an empty one; each other page has its own.
             (ReuseTarget::Browser(url), canvas::Kind::Browser { page, .. }) if same_browser_address(&page.url, url) => 2,
             (ReuseTarget::Browser(url), canvas::Kind::Browser { page, .. }) if url.is_empty() || page.url.is_empty() => 1,
-            (ReuseTarget::Sim(None | Some(crate::sim::Target::Booted)), canvas::Kind::Sim { udid }) => u8::from(!udid.is_empty()),
+            (ReuseTarget::Sim(None | Some(crate::sim::Target::Booted)), canvas::Kind::Sim { udid }) if udid.is_empty() || simulator(udid) => u8::from(!udid.is_empty()),
             (ReuseTarget::Sim(Some(crate::sim::Target::Udid(wanted))), canvas::Kind::Sim { udid }) if udid == wanted || udid.is_empty() => u8::from(udid == wanted),
             _ => return None,
         };
@@ -54,9 +55,6 @@ impl AppWindow {
     /// Runs one canvas.pane_* command and answers the caller. `person` is false for agents and
     /// scripts on the control socket.
     pub(in crate::window) fn pane_command(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if name == "canvas.pane_shot" && self.names_pane(a, |p| p.sim() == Some(crate::android::PICKER)) {
-            return self.fail("Use canvas.sim_android with screenshot permission");
-        }
         let mut r = match name {
             "canvas.pane_new" => self.pane_new(a, person, window, cx),
             "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self
@@ -133,7 +131,6 @@ impl AppWindow {
         if self.held_reply.is_none() { return Ok(false); }
         let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return Ok(false); };
         match &pane.kind {
-            canvas::Kind::Sim { udid } if udid == crate::android::PICKER => Ok(false),
             canvas::Kind::Sim { .. } => {
                 let named = name == "canvas.pane_open" || a["udid"].is_string() || a["url"].is_string();
                 Ok(named && self.hold_sim_reply(id, |tx| super::sim::Waiter::Opened { tx, reply: reply.clone() }))
@@ -175,10 +172,7 @@ impl AppWindow {
             self.open_orchestrator(person, window, cx);
             return Ok(json!({"kind":"chat","wired":false}));
         }
-        let mut kinds = vec!["file".to_owned(), "browser".to_owned()];
-        if crate::sim::available() { kinds.push("sim".to_owned()); }
-        kinds.push("android".to_owned());
-        kinds.push("chat".to_owned());
+        let mut kinds = ["file", "browser", "sim", "chat"].map(str::to_owned).to_vec();
         kinds.extend(self.folders.iter().filter(|(_, f)| f.hint.pane.is_some()).map(|(id, _)| format!("mod:{id}")));
         if !kinds.iter().any(|k| k == kind) {
             return Err(format!("canvas.pane_new: kind must be one of: {}", kinds.join(", ")));
@@ -187,7 +181,7 @@ impl AppWindow {
         let dockable = matches!(kind, "browser" | "sim") || crate::mods::pane_shape(kind).is_some_and(|shape| shape.dock);
         // `canvas.new_browser` is about browsers and simulators; a mod's pane always opens as a tab.
         let tab_first = !matches!(kind, "browser" | "sim") || self.person.canvas_new_browser == settings::NewBrowser::Tab;
-        let home = if kind == "android" { Home::Canvas } else { Home::parse(a, dockable, tab_first)? };
+        let home = Home::parse(a, dockable, tab_first)?;
         let wire: Option<crate::comments::AgentAddr> = serde_json::from_value(a["wire"].clone())
             .map_err(|_| "canvas.pane_new: wire must be a terminal address")?;
         let reuse: Option<bool> = serde_json::from_value(a["reuse"].clone())
@@ -228,6 +222,9 @@ impl AppWindow {
         let (target, sim_url) = if kind == "sim" {
             let target = match &a["udid"] { Value::Null => None, Value::String(t) => Some(crate::sim::Target::parse(t)), _ => return Err("canvas.pane_new: udid must be a string".into()) };
             let sim_url = match &a["url"] { Value::Null => None, Value::String(u) => Some(crate::sim::Url::parse(u)?), _ => return Err("canvas.pane_new: url must be a string".into()) };
+            let phone = matches!(&target, Some(crate::sim::Target::Udid(id)) if crate::device::Id::parse(id).platform() == Some(crate::device::Platform::Android));
+            if phone && self.asked_from_outside() { return Err(super::sim::CHOOSE_PHONE.into()); }
+            if !phone && target.is_some() && !crate::sim::available() { return Err("simulators need Xcode on macOS".into()); }
             if sim_url.is_some() && target.is_none() { return Err("canvas.pane_new: a sim url needs udid (a simulator or \"booted\")".into()); }
             if let Some(crate::sim::Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) { return Err("The simulator is shutting down".into()); }
             (target, sim_url)
@@ -281,10 +278,10 @@ impl AppWindow {
                     return Err(error);
                 }
             }
-        } else if matches!(kind, "sim" | "android") {
+        } else if kind == "sim" {
             // A new simulator is the memory-hungry thing: look first, and refuse a helper's.
-            if kind == "sim" { self.memory_gate(device, window, cx)?; }
-            (self.add_sim_pane(kind == "android", target, sim_url, point, space, window, cx), None, kind.to_owned())
+            if target.is_some() { self.memory_gate(device, window, cx)?; }
+            (self.add_sim_pane(target, sim_url, point, space, window, cx), None, kind.to_owned())
         } else {
             let drawn = canvas::Kind::Mod { kind: kind.to_owned(), props: Default::default() };
             (self.add_app_pane(drawn, point, space, cx), None, kind.to_owned())
@@ -468,13 +465,24 @@ impl AppWindow {
     fn pane_open(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let Some(id) = a["pane"].as_str() else { return Err("canvas.pane_open needs pane".into()); };
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id).ok_or_else(|| format!("no pane {id}"))?;
-        if pane.sim() == Some(crate::android::PICKER) { return Err("Choose a phone in the Android pane".into()); }
         if pane.sim().is_none() { return Err(format!("pane {id} ({}) has no verb open", pane.kind_name())); }
         // A sim pane shows a simulator (a udid or "booted"), booting it, or opens a URL on it.
         let target = a["target"].as_str().ok_or("canvas.pane_open needs target")?;
-        if !crate::sim::available() { return Err("Simulator panes need Xcode on macOS".into()); }
         let id = id.to_owned();
-        match crate::sim::Open::parse(target)? {
+        let open = crate::sim::Open::parse(target)?;
+        let phone = match &open {
+            crate::sim::Open::Device(crate::sim::Target::Udid(udid)) => crate::device::Id::parse(udid).platform() == Some(crate::device::Platform::Android),
+            crate::sim::Open::Device(crate::sim::Target::Booted) => false,
+            crate::sim::Open::Url(_) => self.is_phone(&id),
+        };
+        if !phone && !crate::sim::available() { return Err("Simulators need Xcode on macOS".into()); }
+        match open {
+            crate::sim::Open::Url(url) if phone => {
+                // Answers by itself once the phone has opened it.
+                self.run_operation(&id, crate::device::Operation::Open { url: url.as_str().to_owned() }, window, cx);
+                // Refused at once: the reply already says why.
+                return if self.held_reply.is_some() { Err(self.reply.take().and_then(|r| r["error"].as_str().map(str::to_owned)).unwrap_or_else(|| "refused".into())) } else { Ok(json!({"pane":id})) };
+            }
             crate::sim::Open::Device(device) => self.point_sim(&id, Some(device), window, cx)?,
             crate::sim::Open::Url(url) => self.open_sim_url(&id, url, window, cx)?,
         }
@@ -606,7 +614,7 @@ mod tests {
                 stamp: std::time::UNIX_EPOCH,
             });
             this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
-            assert_eq!(this.pane_new(&json!({"kind":"mod:nope"}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, {}android, chat, mod:changes, mod:memory, mod:note", if crate::sim::available() { "sim, " } else { "" }));
+            assert_eq!(this.pane_new(&json!({"kind":"mod:nope"}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, sim, chat, mod:changes, mod:memory, mod:note"));
             let reply = this.pane_new(&json!({"kind":"mod:note","wire":"t1"}), false, window, cx).unwrap();
             assert_eq!(reply, json!({"pane":"p1","kind":"mod:note","wired":true}));
             assert_eq!(crate::wire::neighbors(&this.canvas_state.doc.wires, "t1"), ["p1"]);
@@ -655,9 +663,35 @@ mod tests {
             assert!(this.canvas_state.doc.wires.is_empty());
             // A sim pane before simctl answers: read says what it knows; open needs a target.
             this.canvas_state.doc.panes.push(canvas::Pane { id: "p9".into(), kind: canvas::Kind::Sim { udid: String::new() }, rect: [0., 0., 320., 720.].into(), z: 9, space: None, color: None, pinned: None });
-            assert_eq!(this.pane_read(&json!({"pane":"p9"}), cx).unwrap()["text"], canvas::envelope("p9", "sim", &[("udid", "")], "No simulator picked yet."));
+            assert_eq!(this.pane_read(&json!({"pane":"p9"}), cx).unwrap()["text"], canvas::envelope("p9", "sim", &[("udid", "")], "No device picked yet."));
             assert_eq!(this.pane_open(&json!({"pane":"p9"}), window, cx).unwrap_err(), "canvas.pane_open needs target");
+            // A real phone answers only the agent wired to it, does what its switch says, and no
+            // agent can wire itself, move the switch or lift a cut off.
+            let phone = "android:R5CT";
+            this.canvas_state.doc.panes.last_mut().unwrap().kind = canvas::Kind::Sim { udid: phone.into() };
+            this.control_caller = Some("t1".into());
+            let refused = |this: &crate::window::AppWindow, name: &str, args: Value| this.device_gate(name, &args, true).map(|v| v["error"].as_str().unwrap().to_owned());
+            let p9 = || json!({"pane":"p9"});
+            for name in ["canvas.pane_read", "canvas.pane_shot", "canvas.sim_record", "canvas.sim_home"] { assert!(refused(this, name, p9()).unwrap().contains("wired"), "{name}"); }
+            assert!(refused(this, "wire.connect", json!({"a":"t1","b":"p9"})).unwrap().contains("only the user"));
+            this.canvas_state.doc.wires.push(canvas::Wire { a: "t1".into(), b: "p9".into(), born: false });
+            this.sync_access();
+            assert_eq!(refused(this, "canvas.pane_read", p9()), None, "wired agents look");
+            for name in ["canvas.sim_home", "canvas.sim_press", "canvas.pane_open", "canvas.sim_shutdown"] { assert!(refused(this, name, p9()).unwrap().contains("off"), "{name}"); }
+            for to in ["act", "unlock"] { assert!(this.run_as("canvas.sim_control", json!({"pane":"p9","to":to}), false, window, cx)["error"].is_string(), "an agent set {to}"); }
+            assert_eq!(this.sim_control_of(phone), crate::device::Control::Look);
+            this.control_caller = None;
+            this.run("canvas.sim_control", json!({"pane":"p9","to":"act"}), window, cx);
+            this.control_caller = Some("t1".into());
+            assert_eq!(refused(this, "canvas.sim_home", p9()), None, "the user switched it to Act");
+            this.canvas_state.doc.wires.clear();
+            this.sync_access();
+            assert_eq!(this.sim_control_of(phone), crate::device::Control::Look, "a phone goes back when its last agent is unwired");
+            this.control_caller = None;
+            this.run("canvas.sim_control", json!({"pane":"p9","to":"act"}), window, cx);
             this.canvas_state.doc.panes.retain(|p| p.id != "p9");
+            this.sync_access();
+            assert_eq!(this.sim_control_of(phone), crate::device::Control::Look, "and when its pane closes");
             // A mod pane whose mod.json sets dock opens as a panel tab, moves nothing on the
             // canvas, and moves to the canvas and back.
             let dir = crate::mods::mods_dir().join("dockprobe");
@@ -971,7 +1005,7 @@ export default class extends View { render() { return div(); } }
         view.update_in(cx, |this, window, cx| {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md");
             this.canvas_state.doc.place("t1", [0., 0.], [220., 36.]);
-            assert_eq!(this.pane_new(&json!({"kind":"video","path":path}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, {}android, chat, mod:changes, mod:memory, mod:note", if crate::sim::available() { "sim, " } else { "" }));
+            assert_eq!(this.pane_new(&json!({"kind":"video","path":path}), false, window, cx).unwrap_err(), format!("canvas.pane_new: kind must be one of: file, browser, sim, chat, mod:changes, mod:memory, mod:note"));
             let overlay_count = this.overlays.len();
             assert_eq!(this.run_as("canvas.pane_new", json!({"kind":"browser","place":"canvas"}), true, window, cx), json!({"pane":"p1","kind":"browser","wired":false,"url":""}));
             assert_eq!(this.run_as("canvas.pane_open", json!({"pane":"p1"}), true, window, cx), json!({"asked":"url"}));

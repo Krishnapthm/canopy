@@ -20,7 +20,7 @@ pub(super) fn agent_who(agent: &Option<(String, bool)>) -> Who<'_> {
 }
 
 impl AppWindow {
-    pub(super) fn lease_agent(&self) -> Option<(String, bool)> {
+    pub(in crate::window) fn lease_agent(&self) -> Option<(String, bool)> {
         let caller = self.control_caller.as_deref()?;
         self.live.get(caller).filter(|r| is_agent(r))?;
         Some((caller.to_owned(), self.orchestrator().as_deref() == Some(caller)))

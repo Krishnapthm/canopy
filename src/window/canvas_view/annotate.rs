@@ -1392,7 +1392,8 @@ impl AppWindow {
             Mark::Text { text, .. } => Some(text.replace('\n', " ")),
             Mark::Pen { .. } | Mark::Box { .. } => None,
         }).collect();
-        let mut text = format!("I marked up this screenshot of the {device} simulator.");
+        let what = if self.is_phone(&pane) { "phone" } else { "simulator" };
+        let mut text = format!("I marked up this screenshot of the {device} {what}.");
         if !labels.is_empty() { text += &format!(" My labels: {}.", labels.join("; ")); }
         let delivery = crate::comments::Delivery {
             to, text, images: vec![path.to_string_lossy().into_owned()], comment_ids: vec![], subject: "annotation", submit: true,
@@ -1544,9 +1545,6 @@ impl AppWindow {
                 self.canvas_state.selected.iter().rev().find(|id| self.canvas_state.doc.panes.iter().any(|p| p.id == **id && matches(p))).cloned()
             };
             let Some(id) = id else { return self.fail("Select a browser or simulator pane, or name one with pane") };
-            if self.control_caller.is_some() && self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.sim() == Some(crate::android::PICKER)) {
-                return self.fail("Android annotations are controlled by the person");
-            }
             let result = match name {
                 "canvas.annotate_send" => self.send_pane_comments(&id, window, cx),
                 "canvas.annotate_action" => self.annotation_action(&id, args["action"].as_str().unwrap_or_default(), window, cx),

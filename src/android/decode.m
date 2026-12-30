@@ -1,4 +1,5 @@
-// VideoToolbox consumes length-prefixed NAL units. Keep decoded frames in IOSurface memory.
+// Android video on the Mac: H.264 to IOSurface frames, and frames to a movie file.
+#import <AVFoundation/AVFoundation.h>
 #import <Foundation/Foundation.h>
 #import <VideoToolbox/VideoToolbox.h>
 
@@ -51,6 +52,7 @@ AndroidDecoder *android_decoder(const uint8_t *sps, size_t ns, const uint8_t *pp
     }
 }
 
+// Decodes one frame of length-prefixed NAL units. NULL when the frame is damaged.
 CVPixelBufferRef android_frame(AndroidDecoder *d, uint8_t *bytes, size_t length) {
     CMBlockBufferRef block = NULL;
     CMSampleBufferRef sample = NULL;
@@ -63,4 +65,65 @@ CVPixelBufferRef android_frame(AndroidDecoder *d, uint8_t *bytes, size_t length)
     }
     CFRelease(block);
     return frame;
+}
+
+@interface CanopyMovie : NSObject
+@property AVAssetWriter *writer;
+@property AVAssetWriterInput *input;
+@property AVAssetWriterInputPixelBufferAdaptor *frames;
+@property CMTime start;
+@property CMTime last;
+@end
+@implementation CanopyMovie
+@end
+
+static CMTime now(void) { return CMClockGetTime(CMClockGetHostTimeClock()); }
+
+// Adds a frame at the current time. A turned phone's frames are fitted into the first frame's shape.
+void android_movie_add(void *movie, CVPixelBufferRef frame) {
+    @autoreleasepool {
+        CanopyMovie *m = (__bridge CanopyMovie *)movie;
+        CMTime at = now();
+        if (!m.input.isReadyForMoreMediaData || CMTimeCompare(at, m.last) <= 0) return;
+        if ([m.frames appendPixelBuffer:frame withPresentationTime:at]) m.last = at;
+    }
+}
+
+// Starts a movie with the picture on screen now, so a still screen records too.
+void *android_movie_start(const char *path, CVPixelBufferRef first) {
+    @autoreleasepool {
+        CanopyMovie *m = [CanopyMovie new];
+        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+        m.writer = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:nil];
+        NSDictionary *settings = @{AVVideoCodecKey: AVVideoCodecTypeH264,
+                                   AVVideoWidthKey: @(CVPixelBufferGetWidth(first) & ~1ul),
+                                   AVVideoHeightKey: @(CVPixelBufferGetHeight(first) & ~1ul),
+                                   AVVideoScalingModeKey: AVVideoScalingModeResizeAspect};
+        m.input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:settings];
+        m.input.expectsMediaDataInRealTime = YES;
+        m.frames = [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:m.input sourcePixelBufferAttributes:nil];
+        if (!m.writer || ![m.writer canAddInput:m.input]) return NULL;
+        [m.writer addInput:m.input];
+        if (![m.writer startWriting]) return NULL;
+        m.start = now();
+        m.last = kCMTimeNegativeInfinity;
+        [m.writer startSessionAtSourceTime:m.start];
+        void *movie = (void *)CFBridgingRetain(m);
+        android_movie_add(movie, first);
+        return movie;
+    }
+}
+
+// Ends the movie now and waits until the file is written. 0 when it was saved. Frees `movie`.
+int android_movie_finish(void *movie) {
+    @autoreleasepool {
+        CanopyMovie *m = CFBridgingRelease(movie);
+        if (m.writer.status != AVAssetWriterStatusWriting) return 1;
+        [m.input markAsFinished];
+        [m.writer endSessionAtSourceTime:now()];
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        [m.writer finishWritingWithCompletionHandler:^{ dispatch_semaphore_signal(done); }];
+        dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
+        return m.writer.status == AVAssetWriterStatusCompleted ? 0 : 1;
+    }
 }

@@ -416,7 +416,7 @@ impl AppWindow {
         let mut shown = vec![];
         if device {
             actions.retain(|a| a.command != "canvas.pane_dock");
-            let (front, rest): (Vec<_>, Vec<_>) = helper_bar::sim_device_actions().into_iter()
+            let (front, rest): (Vec<_>, Vec<_>) = helper_bar::sim_device_actions(pane).into_iter()
                 .partition(|a| matches!(a.command.as_str(), "canvas.sim_refresh" | "canvas.sim_screenshot" | "canvas.sim_annotate"));
             shown = front;
             actions.splice(0..0, rest);
@@ -466,6 +466,7 @@ impl AppWindow {
                     None => d.child(div().min_w_0().truncate().text_size(px(12.)).text_color(c("muted-foreground")).child(label)),
                 } }))
             .children(Self::changes_summary(pane))
+            .children(self.sim_switch(pane, cx))
             .children((!shown.is_empty()).then(|| self.toolbar(id, shown, false, cx)))
             .child(self.pane_color_swatch(id, cx))
             .child(controls)

@@ -513,14 +513,24 @@ person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     zoom_on_enter: bool = true, "canvas" => "Fit a pane between the sides when you enter it, then restore the previous view when you leave.";
     canvas_push: CanvasPush = CanvasPush::Live, "canvas" => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
-    android_adb: String = String::new(), "android" => "Absolute adb path. Leave empty to search PATH and Android SDK locations.";
-    android_scrcpy: String = String::new(), "android" => "Absolute scrcpy path. Leave empty to find scrcpy and its matching server.";
-    android_max_size: u32 = 1600, "android" => "Longest video edge in pixels (320 to 4096).";
-    android_max_fps: u32 = 60, "android" => "Video frame rate limit (1 to 120).";
-    android_mbps: u32 = 8, "android" => "H.264 target bitrate in Mbps (1 to 64).";
-    android_wireless: bool = true, "android" => "Offer wireless pairing in Android panes.";
-    android_reconnect: bool = true, "android" => "Retry a lost stream on the same authorized transport.";
-    android_agents: bool = true, "android" => "Allow wired agents to request access. Each pane starts private.";
+    simulator_actions_per_second: u32 = 5, "simulator" => "Most taps, swipes and other actions agents make on one device each second (1..20). More wait their turn.";
+    simulator_risky_tools: Vec<crate::device::Risky> = Vec::new(), "simulator" => "Tools that cannot be undone, off unless named here: uninstall (remove an app) and clear (erase an app's data, Android only). Experimental, and only in this file: no agent and no settings page can turn them on.";
+    simulator_ios_agents: crate::device::Start = crate::device::Start::Act, "simulator.ios" => "Where the switch on an iOS simulator starts: act (agents may use every tool below) or look (they only see it).";
+    simulator_ios_tools: Vec<crate::device::Tool> = crate::device::TOOLS.to_vec(), "simulator.ios" => "Tools agents may use on an iOS simulator in Act: tap, swipe, type, press, open (an address), launch, stop and install (an app). Looking is always allowed.";
+    simulator_android_agents: crate::device::Start = crate::device::Start::Look, "simulator.android" => "Where the switch on an Android phone starts: look (agents only see it) or act. The phone goes back to this when it disconnects or its last agent is unwired.";
+    simulator_android_tools: Vec<crate::device::Tool> = crate::device::TOOLS.to_vec(), "simulator.android" => "Tools agents may use on an Android phone in Act: tap, swipe, type, press, open (an address), launch, stop and install (an app). Looking is always allowed.";
+    simulator_android_kill: crate::device::Kill = crate::device::Kill::Phone, "simulator.android" => "What the cut off button does to a phone: phone (disconnect it and turn debugging off on the phone, which stops every other adb user too) or connection (only disconnect Canopy).";
+    simulator_android_wireless: bool = true, "simulator.android" => "Offer pairing over Wi-Fi and use phones connected that way. Only encrypted connections are used.";
+    simulator_android_reconnect: bool = true, "simulator.android" => "Reconnect by itself once when a phone drops off.";
+    simulator_android_max_size: u32 = 1600, "simulator.android" => "Longest side of the picture in pixels (320..4096). Applies when the phone reconnects.";
+    simulator_android_max_fps: u32 = 60, "simulator.android" => "Most frames a second (1..120). Applies when the phone reconnects.";
+    simulator_android_mbps: u32 = 8, "simulator.android" => "Video quality in megabits a second (1..64). Applies when the phone reconnects.";
+    simulator_android_rotation: crate::device::Rotation = crate::device::Rotation::Follow, "simulator.android" => "follow (the picture turns with the phone) or locked (it stays as it was when mirroring started). Applies when the phone reconnects.";
+    simulator_android_keep_awake: bool = true, "simulator.android" => "Keep a charging phone awake while it is shown. The phone's own setting comes back after. Applies when the phone reconnects.";
+    simulator_android_screen_off: bool = false, "simulator.android" => "Turn the phone's own display off while it is shown here. Applies when the phone reconnects.";
+    simulator_android_show_touches: bool = false, "simulator.android" => "Show a dot on the phone where it is touched. Applies when the phone reconnects.";
+    simulator_android_adb: String = String::new(), "simulator.android" => "Full path of adb. Empty finds it in PATH and the Android SDK.";
+    simulator_android_scrcpy: String = String::new(), "simulator.android" => "Full path of scrcpy (3, 4 or 5). Empty finds it in PATH.";
     #[serde(skip_serializing_if = "KeepCookies::is_until_quit")]
     browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
@@ -1512,10 +1522,11 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),
         (person.voice_stop_after == 0 || (5..=3600).contains(&person.voice_stop_after), "voice.stop_after must be 0 or in 5..3600"),
-        ((320..=4096).contains(&person.android_max_size), "android.max_size must be in 320..4096"),
-        ((1..=120).contains(&person.android_max_fps), "android.max_fps must be in 1..120"),
-        ((1..=64).contains(&person.android_mbps), "android.mbps must be in 1..64"),
-        ([&person.android_adb, &person.android_scrcpy].iter().all(|s| s.is_empty() || std::path::Path::new(s).is_absolute() && !s.contains('\0')), "android.adb and android.scrcpy must be absolute paths"),
+        ((1..=20).contains(&person.simulator_actions_per_second), "simulator.actions_per_second must be in 1..20"),
+        ((320..=4096).contains(&person.simulator_android_max_size), "simulator.android.max_size must be in 320..4096"),
+        ((1..=120).contains(&person.simulator_android_max_fps), "simulator.android.max_fps must be in 1..120"),
+        ((1..=64).contains(&person.simulator_android_mbps), "simulator.android.mbps must be in 1..64"),
+        ([&person.simulator_android_adb, &person.simulator_android_scrcpy].iter().all(|s| s.is_empty() || std::path::Path::new(s).is_absolute() && !s.contains('\0')), "simulator.android.adb and simulator.android.scrcpy must be full paths"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),

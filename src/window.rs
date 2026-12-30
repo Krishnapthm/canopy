@@ -4962,13 +4962,15 @@ impl AppWindow {
                 return refused;
             }
             self.control_caller = caller.map(str::to_owned);
-            let reply = self.lease_gate(name, &args, window, cx).unwrap_or_else(|| self.run_as(name, args.clone(), false, window, cx));
+            let agent = self.lease_agent().is_some();
+            let refused = self.device_gate(name, &args, agent).or_else(|| self.lease_gate(name, &args, window, cx));
+            let reply = refused.unwrap_or_else(|| self.run_as(name, args.clone(), false, window, cx));
             self.control_caller = None;
             return reply;
         }
         if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
-            if self.canvas_state.doc.panes.iter().any(|p| p.sim() == Some(crate::android::PICKER)) {
-                return json!({"error":"Close Android panes before capturing the whole window, or request a device screenshot"});
+            if self.shows_phone() {
+                return json!({"error":"the window shows a real phone. Use canopy device see for a phone wired to you, or ask the user for a screenshot"});
             }
             return match crate::control::save_shot(window, std::path::Path::new(path)) {
                 Ok(()) => json!({ "path": path }),

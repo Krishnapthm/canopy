@@ -105,6 +105,45 @@ pub fn open_url(udid: &str, url: &Url) -> Result<(), String> {
     simctl(&["openurl", udid, url.as_str()]).map(drop)
 }
 
+/// Runs an agent's operation that needs no live screen, and returns what to tell it.
+pub fn run(udid: &str, op: &crate::device::Operation, cancel: &crate::android::Cancel) -> Result<String, String> {
+    use crate::device::Operation;
+    op.validate()?;
+    let simctl = |args: &[&str], seconds| crate::android::adb::run(Command::new("xcrun").arg("simctl").args(args), std::time::Duration::from_secs(seconds), cancel);
+    match op {
+        Operation::Apps {} => {
+            let list = simctl(&["listapps", udid], 20)?;
+            let mut apps: Vec<_> = user_apps(&list).collect();
+            apps.sort_unstable();
+            Ok(apps.join("\n"))
+        }
+        Operation::Logs { app } => {
+            let folder = simctl(&["get_app_container", udid, app], 20).map_err(|_| format!("{app} is not installed"))?;
+            simctl(&["spawn", udid, "log", "show", "--style", "compact", "--last", "2m", "--predicate", &format!("processImagePath BEGINSWITH \"{}\"", folder.trim())], 60)
+        }
+        Operation::Open { url } => {
+            let url = Url::parse(url)?;
+            simctl(&["openurl", udid, url.as_str()], 60).map(|_| format!("opened {}", url.as_str()))
+        }
+        Operation::Launch { app } => simctl(&["launch", udid, app], 60).map(|_| format!("launched {app}")),
+        Operation::Stop { app } => simctl(&["terminate", udid, app], 20).map(|_| format!("stopped {app}")),
+        Operation::Uninstall { app } => simctl(&["uninstall", udid, app], 60).map(|_| format!("uninstalled {app}")),
+        Operation::Install { path } => {
+            if !path.extension().is_some_and(|e| e == "app" || e == "ipa") || !path.exists() { return Err(format!("{} is not an .app built for the simulator", path.display())); }
+            simctl(&["install", udid, &path.to_string_lossy()], 170).map(|_| format!("installed {}", path.display()))
+        }
+        Operation::Clear { .. } => Err("a simulator cannot clear an app's data: uninstall and install it again".into()),
+        Operation::See {} | Operation::Tap { .. } | Operation::Swipe { .. } | Operation::Type { .. } | Operation::Press { .. } => Err("this needs the live screen".into()),
+    }
+}
+
+/// The ids of the apps someone installed, from `simctl listapps`' property list: each app is a
+/// block with its type and its id.
+fn user_apps(list: &str) -> impl Iterator<Item = &str> {
+    list.split("\n    };").filter(|block| block.contains("ApplicationType = User;"))
+        .filter_map(|block| block.lines().find_map(|l| l.trim().strip_prefix("CFBundleIdentifier = ")).map(|id| id.trim_matches([';', '"'])))
+}
+
 /// True when this Mac has Xcode's simctl. Checked once per run.
 pub fn available() -> bool {
     static FOUND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -243,6 +282,12 @@ mod tests {
     fn simctl_reason_is_the_last_line() {
         assert_eq!(last_line(b"An error was encountered (code=405):\nUnable to boot device in current state: Booted\n\n"), "Unable to boot device in current state: Booted");
         assert_eq!(last_line(b""), "failed");
+    }
+
+    #[test]
+    fn installed_apps_leave_out_the_systems() {
+        let list = "{\n    \"com.apple.Maps\" =     {\n        ApplicationType = System;\n        CFBundleIdentifier = \"com.apple.Maps\";\n    };\n    \"dev.app\" =     {\n        ApplicationType = User;\n        CFBundleIdentifier = \"dev.app\";\n    };\n}";
+        assert_eq!(user_apps(list).collect::<Vec<_>>(), ["dev.app"]);
     }
 
     #[test]

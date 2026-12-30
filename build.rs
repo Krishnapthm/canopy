@@ -101,7 +101,7 @@ fn main() {
         println!("cargo:rerun-if-changed=src/android/decode.m");
         #[cfg(target_os = "macos")]
         cc::Build::new().file("src/sim_live.m").file("src/android/decode.m").flag("-fobjc-arc").flag("-fmodules").warnings(true).compile("canopy_sim_live");
-        for framework in ["Foundation", "IOSurface", "IOKit", "CoreVideo", "VideoToolbox", "CoreMedia", "CoreGraphics", "ImageIO"] {
+        for framework in ["Foundation", "AVFoundation", "IOSurface", "IOKit", "CoreVideo", "VideoToolbox", "CoreMedia", "CoreGraphics", "ImageIO"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         #[cfg(target_os = "macos")]

@@ -308,7 +308,6 @@ fn look_step(args: &Value) -> Option<(&'static str, String)> {
         orchestrator::Look::Screenshot(pane) => ("Took a screenshot of", pane),
         orchestrator::Look::Changes(pane) => ("Read the changes of", pane),
         orchestrator::Look::Instructions(name) => ("Read instructions", name),
-        orchestrator::Look::Android => ("Listed Android panes", String::new()),
         orchestrator::Look::Sims => ("Listed simulators", String::new()),
     })
 }

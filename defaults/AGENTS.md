@@ -594,12 +594,6 @@ tables in config.toml override them. Set a key to `""` to unbind it.
 
 ## Commands
 
-`canvas.pane_new {kind:"android"}` opens a physical phone picker on the canvas.
-Only the person pairs or selects a phone. A wired agent uses
-`canvas.sim_android {pane,operation}` with an action from the simulator skill
-reference. Read and control each require consent. Install, uninstall and clear
-each require confirmation. Closing the pane or choosing a phone again resets access.
-
 - `app.welcome`: show the welcome screen again.
 - `app.reset`: restore the default app layout.
 
@@ -774,11 +768,15 @@ canopy commands    # every command and its arguments
 
 ## The person
 
-In `[android]`, `android.adb` and `android.scrcpy` override discovery with absolute paths.
-`android.max_size` caps the longest edge in pixels, `android.max_fps` caps frames per second and
-`android.mbps` sets the H.264 bitrate. `android.wireless` offers pairing, `android.reconnect` allows one
-retry on the same transport and `android.agents` allows wired agents to request access.
-The host manages both programs. Never install or update them for the user.
+`simulator.*` decides what agents may do with a Simulator pane's device, so only the user changes it.
+`simulator.ios.agents` and `simulator.android.agents` say where the header's switch starts (`look` or `act`);
+`simulator.ios.tools` and `simulator.android.tools` what Act allows. `simulator.actions_per_second` paces agents.
+`simulator.risky_tools` adds `uninstall` and `clear`, which cannot be undone; suggest it only when the user asks for
+exactly that. `simulator.android.kill` is what cut off does to a phone, `simulator.android.wireless` offers pairing,
+`simulator.android.reconnect` tries once, `simulator.android.adb` and `simulator.android.scrcpy` are paths. The
+picture applies when the phone reconnects: `simulator.android.max_size`, `simulator.android.max_fps`,
+`simulator.android.mbps`, `simulator.android.rotation`, `simulator.android.keep_awake`,
+`simulator.android.screen_off` and `simulator.android.show_touches`. The user installs adb and scrcpy; never do it for them.
 
 Run `canopy config` for every setting's default and explanation. Settings live in
 `config.toml` in the app home, grouped in sections (`[tile] gap = 4` is `tile.gap`).
@@ -1552,9 +1550,14 @@ An approved plan that ends in `## Comments from the user` was approved with thos
 When sent, a text comment includes `@<absolute path>` on its own line, then the
 quoted passage and the note. Use the quote to identify the text.
 
-Simulator panes (a Mac with Xcode) show an iOS Simulator live in Xcode's bezel while the pane
-is on screen or popped out: its frames, and the person's taps, swipes, typing and hardware
-buttons. A shut down or unreachable simulator shows a screenshot instead.
+Simulator panes show a device live: an iOS Simulator (a Mac with Xcode) or an Android phone
+(experimental; needs adb and scrcpy, picture on macOS only). `canopy device` is one set of tools for
+both, on the device wired to you: `list`, `tools` (what you may use now, and why the rest is off), `see`,
+`apps`, `logs`, `tap`, `swipe`, `type`, `press`, `open`, `launch`, `stop` and `install`. The switch in the
+pane's header is the user's alone: Look allows seeing, Act allows the rest, and cut off stops everything.
+Only the user picks, pairs and wires a phone. Never go around the switch with `adb` or `xcrun simctl`.
+An iOS pane shows its frames, and the person's taps, swipes, typing and hardware buttons. A shut down or
+unreachable simulator shows a screenshot instead.
 `canopy pane devices` (every available simulator: udid, name, runtime, booted or shutdown),
 `canopy pane new sim [<udid>|booted] [--url <url>] [--no-wire]` (on the canvas unless `--place`
 says otherwise), `canopy pane open pN <udid>|booted` (shows it, booting it), `canopy pane open
@@ -1566,7 +1569,7 @@ screenshot file, recent activity by the person and agents). Drive it in device p
 top left: `canopy pane tap pN <x> <y>`, `canopy pane swipe pN <x1> <y1> <x2> <y2> [ms]`,
 `canopy pane type pN <text>` (US keyboard), `canopy pane press pN <button>` (home, lock, power,
 siri, volume-up, volume-down, action); these start the device for 15 seconds when the pane is
-off screen. Install and launch apps with `xcrun simctl`. Commands: `canvas.sim_input {pane,
+off screen. Commands: `canvas.sim_op {pane?, operation}` (what `canopy device` sends), `canvas.sim_input {pane,
 action, x?, y?, x1?, y1?, x2?, y2?, ms?, text?, button?}` (what those verbs send),
 `canvas.sim_home`, `canvas.sim_screenshot` (to the Desktop, replies with path),
 `canvas.sim_record` (start, or stop and save a movie on the Desktop), `canvas.sim_annotate`
@@ -1574,7 +1577,9 @@ action, x?, y?, x1?, y1?, x2?, y2?, ms?, text?, button?}` (what those verbs send
 line saying what it shows), `canvas.sim_zoom {step?: "actual" | "default" | "in" | "out"}` ("actual" sizes the pane to one world px per device point, the device's real size at 100% zoom),
 `canvas.sim_shutdown {pane?, close?}` (turn off the device and show the picker, or close the
 pane with `close: true`. The result arrives in a toast; a script's reply waits for it),
-`canvas.sim_devices` (what `canopy pane devices` prints),
+`canvas.sim_devices` (what `canopy pane devices` prints), `canvas.sim_press {button}` (a phone's Back, Recents or
+Rotate), `canvas.sim_control` (the switch and cut off) and `canvas.sim_reconnect` (phones start their picture
+again), both for the user only,
 `canvas.sim_pop` (own window, or back), `canvas.sim_refresh` (new screenshot, retry live),
 `canvas.sim_device` (picker menu), `canvas.sim_hub` (Device Hub) and `canvas.sim_reveal {path}`
 (show a saved file in Finder). All but sim_hub, sim_reveal and sim_input take `pane?`, else the
