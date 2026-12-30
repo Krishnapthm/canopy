@@ -1070,7 +1070,7 @@ Send the selected panes (else the focused pane, or a named terminal outside the 
 
 ## `wire.connect`
 
-Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:&lt;parent>:&lt;id>, or p&lt;N> for a file pane). Panes in different spaces, and two file panes, are refused.
+Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:&lt;parent>:&lt;id>, or p&lt;N> for a file pane). Panes in different spaces, and two file panes, are refused. An agent may only wire what it opened, started or is wired to.
 
 | Argument | Required |
 |---|---|
