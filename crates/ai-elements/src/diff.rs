@@ -373,7 +373,7 @@ fn row(id: ElementId, t: &Tokens) -> Stateful<Div> {
 }
 
 /// A unified row: the old number, the new one, the sign and the text.
-pub fn diff_line(id: impl Into<ElementId>, line: &DiffLine, colors: DiffColors, on_comment: OnComment, cx: &App) -> Stateful<Div> {
+pub fn diff_line(id: impl Into<ElementId>, line: &DiffLine, colors: DiffColors, on_comment: impl Into<Option<OnComment>>, cx: &App) -> Stateful<Div> {
     let t = Tokens::of(cx);
     let id = id.into();
     let group: SharedString = format!("{id:?}").into();
@@ -387,7 +387,7 @@ pub fn diff_line(id: impl Into<ElementId>, line: &DiffLine, colors: DiffColors, 
         .child(number(line.new, 44., t.faint))
         .child(div().flex_none().w(u(18.)).text_color(tint.map_or(t.faint, |t| t.0)).children(tint.map(|t| t.2)))
         .child(div().flex_1().min_w_0().pr(u(14.)).child(code("text".into(), line, tint.map(|t| t.0.opacity(0.28)), &mono(&t), &t)))
-        .child(plus(group, side, at, on_comment, &t))
+        .children(on_comment.into().map(|on_comment| plus(group, side, at, on_comment, &t)))
 }
 
 /// A split row: the old line on the left, the new one on the right.

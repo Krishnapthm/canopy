@@ -331,6 +331,27 @@ pub fn keys(root: &Value, defaults: &Value) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
+/// `text` with one `[keys.<section>]` binding set, or the override removed (`None`).
+pub fn with_key(text: &str, section: &str, keys: &str, action: Option<&Value>) -> Result<String, String> {
+    let mut doc = parse_doc(text)?;
+    let not_table = || format!("{FILE}: `keys.{section}` must be a table");
+    let all = table_mut(&mut doc, "keys")?;
+    let table = all.entry(section).or_insert_with(|| Item::Table(Table::new())).as_table_like_mut().ok_or_else(not_table)?;
+    match action {
+        Some(action) => {
+            let mut new = to_toml(action)?;
+            match table.get_mut(keys).and_then(Item::as_value_mut) {
+                Some(old) => { *new.decor_mut() = old.decor().clone(); *old = new; }
+                None => { table.insert(keys, Item::Value(new)); }
+            }
+        }
+        None => { table.remove(keys); }
+    }
+    if table.is_empty() { all.remove(section); }
+    if all.is_empty() { doc.remove("keys"); }
+    Ok(doc.to_string())
+}
+
 /// `text` with `[keys]` holding only how `bindings` differ from `defaults`. Edits the
 /// tables in place: unchanged bindings and their comments stay as written.
 pub fn with_keys(text: &str, bindings: &Value, defaults: &Value) -> Result<String, String> {

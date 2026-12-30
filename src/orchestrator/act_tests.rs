@@ -256,14 +256,14 @@ fn a_message_and_an_ended_agent_have_no_undo() {
 fn the_schema_lists_every_action() {
     let schema = schema(true);
     let names: Vec<&str> = schema["properties"]["actions"]["items"]["anyOf"].as_array().unwrap().iter().map(|a| a["properties"]["do"]["const"].as_str().unwrap()).collect();
-    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "interrupt", "stop", "sync", "unwire", "note", "remember", "memory", "rules", "rename", "pane"]);
+    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "interrupt", "stop", "sync", "unwire", "note", "remember", "memory", "rules", "rename", "pane", "propose"]);
     for name in names {
         // Every action in the table parses into its own variant when its required fields are there.
         let spec = ACTIONS.iter().find(|s| s.name == name).unwrap();
         let mut action = json!({"do": name});
         for (key, field, required) in spec.fields {
             if !required { continue; }
-            action[*key] = match field { Type::List(_) => json!(["t1"]), Type::OneOf(words) => json!(words[0]), Type::Name => json!("x"), Type::Pane => json!("t1"), Type::Flag => json!(true), _ => json!(if *key == "space" { "sp1" } else { "x" }) };
+            action[*key] = match field { Type::List(Type::Object) => json!([{"set": "canvas.gap", "value": 8}]), Type::List(_) => json!(["t1"]), Type::OneOf(words) => json!(words[0]), Type::Name => json!("x"), Type::Pane => json!("t1"), Type::Flag => json!(true), _ => json!(if *key == "space" { "sp1" } else { "x" }) };
         }
         // close takes one of two, so the table requires neither; rename needs a real target.
         if name == "close" || name == "go" { action["pane"] = json!("t1"); }

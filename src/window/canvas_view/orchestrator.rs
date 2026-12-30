@@ -50,6 +50,8 @@ pub(crate) struct Ask {
     waits: u32,
     /// Set for an ordinary agent: a yes runs the command as that agent, not as the user.
     agent: Option<AgentAsk>,
+    /// Set for `app.propose`: a yes writes exactly this.
+    proposal: Option<Box<super::propose::Ready>>,
 }
 
 #[derive(Clone, Default)]
@@ -303,6 +305,8 @@ impl AppWindow {
         // The chat's own brain does not come this way: its two tools are checked in src/orchestrator.
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
+        // A proposal asks the user itself, showing what it would write.
+        if matches!(name, "app.propose" | "app.propose_undo") { return None; }
         let (effect, ask) = match self.may_run(caller, name, args) {
             Ok(allowed) => allowed,
             Err((error, false)) => return Some(json!({"error": error})),
@@ -432,7 +436,7 @@ impl AppWindow {
     }
 
     /// Adds one entry to `agents.allow` in config.toml.
-    fn agents_allow(&mut self, entry: tier::AgentAllowed) -> Result<(), String> {
+    pub(super) fn agents_allow(&mut self, entry: tier::AgentAllowed) -> Result<(), String> {
         if self.person.agents_allow.contains(&entry) { return Ok(()); }
         let mut allow = self.person.agents_allow.clone();
         allow.push(entry);
@@ -514,7 +518,7 @@ impl AppWindow {
             "accept": "Use it", "cancel": "Open a new one",
         });
         let agent = Some(AgentAsk { entry: None, reuse: Some(pane) });
-        let ask = Ask { reply: None, asker, about: format!("canvas.pane_new ({kind})"), request, waits: 0, agent };
+        let ask = Ask { reply: None, asker, about: format!("canvas.pane_new ({kind})"), request, waits: 0, agent, proposal: None };
         Some(self.enqueue(ask, props, window, cx))
     }
 
@@ -528,7 +532,7 @@ impl AppWindow {
         let (command, args) = &ask.request;
         props["command"] = json!({"name": "orchestrator.run", "args": {"command": command, "args": args, "ask": id}});
         self.asks.insert(id.clone(), ask);
-        self.ask_queue.push_back((id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":props})));
+        self.ask_queue.push_back((id.clone(), json!({"mod":"confirm","kind":"dialog","width":props["width"].as_u64().unwrap_or(400),"props":props})));
         self.show_next_ask(window, cx);
         self.hold_ask(id, window, cx)
     }
@@ -628,7 +632,20 @@ impl AppWindow {
         let ids: Vec<String> = tier::named(name, args, "").into_iter().map(|id| id.into_owned()).filter(|id| !id.is_empty()).chain(args["id"].as_str().map(str::to_owned))
             .filter(|id| crate::caller::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
         let about = if ids.is_empty() { name.to_owned() } else { format!("{name} on {}", ids.join(", ")) };
-        self.enqueue(Ask { reply: None, asker, request, about, waits: 0, agent }, props, window, cx)
+        self.enqueue(Ask { reply: None, asker, request, about, waits: 0, agent, proposal: None }, props, window, cx)
+    }
+
+    /// Asks the user about a proposal (propose.rs). The same again waits on the same question.
+    pub(super) fn ask_proposal(&mut self, caller: Option<&str>, args: Value, ready: Box<super::propose::Ready>, props: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let asker = caller.and_then(|c| Some(Asker::of(c, self.live.get(c).filter(|r| is_agent(r))?))).unwrap_or_else(Asker::outside);
+        let request = ("app.propose".to_owned(), args);
+        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
+            return self.hold_ask(id, window, cx);
+        }
+        if self.crowded(&asker) {
+            return json!({"error": format!("app.propose: {WAITING_ASKS} of your questions already wait for the user. Wait for their answers before you ask for more")});
+        }
+        self.enqueue(Ask { reply: None, asker, request, about: "app.propose".into(), waits: 0, agent: None, proposal: Some(ready) }, props, window, cx)
     }
 
     /// Tells an agent why its command was not run, and the person with it.
@@ -957,7 +974,7 @@ impl AppWindow {
     fn orchestrator_run(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let name = a["command"].as_str().ok_or("orchestrator.run needs command")?.to_owned();
         // Taken first, so closing the dialog afterwards does not read as a no.
-        let ask = match a["ask"].as_str() {
+        let mut ask = match a["ask"].as_str() {
             Some(id) => {
                 let ask = self.asks.remove(id).ok_or("that question was already answered")?;
                 self.close_overlay(id, window, cx);
@@ -965,6 +982,11 @@ impl AppWindow {
             }
             None => None,
         };
+        if let Some(mut ask) = ask.take_if(|ask| ask.proposal.is_some()) && let Some(ready) = ask.proposal.take() {
+            let reply = self.apply_proposal(*ready, a["dont_ask"] == true, window, cx);
+            self.answer_ask(ask, Some(reply), window, cx);
+            return Ok(json!({"ok": true}));
+        }
         if let Some((ask, agent)) = ask.as_ref().and_then(|ask| Some((ask, ask.agent.clone()?))) {
             if a["dont_ask"] == true && let Some(entry) = agent.entry && let Err(e) = self.agents_allow(entry) {
                 self.toast(Toast { title: format!("Could not save agents.allow for {}", ask.request.0), body: Some(e), level: Level::Error, action: None }, window, cx);
@@ -1119,6 +1141,10 @@ impl AppWindow {
         // A lookup has changed nothing yet, so a stopped turn drops it; the rest already happened.
         let lookup = wait == Wait::Devices;
         let waited = match wait {
+            Wait::Propose(args) => {
+                let said = self.chat_propose(args, window, cx);
+                cx.background_executor().spawn(async move { said.await.map(Answer::Proposed) })
+            }
             Wait::Type(pane, text) => cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text).map(|()| Answer::Typed) }),
             Wait::Interrupt(pane) => cx.background_executor().spawn(async move { crate::runtime::interrupt_cli(&pane.0).map(|()| Answer::Interrupted) }),
             Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),

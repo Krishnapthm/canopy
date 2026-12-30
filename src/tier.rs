@@ -646,6 +646,8 @@ mod tests {
         "app.open_config Anyone Harmless",
         "app.reset Orchestrator Destroys",
         "app.theme Anyone Changes",
+        "app.propose Anyone Changes",
+        "app.propose_undo Anyone Changes",
         "app.zoom_in Anyone Harmless",
         "app.zoom_out Anyone Harmless",
         "app.zoom_reset Anyone Harmless",

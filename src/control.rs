@@ -126,7 +126,7 @@ fn await_timed(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow
 /// How long the window may take over one command, and whether it is one that can be slow.
 fn reply_timeout(cmd: &Value) -> (Duration, bool) {
     // A shot, a page loading, or a simulator booting or listing can take a while.
-    let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("window.shot" | "canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "agent.send" | "canvas.sim_shutdown" | "canvas.sim_devices"));
+    let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("window.shot" | "canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "agent.send" | "canvas.sim_shutdown" | "canvas.sim_devices" | "app.propose"));
     // An operation on a device waits its turn, and installing a large app takes minutes.
     let device = matches!(cmd["do"].as_str(), Some("canvas.sim_op" | "canvas.sim_input" | "canvas.sim_home" | "canvas.sim_press"));
     // An expect answers by its own deadline.

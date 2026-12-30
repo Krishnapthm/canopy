@@ -75,6 +75,7 @@ const ACTIONS: &[Spec] = &[
     Spec { name: "rules", about: "Change how you behave (\"always\", \"from now on\", \"call me X\"; facts go to remember). file: rules or an instruction's name. old: exact text to replace, else new is added. Empty new removes (no old: deletes the file). description: new files only.", fields: &[("file", Type::Text, true), ("old", Type::Text, false), ("new", Type::Name, true), ("description", Type::Text, false)] },
     Spec { name: "rename", about: "Name a terminal pane (its tab) or a space; an empty name is automatic.", fields: &[("target", Type::Text, true), ("name", Type::Name, true)] },
     Spec { name: "pane", about: "Change how a pane shows. color (with change color): a name, #rrggbb or none. shutdown: a sim's device off.", fields: &[("pane", Type::Pane, true), ("change", Type::OneOf(&CHANGES), true), ("color", Type::Text, false)] },
+    Spec { name: "propose", about: "Ask the user to change keys, themes, layouts, mods or a guarded setting (others: set). They see the diff and apply or cancel. changes: {set, value}, {key, command}, {file: themes/x.json|layouts/x.json|mods/<name>/<file>, text: the whole file} or {file, delete: true}.", fields: &[("title", Type::Text, true), ("why", Type::Text, true), ("changes", Type::List(&Type::Object), true)] },
 ];
 
 /// `open`'s kinds; `sim`, the last, only on a Mac with Xcode.
@@ -93,6 +94,7 @@ pub(super) fn schema(sims: bool) -> Value {
             if *name == "device" && !sims { continue; }
             props.insert((*name).into(), match field {
                 Type::Pane | Type::Text | Type::Name => json!({"type": "string"}),
+                Type::List(Type::Object) => json!({"type": "array", "items": {"type": "object"}}),
                 Type::List(_) => json!({"type": "array", "items": {"type": "string"}}),
                 // Without simulators, their kind and change are not offered.
                 Type::OneOf(words) => json!({"enum": words.iter().filter(|w| sims || !matches!(**w, "sim" | "shutdown")).collect::<Vec<_>>()}),
@@ -215,6 +217,8 @@ pub enum Action {
     OpenSpace { folder: PathBuf, name: Option<String> },
     /// The voice setup form. Only the user fills it in, so no key passes through a model.
     VoiceSetup,
+    /// `app.propose`'s arguments: the user applies or cancels it on a card of its own.
+    Propose(Value),
     Go { to: GoTo },
     Close { pane: Ref },
     CloseSpace { space: SpaceId },
@@ -361,6 +365,7 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
         if !good {
             let hint = match field {
                 Type::List(Type::Pane) => "a list of pane ids".into(),
+                Type::List(Type::Object) => "a list of changes".into(),
                 Type::List(_) => "a list of names".into(),
                 Type::OneOf(words) => words.join(", "),
                 Type::Flag => "true or false".into(),
@@ -372,6 +377,11 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
     }
     let a = Args { at, map };
     Ok(match verb {
+        "propose" => {
+            let mut args = a.map.clone();
+            args.remove("do");
+            Action::Propose(args.into())
+        }
         "go" => Action::Go { to: match (a.text("pane"), a.text("space")) {
             (Some(_), None) => GoTo::Pane(a.pane("pane")?),
             (None, Some(space)) => GoTo::Space(space_ref(at, &space, scene)?),
@@ -638,7 +648,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 agent(pane, "interrupt", true)?;
                 if scene.of(pane).is_some_and(|row| row.status.as_deref() != Some("working")) { return Err(fail("that agent is not working: there is no turn to interrupt".into())); }
             }
-            Action::Sync { panes: None } | Action::VoiceSetup => {}
+            Action::Sync { panes: None } | Action::VoiceSetup | Action::Propose(_) => {}
             Action::Sync { panes: Some(panes) } => {
                 if panes.len() < 2 { return Err(fail("sync needs 2 or more different panes".into())); }
                 for pane in panes {
@@ -679,7 +689,7 @@ impl Action {
     fn reselects(&self) -> bool {
         match self {
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Delegate { .. } | Action::Stop { .. } => true,
-            Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => false,
+            Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } | Action::Propose(_) => false,
         }
     }
 
@@ -706,7 +716,7 @@ impl Action {
             Action::Note { .. } if self.replaces_words(scene) => Effect::Destroys,
             Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => Effect::Changes,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
-                | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => Effect::Changes,
+                | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } | Action::Propose(_) => Effect::Changes,
         }
     }
 
@@ -715,7 +725,7 @@ impl Action {
         match self {
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup => "open", Action::Go { .. } => "go", Action::Close { .. } | Action::CloseSpace { .. } => "close", Action::Rename { .. } => "rename", Action::Pane { .. } => "pane", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
             Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
-            Action::Stop { .. } => "stop", Action::Interrupt { .. } => "interrupt", Action::Sync { .. } => "sync", Action::Unwire { .. } => "unwire", Action::Note { .. } => "note", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules",
+            Action::Stop { .. } => "stop", Action::Interrupt { .. } => "interrupt", Action::Sync { .. } => "sync", Action::Unwire { .. } => "unwire", Action::Note { .. } => "note", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules", Action::Propose(_) => "propose",
         }
     }
 
@@ -748,7 +758,7 @@ impl Action {
             Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => true,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
                 | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. }
-                | Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => false,
+                | Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } | Action::Propose(_) => false,
         }
     }
 
@@ -775,6 +785,8 @@ impl Action {
     /// Whether the user is asked before this runs.
     pub fn asks(&self, scene: &Scene, gate: Gate) -> bool {
         let Gate { origin, policy, allow } = gate;
+        // Its card is the question, whoever started the turn.
+        if matches!(self, Action::Propose(_)) { return false; }
         if self.origin_asks(scene, origin) { return true; }
         // A closed space does not come back, a slash command can change the agent's own settings,
         // and an allowance for notes is not one for the user's words: only confirm = never.
@@ -792,6 +804,7 @@ impl Action {
         match self {
             Action::Open { what: Open::Note, .. } => "open a note".into(),
             Action::VoiceSetup => "open voice setup".into(),
+            Action::Propose(args) => format!("propose a change: {}", args["title"].as_str().unwrap_or_default()),
             Action::Open { what: Open::Mod(name), .. } => format!("open a {name} pane"),
             Action::Open { what: Open::Sim(device), .. } => format!("open the simulator {}", device.as_deref().unwrap_or("that is booted")),
             Action::CloseSpace { space: id } => format!("close space {} and everything in it", space(id)),
@@ -1032,6 +1045,8 @@ pub enum Wait {
     Devices,
     /// Shut down the device in the simulator pane.
     Shutdown(PaneId),
+    /// Check an `app.propose` and ask the user.
+    Propose(Value),
 }
 
 /// What a [`Wait`] came back with.
@@ -1042,6 +1057,8 @@ pub enum Answer {
     Devices(Vec<Device>),
     /// The device that was shut down, and whether the orchestrator had booted it (`ours`).
     Shutdown { udid: String, ours: bool },
+    /// What the proposal was told first: its problems, or that the user is asked.
+    Proposed(Value),
 }
 
 /// What one action came to: done, or something the caller has to wait for first.
@@ -1096,6 +1113,7 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             let terminal = canvas.terminal_of(&space);
             Ok(Applied::Done(Done { made: Some(Made::Space(space, terminal)), reverse, words, ..Done::default() }))
         }
+        Action::Propose(args) => Ok(Applied::Wait(Wait::Propose(args.clone()))),
         Action::VoiceSetup => {
             canvas.voice_setup()?;
             done("opened voice setup".into(), None)
@@ -1355,7 +1373,7 @@ impl Run {
             let Some(Ok(id)) = panes.get(self.sent.len()).map(|to| resolve(to, &self.made)) else { return };
             let error = match result {
                 Ok(Answer::Typed) => None,
-                Ok(Answer::Interrupted | Answer::Devices(_) | Answer::Shutdown { .. }) => Some("that answer is not for this action".to_owned()),
+                Ok(Answer::Interrupted | Answer::Devices(_) | Answer::Shutdown { .. } | Answer::Proposed(_)) => Some("that answer is not for this action".to_owned()),
                 Err(e) => Some(e),
             };
             self.sent.push(Sent { name: canvas.label(&id), pane: id.0, error });
@@ -1374,6 +1392,12 @@ impl Run {
             (Action::Pane { pane, .. }, Answer::Shutdown { udid, ours }) => {
                 let id = resolve(pane, &self.made)?;
                 Ok(Done { words: format!("shut down {}", canvas.label(&id)), reverse: vec![Reverse::Boot { pane: id, udid, ours }], ..Done::default() })
+            }
+            (Action::Propose(args), Answer::Proposed(reply)) => {
+                if let Some(error) = reply["error"].as_str() { return Err(error.to_owned()); }
+                let title = args["title"].as_str().unwrap_or_default();
+                let words = if reply["applied"] == true { format!("applied {title}") } else { format!("asked the user to apply {title}; nothing changes unless they do") };
+                Ok(Done { words, ..Done::default() })
             }
             _ => Err("that answer is not for this action".into()),
         });

@@ -370,6 +370,7 @@ pub(crate) fn toast_json(t: &Toast) -> Value {
         note["action"] = json!({"name": name, "args": args});
         // The jump button says "Go to" unless the command has a better word.
         if name == "chat.api_key" { note["action"]["label"] = json!("Set API key"); }
+        if name == "app.propose_undo" { note["action"]["label"] = json!("Undo"); }
         if name == "chat.apply_now" { note["action"]["label"] = json!("Apply now"); }
         if name == "voice.download" { note["action"]["label"] = json!("Download"); }
         if name == "voice.setup" { note["action"]["label"] = json!("Open voice settings"); }
@@ -3703,6 +3704,7 @@ impl AppWindow {
             "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.send" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
+            "app.propose" | "app.propose_undo" => self.propose_command(name, a, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }

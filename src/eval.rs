@@ -487,6 +487,8 @@ fn answer(chat: &mut Chat, world: &mut World, ran: &mut Ran, task: &Value, call:
                         }
                         Wait::Devices => Ok(Answer::Devices(world.devices.clone())),
                         Wait::Shutdown(pane) => world.shutdown(&pane),
+                        // The fake world has no card: the question counts as asked.
+                        Wait::Propose(_) => Ok(Answer::Proposed(json!({"asked": "the user is asked"}))),
                     };
                     run.answered(world, answer);
                 }

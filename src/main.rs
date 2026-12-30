@@ -55,6 +55,7 @@ mod macos_check;
 mod mods;
 mod mod_files;
 mod process_cwd;
+mod propose;
 mod orch_cli;
 mod orchestrator;
 mod runtime;

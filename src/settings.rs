@@ -153,6 +153,9 @@ fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     parse_theme_file(name, &text)
 }
 
+/// What is wrong with `text` as `themes/<name>.json`, if anything.
+pub(crate) fn check_theme(name: &str, text: &str) -> Result<(), String> { parse_theme_file(name, text).map(drop) }
+
 fn parse_theme_file(name: &str, text: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let f: ThemeFile = serde_json::from_str(text).map_err(|e| format!("themes/{name}.json: {e}"))?;
     let c = |k: &str, v: &str| {
@@ -552,6 +555,7 @@ person_settings! {
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
     agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
+    agents_propose: bool = true, "agents" => "Agents may propose changes to settings, keys, themes, layouts and mods (app.propose). Each is shown to you and applied only when you say so: true or false.";
     agents_unknown_callers: UnknownCallers = UnknownCallers::Refuse, "agents" => "A canopy command from a process outside Canopy's terminals, or detached from them: refuse (only ping, status and commands answer) or ask (you approve each one).";
     agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
     agents_confirm: crate::tier::AgentConfirm = crate::tier::AgentConfirm::Outside, "agents" as "confirm" => "When an agent's canopy command asks you first: outside (anything past its own and wired panes and terminals), destructive (that, and closing or ending anything, its own too) or always (every change). The orchestrator follows orchestrator.confirm instead.";
@@ -1497,7 +1501,7 @@ pub fn load_person() -> Result<Person, String> {
     parse_person(&text)
 }
 
-fn parse_person(text: &str) -> Result<Person, String> {
+pub(crate) fn parse_person(text: &str) -> Result<Person, String> {
     let root = crate::config::parse(text)?;
     let mut person = person_from(crate::config::settings(&root))?;
     crate::brain::profile::Profiles::from_root(&root)?.check(&person)?;
@@ -1659,7 +1663,7 @@ fn with_checked(text: &str, key: &str, value: &serde_json::Value) -> Result<Stri
 }
 
 /// A setting by its `section.name` or its field name, else an error that lists the sections.
-fn find_spec(key: &str) -> Result<&'static Spec, String> {
+pub(crate) fn find_spec(key: &str) -> Result<&'static Spec, String> {
     SPECS.iter().find(|s| s.dotted() == key || s.key == key)
         .ok_or_else(|| format!("no setting {key:?}: use section.name as in config.toml (canopy config lists them), for example orchestrator.confirm"))
 }

@@ -372,6 +372,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("app.open_config", Anyone, Harmless, &[], "Open config.toml as a source tab."),
     cmd("app.reset", Orchestrator, Destroys, &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),
     cmd("app.theme", Anyone, Changes, &[req("name", Text)], "Use a theme (a preset or themes/<name>.json)."),
+    cmd("app.propose", Anyone, Changes, &[req("title", Text), req("why", Text), req("changes", List(&Object))], "Ask the user to change Canopy. changes (1 to 20): {set, value} for a setting (null puts the default back), {key, command, args?, section?} for a shortcut, {file, text} or {file, delete: true} for themes/<name>.json, layouts/<name>.json or mods/<name>/<file>. The user sees each old and new value or diff and applies all or nothing; replies {applied, undo} or that they said no."),
+    cmd("app.propose_undo", Anyone, Changes, &[req("id", Id)], "Put back what an applied proposal (its undo id) replaced, while it is still as applied. For the user and the agent that proposed it."),
     cmd("app.zoom_in", Anyone, Harmless, &[], "Make everything bigger."),
     cmd("app.zoom_out", Anyone, Harmless, &[], "Make everything smaller."),
     cmd("app.zoom_reset", Anyone, Harmless, &[], "Back to normal size."),

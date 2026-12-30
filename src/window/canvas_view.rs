@@ -39,6 +39,7 @@ mod dock;
 pub(super) mod ui_commands;
 pub(super) mod activity;
 mod orchestrator;
+mod propose;
 mod run;
 pub(in crate::window) use run::Runs;
 mod ui_test;
