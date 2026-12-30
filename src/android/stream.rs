@@ -70,6 +70,9 @@ impl Stream {
         let stream = Self { out: Arc::default(), input: input.clone(), cancel: Cancel::default() };
         let (out, cancel) = (stream.out.clone(), stream.cancel.clone());
         std::thread::spawn(move || {
+            // Frames wait for this thread: a build or an agent's tests must not go first.
+            #[cfg(target_os = "macos")]
+            unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0); }
             if let Err(error) = play(&session, &out, &input, rx, &events, &cancel) { let _ = events.send_blocking(Event::Exit(Some(error))); }
         });
         stream
@@ -144,6 +147,7 @@ unsafe extern "C" {
     fn android_decoder(sps: *const u8, ns: usize, pps: *const u8, np: usize) -> *mut c_void;
     fn android_frame(d: *mut c_void, data: *mut u8, size: usize) -> *mut c_void;
     fn android_free(d: *mut c_void);
+    fn android_same(a: CVPixelBufferRef, b: CVPixelBufferRef) -> bool;
     fn android_movie_start(path: *const std::ffi::c_char, first: CVPixelBufferRef) -> *mut c_void;
     fn android_movie_add(movie: *mut c_void, frame: CVPixelBufferRef);
     fn android_movie_finish(movie: *mut c_void) -> i32;
@@ -200,6 +204,7 @@ const MAX_DAMAGED: u32 = 120;
 
 fn decode(video: &mut impl Read, major: u32, events: &async_channel::Sender<Event>, input: &async_channel::Sender<Control>) -> Result<(), String> {
     let (mut decoder, mut data, mut sample, mut damaged) = (None, vec![], vec![], 0);
+    let mut last: Option<CVPixelBuffer> = None;
     loop {
         let mut header = [0; 12];
         video.read_exact(&mut header).map_err(|_| "The phone disconnected")?;
@@ -213,6 +218,12 @@ fn decode(video: &mut impl Read, major: u32, events: &async_channel::Sender<Even
         match decoder.as_ref().and_then(|d| d.frame(&data, &mut sample)) {
             Some(frame) => {
                 damaged = 0;
+                // SAFETY: `frame` is a live, retained pixel buffer.
+                let picture = unsafe { CVPixelBuffer::wrap_under_get_rule(frame.0 as CVPixelBufferRef) };
+                // A still phone repeats its picture ten times a second. Showing it again would
+                // redraw the window and keep its second buffer alive for nothing.
+                if last.as_ref().is_some_and(|l| unsafe { android_same(l.as_concrete_TypeRef(), picture.as_concrete_TypeRef()) }) { continue; }
+                last = Some(picture);
                 if events.force_send(Event::Surface(frame)).is_err() { return Ok(()); }
             }
             None => {
@@ -378,6 +389,47 @@ mod tests {
         assert_eq!(sent[42..50], sent[10..18], "it lifts where it was");
     }
 
+    struct Video(CVPixelBuffer);
+    impl gpui::Render for Video {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
+            use gpui::Styled;
+            gpui::surface(self.0.clone()).size_full()
+        }
+    }
+
+    /// The window draws the video's own format and screenshots convert it. Both must show the same
+    /// colors, whichever of the two matrices the phone's encoder names.
+    #[test]
+    fn video_colors_match_on_screen_and_in_screenshots() {
+        use core_video::{buffer::CVBufferSetAttachment, image_buffer::*};
+        use gpui::AppContext;
+        let clip = include_bytes!("testdata/clip.h264");
+        let picture = units(clip).find(|u| u[0] & 31 == 5).unwrap();
+        let frame = Decoder::new(clip).unwrap().frame(&[&[0, 0, 0, 1], picture].concat(), &mut vec![]).unwrap().take();
+        let mut cx = gpui::HeadlessAppContext::with_platform(Arc::new(gpui_macos::MacTextSystem::new()), Arc::new(()), gpui_platform::current_headless_renderer);
+        for (matrix, kr, kb) in unsafe { [(kCVImageBufferYCbCrMatrix_ITU_R_601_4, 0.299, 0.114), (kCVImageBufferYCbCrMatrix_ITU_R_709_2, 0.2126, 0.0722)] } {
+            for rgb in [[200., 40., 40.], [40., 180., 60.], [50., 70., 210.], [128., 128., 128.]] {
+                let y: f64 = kr * rgb[0] + (1. - kr - kb) * rgb[1] + kb * rgb[2];
+                let cbcr = [(rgb[2] - y) / (2. - 2. * kb) + 128., (rgb[0] - y) / (2. - 2. * kr) + 128.];
+                unsafe {
+                    CVBufferSetAttachment(frame.as_concrete_TypeRef(), kCVImageBufferYCbCrMatrixKey, matrix.cast(), 1);
+                    assert_eq!(frame.lock_base_address(0), 0);
+                    let plane = |i| std::slice::from_raw_parts_mut(frame.get_base_address_of_plane(i).cast::<u8>(), frame.get_bytes_per_row_of_plane(i) * frame.get_height_of_plane(i));
+                    plane(0).fill(y.round() as u8);
+                    for pair in plane(1).chunks_exact_mut(2) { pair.copy_from_slice(&cbcr.map(|c| c.round() as u8)); }
+                    frame.unlock_base_address(0);
+                }
+                let saved = crate::sim_live::rgba(&frame).unwrap();
+                let window = cx.open_window(gpui::size(gpui::px(64.), gpui::px(128.)), |_, cx| cx.new(|_| Video(frame.clone()))).unwrap();
+                let drawn = cx.update_window(window.into(), |_, window, cx| { let _ = window.draw(cx); window.render_to_image().unwrap() }).unwrap();
+                for (name, image) in [("drawn", &drawn), ("saved", &saved)] {
+                    let got = image.get_pixel(20, 20).0;
+                    assert!((0..3).all(|c| (f64::from(got[c]) - rgb[c]).abs() <= 4.), "{name}: {got:?} for {rgb:?}");
+                }
+            }
+        }
+    }
+
     /// 0.4 s of a 64x128 test picture from ffmpeg (libx264, baseline), as scrcpy 5 frames it.
     #[test]
     fn a_real_clip_decodes_survives_damage_and_records() {
@@ -400,6 +452,15 @@ mod tests {
         assert!(rx.is_empty(), "only the newest frame waits");
         let frame = frame.take();
         assert_eq!((frame.get_width(), frame.get_height()), (64, 128));
+        // The same whole picture three times, then a new one: a repeat is not shown again.
+        let mut still = vec![];
+        for (top, data) in [(0x40, &config), (0x20, &start(pictures[0])), (0x20, &start(pictures[0])), (0x20, &start(pictures[0])), (0, &start(pictures[1]))] {
+            still.extend(header(top, data.len() as u32));
+            still.extend(data);
+        }
+        let (tx, rx) = async_channel::unbounded();
+        assert_eq!(decode(&mut &still[..], 5, &tx, &input).unwrap_err(), "The phone disconnected");
+        assert_eq!(rx.len(), 2);
         let path = std::env::temp_dir().join(format!("canopy-movie-{}.mov", std::process::id()));
         let movie = Movie::start(&path, &frame).unwrap();
         std::thread::sleep(Duration::from_millis(30));

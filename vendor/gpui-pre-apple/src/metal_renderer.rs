@@ -11,7 +11,10 @@ use image::RgbaImage;
 use objc2::runtime::AnyObject;
 
 use core_foundation::base::TCFType;
+use core_foundation::base::CFEqual;
 use core_video::{
+    buffer::CVBufferGetAttachment,
+    image_buffer::{kCVImageBufferYCbCrMatrix_ITU_R_601_4, kCVImageBufferYCbCrMatrixKey},
     metal_texture::CVMetalTextureGetTexture, metal_texture_cache::CVMetalTextureCache,
     pixel_buffer::{kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange},
 };
@@ -1369,6 +1372,21 @@ impl MetalRenderer {
                 )
                 .unwrap();
 
+            // HERDR: the frame says which matrix it was made with.
+            let bt709 = unsafe {
+                let matrix = CVBufferGetAttachment(
+                    surface.image_buffer.as_concrete_TypeRef(),
+                    kCVImageBufferYCbCrMatrixKey,
+                    ptr::null_mut(),
+                );
+                matrix.is_null() || CFEqual(matrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4.cast()) == 0
+            };
+            command_encoder.set_fragment_bytes(
+                SurfaceInputIndex::Bt709 as u64,
+                1,
+                &bt709 as *const bool as *const _,
+            );
+
             // let y_texture = y_texture.get_texture().unwrap().
             command_encoder.set_fragment_texture(SurfaceInputIndex::YTexture as u64, unsafe {
                 let texture = CVMetalTextureGetTexture(y_texture.as_concrete_TypeRef());
@@ -1813,6 +1831,8 @@ enum SurfaceInputIndex {
     TextureSize = 3,
     YTexture = 4,
     CbCrTexture = 5,
+    // HERDR: whether the video uses BT.709 colors (else BT.601).
+    Bt709 = 6,
 }
 
 #[repr(C)]

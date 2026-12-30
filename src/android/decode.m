@@ -39,7 +39,8 @@ AndroidDecoder *android_decoder(const uint8_t *sps, size_t ns, const uint8_t *pp
             android_free(d);
             return NULL;
         }
-        NSDictionary *attrs = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+        // The video chip's own format: no conversion per frame, and 1.5 bytes a pixel instead of 4.
+        NSDictionary *attrs = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
                                 (id)kCVPixelBufferIOSurfacePropertiesKey: @{},
                                 (id)kCVPixelBufferMetalCompatibilityKey: @YES};
         VTDecompressionOutputCallbackRecord cb = {decoded, NULL};
@@ -65,6 +66,26 @@ CVPixelBufferRef android_frame(AndroidDecoder *d, uint8_t *bytes, size_t length)
     }
     CFRelease(block);
     return frame;
+}
+
+// Whether two decoded frames hold the same picture. Stops at the first row that differs.
+bool android_same(CVPixelBufferRef a, CVPixelBufferRef b) {
+    size_t planes = CVPixelBufferGetPlaneCount(a);
+    if (planes != CVPixelBufferGetPlaneCount(b) || CVPixelBufferGetWidth(a) != CVPixelBufferGetWidth(b) || CVPixelBufferGetHeight(a) != CVPixelBufferGetHeight(b)) return false;
+    if (CVPixelBufferLockBaseAddress(a, kCVPixelBufferLock_ReadOnly)) return false;
+    bool same = !CVPixelBufferLockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    if (same) {
+        for (size_t p = 0; same && p < planes; p++) {
+            const uint8_t *x = CVPixelBufferGetBaseAddressOfPlane(a, p), *y = CVPixelBufferGetBaseAddressOfPlane(b, p);
+            size_t dx = CVPixelBufferGetBytesPerRowOfPlane(a, p), dy = CVPixelBufferGetBytesPerRowOfPlane(b, p);
+            // Luma has a byte a pixel; chroma has two for every second one.
+            size_t row = CVPixelBufferGetWidthOfPlane(a, p) * (p ? 2 : 1);
+            for (size_t i = 0; same && i < CVPixelBufferGetHeightOfPlane(a, p); i++) same = !memcmp(x + i * dx, y + i * dy, row);
+        }
+        CVPixelBufferUnlockBaseAddress(b, kCVPixelBufferLock_ReadOnly);
+    }
+    CVPixelBufferUnlockBaseAddress(a, kCVPixelBufferLock_ReadOnly);
+    return same;
 }
 
 @interface CanopyMovie : NSObject
