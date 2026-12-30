@@ -6,7 +6,7 @@
 //! anything: keys, mods, menus and agents all run them.
 
 use gpui_base::FocusTrapElement as _;
-use crate::{canvas, hc::Core, notice};
+use crate::{canvas, caller::Source, hc::Core, notice};
 mod floats;
 mod chat_pane;
 mod chat_previews;
@@ -4927,15 +4927,41 @@ impl AppWindow {
                 }
             }
             Request::Tell(tell) => self.tell(tell, window, cx),
-            Request::Control { cmd, reply } => {
+            Request::Control { cmd, from, reply } => {
                 self.held_reply = Some(reply);
-                let answer = self.control(cmd, window, cx);
+                let source = self.source(from.as_deref(), cmd["caller"].as_str().filter(|c| !c.is_empty()));
+                let answer = self.control(cmd, source, window, cx);
                 if let Some(reply) = self.held_reply.take() { let _ = reply.send(answer); }
             }
         }
     }
 
-    fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+    /// Who sent a request: the terminal nearest above the calling process, and whether an agent
+    /// runs in it or started it. `claimed` counts only where the system cannot tell (`None`).
+    fn source(&self, from: Option<&[u32]>, claimed: Option<&str>) -> Source {
+        let runs = |pid: u32| self.live.iter().find(|(id, r)| !id.contains('/') && r["state"] != "finished" && r["pid"].as_u64() == Some(pid.into())).map(|(id, _)| id.as_str());
+        let terminal = match from {
+            Some(pids) => pids.iter().find_map(|pid| runs(*pid)),
+            None if claimed.is_none() => return Source::User(None),
+            None => claimed,
+        };
+        let Some(terminal) = terminal else {
+            return if crate::caller::test_home() { Source::User(None) } else { Source::Unknown };
+        };
+        let mut at = terminal;
+        for _ in 0..64 {
+            // Its parent is gone, so what started this shell is not known.
+            let Some(record) = self.live.get(at) else { return Source::Unknown };
+            if canvas_view::is_agent(record) { return Source::Agent(at.to_owned()); }
+            match record["parent"].as_str().filter(|p| !p.is_empty()) {
+                Some(parent) => at = parent,
+                None => return Source::User(Some(terminal.to_owned())),
+            }
+        }
+        Source::Unknown
+    }
+
+    fn control(&mut self, cmd: Value, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Value {
         // A second launch (`raise`) is a plain socket write; every CLI request names its build.
         if cmd.get("raise").is_none()
             && let Some(other) = crate::control::other_build(cmd.get("build").and_then(Value::as_str))
@@ -4947,6 +4973,9 @@ impl AppWindow {
         if let Some(terminal) = cmd.get("ping").and_then(Value::as_str) {
             return json!({ "live": self.live.contains_key(terminal) });
         }
+        // What any process may ask: nothing about the user's panes, and nothing that changes one.
+        let safe = ["commands", "raise", "status"].iter().any(|k| cmd.get(*k).is_some()) && cmd.get("shot").is_none() && cmd.get("ls").is_none();
+        if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             // Before any gate: each checks the command and arguments that will run.
             let (name, args) = match crate::commands::resolve(name, cmd.get("args").cloned().unwrap_or(Value::Null)) {
@@ -4954,14 +4983,13 @@ impl AppWindow {
                 Err(error) => return json!({ "error": error }),
             };
             let name = name.as_str();
-            // An agent's request names its terminal; no caller is the person at the window.
-            let caller = cmd.get("caller").and_then(Value::as_str).filter(|c| !c.is_empty());
-            if let Some(caller) = caller
-                && let Some(refused) = self.gate(caller, name, &args, window, cx)
-            {
-                return refused;
-            }
-            self.control_caller = caller.map(str::to_owned);
+            let stopped = match &source {
+                Source::User(_) => None,
+                Source::Agent(caller) => self.gate(caller, name, &args, window, cx),
+                Source::Unknown => Some(self.gate_unknown(name, args.clone(), window, cx)),
+            };
+            if let Some(stopped) = stopped { return stopped; }
+            self.control_caller = source.terminal().map(str::to_owned);
             let agent = self.lease_agent().is_some();
             let refused = self.device_gate(name, &args, agent).or_else(|| self.lease_gate(name, &args, window, cx));
             let reply = refused.unwrap_or_else(|| self.run_as(name, args.clone(), false, window, cx));

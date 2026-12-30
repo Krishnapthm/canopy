@@ -552,6 +552,7 @@ person_settings! {
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
     agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
+    agents_unknown_callers: UnknownCallers = UnknownCallers::Refuse, "agents" => "A canopy command from a process outside Canopy's terminals, or detached from them: refuse (only ping, status and commands answer) or ask (you approve each one).";
     agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
     terminal_size: [u16; 2] = [100, 30], "terminal" => "New terminal pane columns and rows (20..500, 5..200).";
@@ -793,6 +794,16 @@ pub enum Integration {
     #[default]
     Auto,
     Off,
+}
+
+/// What a command from a process Canopy cannot place gets (`[agents] unknown_callers`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnknownCallers {
+    #[default]
+    Refuse,
+    /// The user approves each command.
+    Ask,
 }
 
 /// How an agent that reviews hooks before running them treats Canopy's (`[agents] hook_trust`).

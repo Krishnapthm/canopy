@@ -37,7 +37,7 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 mod orchestrator;
-pub(super) use orchestrator::Ask;
+pub(super) use orchestrator::{Ask, UNKNOWN_CALLER};
 mod shell;
 mod surface;
 pub(in crate::window) use surface::Surface;
@@ -7086,13 +7086,68 @@ mod input_tests {
             this.live.insert("t1".into(), json!({"state":"live", "pid":1, "program":{"agent":true,"key":"claude"}, "labels":{}}));
             let run = json!({"command":"app.quit", "args":{"argv":["sh"]}});
             for (name, args) in [("orchestrator.run", run), ("orchestrator.set", json!({"terminal":"t1"})), ("orchestrator.clear", json!(null)), ("canvas.close_focused", json!(null))] {
-                let reply = this.control(json!({"do": name, "caller": "t1", "args": args}), window, cx);
+                let reply = this.control(json!({"do": name, "args": args}), crate::caller::Source::Agent("t1".into()), window, cx);
                 assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the person")), "{name}: {reply}");
             }
-            // Everything else stays unchecked, and the person's own requests run as before.
-            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t9"}), window, cx).is_none());
+            // The rest is checked as it is with the orchestrator on.
+            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t9"}), window, cx).unwrap()["error"].is_string());
+            assert!(this.gate("t1", "terminal.kill", &json!({"terminal":"t1"}), window, cx).is_none());
             // A caller that is no agent is the person at a shell.
             assert!(this.gate("t9", "orchestrator.clear", &json!(null), window, cx).is_none());
+        });
+    }
+
+    const SOURCES: &str = "window::canvas_view::input_tests::callers_are_placed";
+
+    #[test]
+    fn a_caller_is_who_the_system_says() { in_own_process(SOURCES); }
+
+    #[gpui::test]
+    fn callers_are_placed(cx: &mut TestAppContext) {
+        if !running_alone(SOURCES) { return; }
+        use crate::caller::Source;
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            let agent = json!({"agent":true,"key":"claude"});
+            for (id, record) in [
+                ("t1", json!({"state":"live", "pid":101, "program":agent, "labels":{}})),
+                ("t2", json!({"state":"live", "pid":102, "program":agent, "labels":{}})),
+                ("t3", json!({"state":"live", "pid":103, "program":{"key":"shell"}})),
+                ("t4", json!({"state":"live", "pid":104, "program":{"key":"shell"}, "parent":"t1"})),
+                ("t5", json!({"state":"live", "pid":105, "program":{"key":"shell"}, "parent":"gone"})),
+                ("t6", json!({"state":"finished", "pid":106, "program":agent})),
+            ] { this.live.insert(id.into(), record); }
+            let agent = |id: &str| Source::Agent(id.into());
+            // Two agents in one folder, whatever either claims.
+            assert_eq!(this.source(Some(&[900, 101, 50]), Some("t2")), agent("t1"));
+            assert_eq!(this.source(Some(&[901, 102, 50]), None), agent("t2"));
+            assert_eq!(this.source(Some(&[902, 103]), None), Source::User(Some("t3".into())));
+            assert_eq!(this.source(Some(&[903, 104]), None), agent("t1"), "a shell an agent started is the agent");
+            for (pids, why) in [(&[904, 105][..], "nobody knows who started it"), (&[905, 106], "a finished terminal"), (&[906, 7], "outside Canopy"), (&[], "the system did not say")] {
+                assert_eq!(this.source(Some(pids), Some("t3")), Source::Unknown, "{why}");
+            }
+
+            // It may ask how Canopy is, and nothing else.
+            for cmd in [json!({"do":"canvas.tidy"}), json!({"do":"canvas.pane_list"}), json!({"do":"note.anything"}), json!({"ls":true}), json!({"shot":"/tmp/x.png"}), json!({"ls":true,"status":true})] {
+                assert!(this.control(cmd.clone(), Source::Unknown, window, cx)["error"].as_str().is_some_and(|e| e.contains("cannot tell which terminal")), "{cmd}");
+            }
+            for cmd in [json!({"status":true}), json!({"commands":true})] { assert!(this.control(cmd, Source::Unknown, window, cx).get("error").is_none()); }
+            this.person.agents_unknown_callers = crate::settings::UnknownCallers::Ask;
+            assert!(this.control(json!({"do":"tab.new"}), Source::Unknown, window, cx)["asked"].is_string());
+            this.close_stale_asks(window, cx);
+            assert_eq!(this.asks.len(), 1, "it has no terminal to be gone from");
+            for (name, args) in [("orchestrator.set", json!({"terminal":"t1"})), ("config.set", json!({"key":"app.core","value":"/x"})), ("tab.new", json!({"argv":["sh","-c","x"]}))] {
+                assert!(this.control(json!({"do":name,"args":args}), Source::Unknown, window, cx)["error"].is_string(), "{name}");
+            }
+
+            // An agent wires only what it already has rights to, itself or through a new pane.
+            let mut may = |name: &str, args: serde_json::Value| this.gate("t1", name, &args, window, cx).is_none();
+            assert!(may("wire.connect", json!({"a":"t1","b":"t4"})));
+            assert!(!may("wire.connect", json!({"a":"t1","b":"t2"})) && !may("wire.connect", json!({"a":"t2","b":"t1"})) && !may("wire.connect", json!({"a":"t2","b":"t3"})));
+            assert!(may("canvas.pane_new", json!({"kind":"browser","wire":"t1"})) && !may("canvas.pane_new", json!({"kind":"browser","wire":"t2"})));
+            // A mod's command is held to the panes it names.
+            assert!(may("quick-commands.run", json!({"name":"api","terminal":"t1"})) && may("quick-commands.run", json!({"name":"api"})));
+            assert!(!may("quick-commands.run", json!({"name":"api","terminal":"t2"})));
         });
     }
 
@@ -7111,7 +7166,7 @@ mod input_tests {
             this.live.insert("t5".into(), json!({"state":"live", "pid":5, "program":{"agent":true,"key":"claude"}, "labels":{}}));
             let mut ask = |this: &mut AppWindow, command: &str, args: serde_json::Value| {
                 let before = this.overlays.len();
-                let reply = this.control(json!({"do": command, "caller": "t1", "args": args}), window, cx);
+                let reply = this.control(json!({"do": command, "args": args}), crate::caller::Source::Agent("t1".into()), window, cx);
                 let card = (this.overlays.len() > before).then(|| this.copies[&this.overlays.last().unwrap().slot].inst.props["detail"].as_str().unwrap().to_owned());
                 (reply, card)
             };
@@ -7595,7 +7650,7 @@ mod input_tests {
             this.live.insert("t5".into(), json!({"state":"live", "pid":5, "program":{"agent":true,"key":"claude"}, "labels":{}}));
             // An unrelated agent ends no space, trashes no file and resets no layout.
             for (name, args) in [("space.close", json!({"id":"sp1","confirmed":true})), ("layout.reset", json!(null)), ("file.trash", json!({"path":"/tmp/x"})), ("canvas.browser_clear", json!({"confirmed":true}))] {
-                let reply = this.control(json!({"do": name, "caller": "t5", "args": args}), window, cx);
+                let reply = this.control(json!({"do": name, "args": args}), crate::caller::Source::Agent("t5".into()), window, cx);
                 assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the orchestrator")), "{name}: {reply}");
             }
             // The orchestrator is not asked about a target the question cannot name.
@@ -7697,7 +7752,7 @@ mod input_tests {
             this.documents.get_mut("").unwrap().available = true;
             // The fixture's file panes name missing files, whose errors would fill the replies.
             this.canvas_state.doc.panes.retain(|p| p.terminal().is_some());
-            let mut agent = |this: &mut AppWindow, name: &str, args: Value| this.control(json!({"do": name, "args": args, "caller": "t1"}), window, cx);
+            let mut agent = |this: &mut AppWindow, name: &str, args: Value| this.control(json!({"do": name, "args": args}), crate::caller::Source::Agent("t1".into()), window, cx);
             let props = json!({"title": "Continue?", "command": {"name": "app.quit"}});
             let refused = |reply: Value| assert!(reply["error"].as_str().is_some_and(|e| e.contains("only the user")), "{reply}");
             for name in ["confirm", "prompt", "picker", "menu", "toast", "space-new", "worktree"] {

@@ -47,7 +47,7 @@ parent already. The person draws a wire by dragging a pane's side "+" onto anoth
 ```sh
 canopy wire                                     # you, your peers and wired panes with their verbs
 canopy do wire.connect '{"a":"t7","b":"p3"}'
-canopy do wire.remove '{"a":"t7","b":"p3"}'
+canopy do wire.remove '{"a":"t7","b":"p3"}'  # both ends must be you, yours or wired to you; else ask the user to draw it
 ```
 
 ## Quotes and annotations

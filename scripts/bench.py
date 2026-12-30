@@ -156,6 +156,7 @@ def env():
         XDG_STATE_HOME=f"{ROOT}/state",
         PYTHONIOENCODING="utf-8",
         CANOPY_NO_SOUND="1",
+        CANOPY_TEST_HOME="1",  # A scratch home: this script, outside its terminals, may drive the window.
         HERDR_APP_BENCH=f"{ROOT}/frames.jsonl",
         WAYLAND_DISPLAY=e.get("WAYLAND_DISPLAY", ""),
     )

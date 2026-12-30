@@ -15,7 +15,7 @@ Settings, mod data, comments, memory and [traces](traces-and-evals) sit in the [
 
 Browser cookies and site data are deleted when canopy quits, unless you set `browser.keep_cookies` to `forever`.
 
-A local control socket in the app home lets agents drive the window. Anyone who can use it can run canopy commands.
+A local control socket in the app home lets agents drive the window. canopy checks which program is calling and [what it may do](actions-and-approvals#permissions). That stops an agent's mistakes. It does not stop a program running as you that sets out to get around it: that program can also read your files, type into terminals through herdr-core or edit `config.toml`.
 
 ## network
 

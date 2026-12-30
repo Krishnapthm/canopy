@@ -132,6 +132,10 @@ impl Asker {
             foreground: record["foreground"]["pid"].as_u64(), program: record["program"]["key"].as_str().map(str::to_owned) }
     }
 
+    /// A process outside Canopy's terminals: nothing can be typed back to it.
+    pub fn outside() -> Self { Self::of("", &Value::Null) }
+    pub fn is_outside(&self) -> bool { self.terminal.is_empty() }
+
     /// Whether `record`, the terminal now, still runs that process and it has not finished.
     pub fn still_in(&self, record: &Value) -> bool {
         record["state"] != "finished" && Self::of(&self.terminal, record) == *self
@@ -183,6 +187,8 @@ fn read_request(stream: &UnixStream, max: u64, time: Duration) -> Result<String,
 }
 
 pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
+    // First, while the caller is surely alive: a pid may be reused once it is gone.
+    let from = crate::caller::peer(&stream);
     let line = match read_request(&stream, MAX_REQUEST, REQUEST_TIME) {
         Ok(line) => line,
         Err(e) => {
@@ -206,7 +212,7 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
             let timeout = Duration::from_secs(if device { 200 } else if slow { 30 } else { 5 });
             let slow = slow || device;
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();
-            let _ = tx.send_blocking(Request::Control { cmd, reply: reply_tx });
+            let _ = tx.send_blocking(Request::Control { cmd, from, reply: reply_tx });
             await_reply(&reply_rx, timeout, slow)
         }
         Err(e) => json!({ "error": format!("bad request: {e}") }),
@@ -266,7 +272,7 @@ fn raise_running_at(path: &std::path::Path) -> bool {
 }
 
 /// Sends one command to the window and reads its reply. A `do` whose inherited terminal id cannot
-/// be proven is refused here: sent without a caller, it would run as the user.
+/// be proven is refused here, with the reason.
 pub fn call(cmd: &Value) -> Result<Value, String> {
     let claimed = std::env::var_os("HC_TERMINAL_ID").is_some_and(|id| !id.is_empty());
     let caller = if claimed && cmd.get("do").is_some() { Some(crate::caller::current()?.id.as_str()) } else { None };
@@ -275,8 +281,8 @@ pub fn call(cmd: &Value) -> Result<Value, String> {
     Ok(reply)
 }
 
-/// A `do` request from a Canopy terminal says which one, so the window can check its tier. No
-/// terminal (a script, the person's shell outside Canopy) sends none and is the person.
+/// A `do` request from a Canopy terminal says which one. The window asks the system instead
+/// (`crate::caller::Source`); windows from before that, and Windows, read this.
 pub(crate) fn with_caller(cmd: &Value, caller: Option<&str>) -> Value {
     let mut cmd = cmd.clone();
     if let (Some(caller), Some(map)) = (caller.filter(|c| !c.is_empty()), cmd.as_object_mut())

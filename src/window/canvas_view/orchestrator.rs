@@ -44,6 +44,34 @@ pub(crate) struct Ask {
     waits: u32,
 }
 
+/// How long `canopy pane list` may take to read every terminal's recent lines, and how many it
+/// reads at once. One busy terminal can take over a second, so in turn they add up.
+const READ_ALL: std::time::Duration = std::time::Duration::from_secs(5);
+const READERS: usize = 4;
+
+/// Reads each of `ids`, [`READERS`] at a time, all within `limit`. A read that fails or runs out
+/// of time says so in place of its text.
+fn read_all(ids: &[String], limit: std::time::Duration, read: impl Fn(&str, std::time::Duration) -> Result<String, String> + Sync) -> HashMap<String, String> {
+    let deadline = std::time::Instant::now() + limit;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let worker = || {
+        let mut out = vec![];
+        while let Some(id) = ids.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let text = if left.is_zero() { Err("not read in time".to_owned()) } else { read(id, left) };
+            out.push((id.clone(), text.unwrap_or_else(|e| format!("(cannot read: {e})"))));
+        }
+        out
+    };
+    std::thread::scope(|s| {
+        let readers: Vec<_> = (0..READERS.min(ids.len())).map(|_| s.spawn(worker)).collect();
+        readers.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+    })
+}
+
+/// What a process Canopy cannot place is told.
+pub(in crate::window) const UNKNOWN_CALLER: &str = "Canopy cannot tell which terminal this came from, so only ping, status and commands work. Run it in a Canopy terminal, or start the agent there. To be asked each time instead, set agents.unknown_callers = \"ask\" in config.toml";
+
 /// How long typing a late answer may take, off the UI thread.
 const TELL_TIME: std::time::Duration = std::time::Duration::from_secs(60);
 /// The most of one argument, and of all of them, an approval card shows.
@@ -182,54 +210,75 @@ impl AppWindow {
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
         // Holds with the orchestrator off too: starting a program is never a tier's to grant.
         if let Some(error) = start_refusal(args, installed_agents) { return Some(self.refuse(caller, name, error, window, cx)); }
-        let command = crate::commands::find(name)?;
-        // Holds with the orchestrator off too: these settings decide what agents may do.
-        let key = args["key"].as_str().filter(|_| command.name == "config.set");
+        // A mod's own command says nothing about itself: it counts as a change.
+        let (authority, effect) = crate::commands::find(name).map_or((None, tier::Effect::Changes), |c| (Some(c.authority), c.effect));
+        let key = args["key"].as_str().filter(|_| name == "config.set");
         if let Some(key) = key.filter(|k| orchestrator::never_set(k)) { return Some(json!({"error": format!("only the user can change {key}")})); }
-        // Off, agents run commands unchecked, except those only the person runs: orchestrator.run
-        // would otherwise run any command with the person's rights.
-        if !self.person.orchestrator_enabled && command.authority != tier::Authority::User { return None; }
-        let targets = tier::targets(args);
+        let (authority, targets) = tier::needs(name, authority, args);
         let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
             .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
-        let target = targets.first().map(String::as_str);
-        if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
-            return Some(self.refuse(caller, command.name, error, window, cx));
+        // The refusal names a target the caller lacks, not one it may use.
+        let target = targets.iter().find(|t| tier::tier(Some(self.facts_for(caller, Some(t)))) == tier).map(String::as_str);
+        if let Err(error) = tier::decide(name, authority, tier, Some(caller), target) {
+            return Some(self.refuse(caller, name, error, window, cx));
         }
         let guarded = key.is_some_and(orchestrator::guarded);
-        let kind = tier::kind(command.name, key);
-        if !tier::asks(self.person.orchestrator_confirm, tier, command.effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
-        let args = match self.pinned(command.name, args.clone()) {
+        let kind = tier::kind(name, key);
+        if !tier::asks(self.person.orchestrator_confirm, tier, effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
+        let args = match self.pinned(name, args.clone()) {
             Ok(args) => args,
-            Err(error) => return Some(self.refuse(caller, command.name, error, window, cx)),
+            Err(error) => return Some(self.refuse(caller, name, error, window, cx)),
         };
-        let asker = Asker::of(caller, &self.live[caller]);
-        let request = (command.name.to_owned(), args);
-        // Killed and tried again: the same question waits on, and one yes runs it once.
-        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
-            return Some(self.hold_ask(id, window, cx));
-        }
-        let args = &request.1;
-        let who = self.terminal_name(caller);
         let allow = tier::Allowed::try_from(kind).ok().filter(|_| !guarded);
         let choice = match &allow {
             _ if guarded => "It changes a guarded setting, so Canopy asks every time.".to_owned(),
             Some(allow) => format!("Allow it once, or choose Always allow to stop asking about {} (orchestrator.allow).", allow.covers()),
             None => "Allow it once.".to_owned(),
         };
+        let asker = Asker::of(caller, &self.live[caller]);
+        let who = self.terminal_name(caller);
+        let destructive = guarded || effect == tier::Effect::Destroys;
+        Some(self.ask_first(asker, [&who, "The orchestrator", &choice], name, args, allow, destructive, window, cx))
+    }
+
+    /// A command from a process Canopy cannot place (`agents.unknown_callers`): refused, or the
+    /// user is asked about each one. What only the user decides is never asked.
+    pub(in crate::window) fn gate_unknown(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        if self.person.agents_unknown_callers == crate::settings::UnknownCallers::Refuse { return json!({"error": UNKNOWN_CALLER}); }
+        let Some(command) = crate::commands::find(name) else { return json!({"error": UNKNOWN_CALLER}) };
+        let key = args["key"].as_str().filter(|_| name == "config.set");
+        if command.authority == tier::Authority::User || key.is_some_and(orchestrator::never_set) {
+            return json!({"error": format!("{name}: only the user at the window can run this")});
+        }
+        if let Some(error) = start_refusal(&args, installed_agents) { return json!({"error": error}); }
+        let args = match self.pinned(name, args) { Ok(args) => args, Err(error) => return json!({"error": error}) };
+        let choice = "Canopy cannot tell which program this is. Allow it only if you just ran it yourself.";
+        self.ask_first(Asker::outside(), ["an unknown program", "A program outside Canopy's terminals", choice], name, args, None, true, window, cx)
+    }
+
+    /// Holds a command for the user's yes or no. `words`: who is named in the title, who asks in
+    /// the detail, and what the choice means.
+    #[allow(clippy::too_many_arguments)]
+    fn ask_first(&mut self, asker: Asker, [who, by, choice]: [&str; 3], name: &str, args: Value, allow: Option<tier::Allowed>, destructive: bool, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let request = (name.to_owned(), args);
+        // Killed and tried again: the same question waits on, and one yes runs it once.
+        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
+            return self.hold_ask(id, window, cx);
+        }
+        let args = &request.1;
         // Ids that name something here, so typing them back types nothing else.
         let ids: Vec<String> = tier::targets(args).into_iter().chain(args["id"].as_str().map(str::to_owned))
             .filter(|id| crate::caller::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
-        let about = if ids.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, ids.join(", ")) };
+        let about = if ids.is_empty() { name.to_owned() } else { format!("{name} on {}", ids.join(", ")) };
         let id = mods::new_overlay_id();
         self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
-            "title": format!("Let {who} run {}?", command.name),
-            "detail": format!("The orchestrator asks to run {}\n{choice}", shown_command(command.name, args)),
-            "destructive": guarded || command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": allow.is_some(),
+            "title": format!("Let {who} run {name}?"),
+            "detail": format!("{by} asks to run {}\n{choice}", shown_command(name, args)),
+            "destructive": destructive, "accept": "Allow", "dontAsk": allow.is_some(),
             "dontAskLabel": allow.map(|a| format!("Always allow {}", a.covers())),
-            "command": {"name": "orchestrator.run", "args": {"command": command.name, "args": args, "ask": id}}}}), window, cx);
+            "command": {"name": "orchestrator.run", "args": {"command": name, "args": args, "ask": id}}}}), window, cx);
         self.asks.insert(id.clone(), Ask { reply: None, asker, request, about, waits: 0 });
-        Some(self.hold_ask(id, window, cx))
+        self.hold_ask(id, window, cx)
     }
 
     /// Tells an agent why its command was not run, and the person with it.
@@ -271,7 +320,11 @@ impl AppWindow {
     /// Keeps the asking command waiting for `orchestrator.ask_wait`, then lets it go with a note;
     /// the answer reaches it either way. Returns what a request nobody holds is told.
     fn hold_ask(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
-        let later = "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do, while you are still running there. Nothing runs if the window closes first.";
+        let later = if self.asks.get(&id).is_some_and(|ask| ask.asker.is_outside()) {
+            "the user has not answered yet and the command has not run. It runs if they allow it while the window is open."
+        } else {
+            "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do, while you are still running there. Nothing runs if the window closes first."
+        };
         let reply = self.held_reply.take();
         if let Some(reply) = &reply { let _ = reply.send(json!({"waiting": true})); }
         let Some(ask) = self.asks.get_mut(&id) else { return json!({"asked": later}) };
@@ -290,7 +343,7 @@ impl AppWindow {
 
     /// Closes the dialogs of agents that are gone: nothing they asked for runs.
     pub(in crate::window) fn close_stale_asks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let stale: Vec<String> = self.asks.iter().filter(|(_, ask)| !self.live.get(&ask.asker.terminal).is_some_and(|r| ask.asker.still_in(r))).map(|(id, _)| id.clone()).collect();
+        let stale: Vec<String> = self.asks.iter().filter(|(_, ask)| !ask.asker.is_outside() && !self.live.get(&ask.asker.terminal).is_some_and(|r| ask.asker.still_in(r))).map(|(id, _)| id.clone()).collect();
         for id in stale {
             // Taken first: closing the dialog must not answer it.
             let Some(ask) = self.asks.remove(&id) else { continue };
@@ -316,6 +369,7 @@ impl AppWindow {
     /// Types a late answer into its asker's terminal, when the same agent still runs there and
     /// waits on no prompt of its own; says so otherwise. Every late answer comes through here.
     pub(in crate::window) fn tell(&mut self, Tell { asker, text }: Tell, window: &mut Window, cx: &mut Context<Self>) {
+        if asker.is_outside() { return; }
         let to = asker.terminal.clone();
         let refused = if !self.live.get(&to).is_some_and(|r| is_agent(r) && asker.still_in(r)) { Some("the agent that asked no longer runs there") }
             else if self.model.status(&to) == Some("blocked") { Some("it is waiting on a prompt, which the text would answer") }
@@ -388,12 +442,13 @@ impl AppWindow {
         }
         let core = self.core.clone();
         let finish = move |mut rows: Vec<Value>| {
+            let texts = read_all(&reads, READ_ALL, |id, left| {
+                let reply = core.call_timeout("terminal.read", json!({"terminal": id, "lines": lines}), left).map_err(|e| format!("{e:#}"))?;
+                Ok(reply["text"].as_str().unwrap_or_default().to_owned())
+            });
             for row in &mut rows {
                 let id = row["pane"].as_str().unwrap_or_default().to_owned();
-                if reads.contains(&id) {
-                    let text = core.read(&id, lines).unwrap_or_else(|e| format!("(cannot read: {e})"));
-                    row["recent"] = json!(canvas::envelope(&id, "terminal", &[], &text));
-                }
+                if let Some(text) = texts.get(&id) { row["recent"] = json!(canvas::envelope(&id, "terminal", &[], text)); }
             }
             json!({"panes": rows})
         };
@@ -1238,6 +1293,25 @@ mod tests {
             assert!(refused(json!({"argv": argv})).is_some(), "{argv}");
         }
         assert!(refused(json!({"argv": ["claude"], "task": "--settings=/tmp/x"})).unwrap().contains("flag"));
+    }
+
+    #[test]
+    fn terminals_are_read_together_within_one_limit() {
+        use std::time::Duration;
+        let ids: Vec<String> = (0..12).map(|n| format!("t{n}")).collect();
+        let (now, most) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+        let texts = super::read_all(&ids, Duration::from_secs(5), |id, _| {
+            use std::sync::atomic::Ordering::SeqCst;
+            most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+            std::thread::sleep(Duration::from_millis(2));
+            now.fetch_sub(1, SeqCst);
+            if id == "t3" { Err("gone".into()) } else { Ok(id.to_owned()) }
+        });
+        assert_eq!((texts.len(), texts["t7"].as_str(), texts["t3"].as_str()), (12, "t7", "(cannot read: gone)"));
+        assert!((2..=super::READERS).contains(&most.into_inner()));
+        // Past the limit nothing more is read, and each terminal still gets a line.
+        let late = super::read_all(&ids, Duration::ZERO, |_, _| panic!("read after the limit"));
+        assert!(late.len() == 12 && late["t0"].contains("not read in time"));
     }
 
     #[gpui::test]

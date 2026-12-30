@@ -576,7 +576,8 @@ pub enum Request {
     #[cfg(target_os = "macos")]
     NotificationToast { notification: Value },
     /// From `canopy do` / `canopy status` (control.rs); answer on `reply`.
-    Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
+    /// `from` is the calling process and its parents (`crate::caller::peer`).
+    Control { cmd: Value, from: Option<Vec<u32>>, reply: std::sync::mpsc::Sender<Value> },
     /// A user's answer whose asking command is gone: type it, if the same agent is still there.
     Tell(crate::control::Tell),
     PlanReview {

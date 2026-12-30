@@ -54,6 +54,7 @@ A skill is a guide the agent opens only when it needs it. Until then it sees one
 | `integration` | `"auto"` | Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off. |
 | `integration_off_for` | `[]` | Agents (programs.json keys such as "codex") that get no Canopy skill or hooks while integration is auto. |
 | `missing_integration_toast` | `true` | Warn when an agent starts in a Canopy terminal without Canopy's hooks. |
+| `unknown_callers` | `"refuse"` | A canopy command from a process outside Canopy's terminals, or detached from them: refuse (only ping, status and commands answer) or ask (you approve each one). |
 | `hook_trust` | `"review"` | review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking. |
 
 <!-- /settings -->

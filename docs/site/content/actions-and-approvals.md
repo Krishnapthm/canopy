@@ -55,8 +55,17 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 | You | Everything |
 | The orchestrator | Every command on every pane, and settings |
 | An agent, over agents it started | Message, read, stop, close |
-| An agent, over wired panes | Message, read, group, close |
+| An agent, over wired panes | Message, read, group, close, wire to its other panes |
 | Any agent | List panes |
+| A program canopy cannot place | Ask whether canopy is running, its status and its list of commands |
+
+canopy asks macOS which program is calling and finds the terminal it runs in, so an agent cannot act under another's name by mistake. A shell or script that an agent started counts as that agent. A shell you opened counts as you.
+
+A program outside canopy's terminals, or one that detached from its terminal, cannot be placed, so it is refused. Set `agents.unknown_callers = "ask"` to approve each of its commands instead.
+
+A wire gives rights, so an agent can only draw one between things it already has rights to: itself, agents it started and panes wired to it. Remove a wire on the canvas and the rights go with it.
+
+These rules hold with `orchestrator.enabled = false` too.
 
 Some commands decide something for you or destroy something that does not come back, so agents cannot run them just because they can reach canopy:
 

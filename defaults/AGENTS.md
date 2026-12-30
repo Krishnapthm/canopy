@@ -862,6 +862,9 @@ successful reload.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
 - `agents.missing_integration_toast`: true (default) warns once per agent when it starts without reporting through Canopy's hooks.
+- `agents.unknown_callers`: what a `canopy` command gets when it comes from a process outside Canopy's
+  terminals, or detached from them (a daemon, a session started elsewhere). "refuse" (default) answers only
+  `ping`, `status` and `commands`; "ask" puts each command to the user.
 - `agents.hook_trust`: "review" (default) lets the agent ask the user to trust Canopy's hooks (Codex: `/hooks`). "bypass" passes the agent's trust-bypass flag to sessions Canopy starts; for Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking.
 - `brain.active`: the brain the orchestrator chat starts with (default `"claude"`): a `[brains.<name>]` profile, or a programs.json key that has a `headless` entry (`claude`, `codex`). A change applies on the next turn, no restart.
 - `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). The active brain is skipped if the list names it, so `brain.active = "codex"` alone is valid.

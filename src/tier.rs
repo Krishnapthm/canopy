@@ -1,8 +1,8 @@
 //! Permission tiers: who may run a command on which target.
 //!
-//! A control request may carry `"caller": "<terminal address>"` (the CLI fills it from
-//! `$HC_TERMINAL_ID`). No caller is the person at the window. The check is pure: the window gathers
-//! the facts (who is the orchestrator, who spawned whom, who is wired to whom) and `decide` answers.
+//! The window asks the system which process sent a request and finds its terminal
+//! (`crate::caller::Source`); a process it cannot place is never the user. The check here is pure:
+//! the window gathers the facts (who is the orchestrator, who spawned whom, who is wired to whom) and `decide` answers.
 //! Tiers guard agents from their own mistakes. They are not a security boundary: any process can
 //! talk to the socket and raw `hc` bypasses them.
 
@@ -78,7 +78,7 @@ pub fn decide(command: &str, authority: Authority, tier: Tier, caller: Option<&s
     let verb = command.rsplit('.').next().unwrap_or(command).replace('_', " ");
     Err(match (authority, target) {
         (Authority::Anyone, _) => unreachable_refusal(command),
-        (Authority::Peer, Some(t)) => format!("{command}: {me} may not {verb} {t}: only the orchestrator, the agent that spawned {t}, or a pane wired to {me} may. Wire it first (canopy wire {me} {t}) or ask the orchestrator"),
+        (Authority::Peer, Some(t)) => format!("{command}: {me} may not {verb} {t}: only the orchestrator, the agent that spawned {t}, or a pane wired to {me} may. Ask the user to wire them on the canvas, or ask the orchestrator"),
         (Authority::Peer, None) => format!("{command}: name the pane or terminal to {verb}; an agent may only act on one it spawned, one wired to it, or any as the orchestrator"),
         (Authority::Spawner, Some(t)) => format!("{command}: only the orchestrator or the agent that spawned {t} may {verb} it; {me} did not spawn it. Ask the orchestrator or the person"),
         (Authority::Spawner, None) => format!("{command}: name the terminal to {verb}; an agent may only act on one it spawned, or any as the orchestrator"),
@@ -209,6 +209,23 @@ pub fn targets(args: &serde_json::Value) -> Vec<String> {
     out
 }
 
+/// What one request needs: a command's `authority` over the targets it names. A wire gives each end
+/// rights over the other, so an agent may only wire what it already has rights to: every wire on
+/// the canvas is then the user's, or joins an agent's own things. A mod's command (no `authority`
+/// of its own) needs rights to whatever pane it names.
+pub fn needs(name: &str, authority: Option<Authority>, args: &serde_json::Value) -> (Authority, Vec<String>) {
+    let named = |keys: &[&str]| keys.iter().filter_map(|k| args[*k].as_str()).map(str::to_owned).collect();
+    match (name, authority) {
+        ("wire.connect" | "wire.remove", _) => (Authority::Peer, named(&["a", "b"])),
+        ("canvas.pane_new", _) if args["wire"].is_string() => (Authority::Peer, named(&["wire"])),
+        (_, Some(authority)) => (authority, targets(args)),
+        (_, None) => {
+            let targets = targets(args);
+            (if targets.is_empty() { Authority::Anyone } else { Authority::Peer }, targets)
+        }
+    }
+}
+
 /// A group is a short single-line name.
 pub fn valid_group(name: &str) -> Result<(), String> {
     if name.chars().count() > 64 { return Err("a group name is at most 64 characters".into()); }
@@ -253,7 +270,7 @@ mod tests {
         let e = decide("config.set", Authority::Orchestrator, Tier::Peer, Some("t1"), None).unwrap_err();
         assert!(e.contains("orchestrator.set"), "{e}");
         let e = decide("terminal.send", Authority::Peer, Tier::Observer, Some("t1"), Some("t3")).unwrap_err();
-        assert!(e.contains("canopy wire t1 t3"), "{e}");
+        assert!(e.contains("Ask the user to wire"), "{e}");
         assert!(decide("orchestrator.set", Authority::User, Tier::Orchestrator, Some("t1"), None).is_err());
     }
 
@@ -316,7 +333,7 @@ mod tests {
         for line in expected.iter().take(3) { assert!(table.iter().any(|t| t == line), "missing {line:?} in {table:#?}"); }
         let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
         let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
-            "canvas.pane_lease", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check",
+            "canvas.pane_lease", "wire.connect", "wire.remove", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check",
             "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.start_over", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.instructions", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review", "plan.show", "plan.decide", "voice.toggle", "voice.setup", "voice.status", "voice.key", "voice.key_remove", "voice.download",
             "space.close", "layout.reset", "file.trash", "panel.close_tab", "canvas.browser_tab_close", "canvas.browser_clear", "canvas.browser_cookies", "canvas.sim_shutdown", "canvas.sim_control", "canvas.sim_reconnect", "canvas.pdf_clear"];
         want.sort_unstable();
