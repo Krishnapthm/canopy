@@ -1,12 +1,12 @@
 ---
 name: canopy
-description: Use inside a reachable Canopy terminal for panes, canvas, wiring, quotes, peers or helper agents. Use when asked to open a page, check a UI, take a screenshot, inspect localhost, use a browser or devtools, or show a file or simulator. Check HC_TERMINAL_ID and canopy ping first.
+description: Use inside a reachable Canopy terminal for panes, canvas, wiring, quotes, peers or helper agents. Use when asked to open a page, check a UI, take a screenshot, inspect localhost, use a browser or devtools, or show a file or simulator, and to run, test, tap through, install or debug a mobile app (Android, iOS, React Native, Expo, Flutter, Gradle, Xcode, adb, simctl, emulator, phone). Check HC_TERMINAL_ID and canopy ping first.
 ---
 
 # Canopy
 
 Canopy is the window the person is looking at: spaces holding a canvas of panes
-(terminals, agents, files, notes, browsers, iOS simulators, physical Android phones, mod panes). Two
+(terminals, agents, files, notes, browsers, iOS simulators, Android phones, mod panes). Two
 programs share the work:
 
 - `canopy` changes what the person sees: open, read and close panes, wire them,
@@ -42,23 +42,33 @@ split a grid evenly. Toggling tile view off restores earlier canvas positions.
 
 ## Show and check things in Canopy
 
-For a physical Android phone, use `canopy pane new android` and [the device tools](references/simulator.md). Let the person choose the phone.
-
 Run `canopy wire` to find browser and simulator pane IDs, including panes the
 person wired by hand. Use those IDs with `canopy pane read`, `open`, `shot` and
-the simulator input commands. For an iOS build, get the device UDID from
-`canopy pane read <pane>` and target that UDID with Xcode's tools.
+`canopy device`.
 
-If you need to open a page or pick a device, `canopy pane new browser <url>` and
-`canopy pane new sim <udid>` reuse a suitable wired pane when available. If
-Canopy lists multiple matches, choose by ID with `canopy pane open` or ask when
-the person's choice is unclear. Use `--fresh` to open a separate wired pane
-when requested. Use an external Chrome window or a Chrome DevTools MCP page
-when the person asks or the pane lacks the capability you need. The same rule
-applies to external simulator tools.
-
+`canopy pane new browser <url>` and `canopy pane new sim <udid>` reuse a suitable
+wired pane. If Canopy lists several, choose by ID with `canopy pane open`, or ask.
+`--fresh` opens a separate one. Use an external Chrome
+window or a Chrome DevTools MCP page only when the person asks or the pane lacks the capability.
 Use `canopy pane new file <path>` for a local file. Panes opened from your
 Canopy terminal are wired to you by default. Pass `--no-wire` to opt out.
+
+## Run and test a mobile app
+
+`canopy device` drives the simulator or phone wired to you. Reach for it whenever a task touches a mobile app.
+
+```sh
+canopy device list                 # simulators and REAL PHONES, and where each is shown
+canopy device tools                # what you may use now, and why the rest is off
+canopy device see                  # what is on screen, with tap points, and a screenshot
+canopy device tap "Sign in"        # or two numbers; also swipe, type, press, open <url>
+canopy device install app.apk; canopy device launch com.example.app; canopy device logs com.example.app
+```
+
+- Build with the project's own tools, then install, launch, `see`, act, and `see` again.
+- A real phone is someone's own. Stay in the app you work on; never open or repeat private content.
+- "acting is off": ask the person in this chat to switch it to Act, then wait. "cut off": stop.
+- No device? `canopy pane new sim booted`. Only the person can choose a phone and wire it to you. More: [references/simulator.md](references/simulator.md).
 
 ## Show the person a site, in the browser and on the iOS simulator
 
@@ -74,19 +84,13 @@ canopy pane read p4                               # use the simulator pane ID pr
   page has loaded and prints its title. The simulator command waits until the
   device is ready and Safari has the address; read the pane for a fresh
   screenshot of the page.
-- Use the project's own dev server and port when it has one. Run it as
-  `hc run --bg --cwd "$PWD" -- npm run dev` or
-  `hc run --bg --cwd "$PWD" -- docker compose up`. Keep the process in the
-  foreground inside its pane so the person can see its logs and stop it.
-  `hc run` prints the wired terminal address. Use `canopy read <address>` for its logs. The simulator cannot read the Mac's files, so a local
-  folder needs a loopback server; the browser can open an absolute file path
-  directly.
-- `booted` uses the device in a wired simulator pane when one is picked. Otherwise it means the booted simulator. If none is booted, or several are and the
-  person did not say which, run `canopy pane devices` and follow
-  [references/simulator.md](references/simulator.md).
+- Use the project's own dev server and port when it has one: `hc run --bg --cwd "$PWD" -- npm run dev`
+  or `... -- docker compose up`, in the foreground of its pane so the person sees its logs and can stop it.
+  It prints the terminal's address for `canopy read <address>`. The simulator cannot read the Mac's files, so a
+  local folder needs a loopback server; the browser opens an absolute file path directly.
+- `booted` means the device in your wired simulator pane, else the booted simulator. If that is unclear, run `canopy device list`.
 - Stop the server you started when the person is done with it, and say so.
-- Never tap Safari's address bar and type a URL: `canopy pane open <pane> <url>`
-  opens another page on the same device.
+- Open another page with `canopy pane open <pane> <url>`, never by typing in Safari's address bar.
 
 More: [references/browser.md](references/browser.md),
 [references/simulator.md](references/simulator.md), [references/verify.md](references/verify.md) (device leases, reports).
@@ -177,17 +181,11 @@ app reloads on save. No Rust or app rebuild is involved. Read
 (`canopy check`, `canopy status`, `canopy shot`), working examples and the rules
 that keep a mod fast.
 
-The Files footer can switch the checkout to an existing local branch after editor drafts are saved.
-Remote machines and mobile access are paused. Local Simulator panes remain available.
-
-Preferences and shortcut overrides live in the app home’s `config.toml`.
-For settings, keys, layouts, agent flags or instruction files, read
-[references/customize.md](references/customize.md).
+Settings, shortcuts, layouts, agent flags and instruction files: read [references/customize.md](references/customize.md).
 
 ## Run the person's quick commands
 
-Start them only when asked. The commands are in
-[references/panes-and-canvas.md](references/panes-and-canvas.md#quick-commands).
+Only when asked: [references/panes-and-canvas.md](references/panes-and-canvas.md#quick-commands).
 
 ## When something fails
 
