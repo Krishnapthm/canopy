@@ -636,7 +636,9 @@ The main ones:
   agents you spawned and wired panes, or any as the orchestrator; CLI `canopy changes <terminal>`), `config.get {key}` and
   `config.set {key, value}` (the orchestrator only; `section.name` keys, validated like the file), `agent.stop
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
-  may send, wait or read). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
+  may send, wait or read), `agent.send {terminal, text}` (types the text and presses Enter; same rule as send) and
+  `canvas.expect {pane, loaded?, status?, title?, url?, text?, within?}` (waits until the pane is as described,
+  up to `within` seconds, default 10, at most 120). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
   checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
   peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
   from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
@@ -954,6 +956,11 @@ sounds = { enabled = true }
   (default 15, 1..50) is the note limit and `notify.min_interval` (default 30, seconds, 0..3600) spaces a pane's
   finished notifications and notes; something that needs the person is never held back.
   Banners still need `app.desktop_notifications` (macOS, and Linux through `notify-send`).
+- `run.enabled` (default `true`), `run.timeout` (default 60, 1..600: seconds a run may work, not
+  counting your answers) and `run.activity` (`"pill"`, `"toast"` or `"off"`, not drawn yet): `canopy run`
+  takes a JSON array of at most 50 steps (`{"do": <command or short name>, ...args}`), checks them all, then
+  runs them one at a time, each permission checked as if alone; `$n` as a whole value is what step n made.
+  `canopy find <words>` lists commands.
 - `app.core`: the herdr-core binary to use, when it isn't where Canopy looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
   cargo). Read at start.

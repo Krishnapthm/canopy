@@ -641,6 +641,29 @@ Ask whether the caller may send to, wait for or read a terminal (verb: send, wai
 | `terminal` | yes |
 | `verb` | yes |
 
+## `agent.send`
+
+Type text into an agent's terminal and press Enter; the agent is told who sent it. The orchestrator, the agent that spawned it, or a pane wired to it may. `canopy send` runs it.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+| `text` | yes |
+
+## `canvas.expect`
+
+Wait until a pane is as described, up to within seconds (default 10, at most 120). loaded: a page or simulator finished loading; status: the agent's status; title, url and text match as contains. Answers with pane, or says what was expected and what was seen.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `loaded` | no |
+| `status` | no |
+| `title` | no |
+| `url` | no |
+| `text` | no |
+| `within` | no |
+
 ## `canvas.pane_shot`
 
 Save a pane as drawn on screen to a PNG (default: &lt;temp>/canopy/&lt;pane>.png); refuses when it is off screen. Replies with path.

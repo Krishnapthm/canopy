@@ -50,6 +50,27 @@ canopy do canvas.arrange --layout row
 | `canopy agent stop <terminal>` | Ends an agent you started. |
 | `canopy edit <file>` | The editor agents open. Markdown opens in canopy. |
 
+## run
+
+`canopy run` does a list of commands in one go, from stdin or a file.
+
+```sh
+canopy run <<'EOF'
+[{"do":"open","kind":"browser","url":"localhost:3000"},
+ {"do":"expect","pane":"$1","loaded":true}]
+EOF
+```
+
+`$1` is the pane step 1 made. Each step is checked for permission like `canopy do`, and the whole list is checked before any of it runs.
+
+It stops at the first error, and finished steps stay done. `canopy run --show r7` prints an earlier run again, and `canopy find <words>` names the commands a step can use.
+
+The short names are `open`, `close`, `rename`, `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press` and `expect`. Terminals and spaces can be renamed, browser and file panes cannot.
+
+## how it works
+
+An agent spends a turn on every command it runs. A list takes one turn, and `expect` waits for the page or agent so nobody has to guess a delay.
+
 ## orchestrator
 
 | Command | What it does |
@@ -81,3 +102,15 @@ canopy do canvas.arrange --layout row
 | `canopy skill remove` | Removes the skill canopy installed. |
 | `canopy --version` | Prints the version. |
 | `canopy --help` | Prints help. |
+
+## config
+
+<!-- settings: run -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Let `canopy run` run a list of steps. Each step is permission checked as if run alone. |
+| `timeout` | `60` | Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count. |
+| `activity` | `"pill"` | How a run shows on the agent's pane: pill, toast or off (not drawn yet). |
+
+<!-- /settings -->

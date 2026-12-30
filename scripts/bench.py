@@ -553,7 +553,6 @@ def cli_ms(bin, args, stdin=None, times=1):
     return (time.monotonic() - start) * 1000
 
 
-# shortcut: the step format of the `canopy run` plan, not built yet; match it when it lands.
 # Renaming a terminal to the same name 25 times changes nothing after the first.
 RUN_STEP = {"do": "rename", "target": "t1", "name": "bench"}
 
