@@ -180,6 +180,8 @@ impl AppWindow {
             }
             "canvas.enter" => {
                 if let Some(from) = self.canvas_state.connecting.clone() {
+                    // It would wire whatever the user started from: an agent wires with wire.connect.
+                    if !person { return self.fail("only the user can finish a wire started on the canvas; use wire.connect"); }
                     let Some(to) = selected else { return self.fail("select the other pane first"); };
                     let result = self.run_as("wire.connect", json!({"a":from,"b":to}), true, window, cx);
                     if let Some(error) = result["error"].as_str() { return self.fail(error); }
