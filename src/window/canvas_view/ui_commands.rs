@@ -97,7 +97,10 @@ impl AppWindow {
             }
             "canvas.annotate_delete" => {
                 let index = a["index"].as_u64().ok_or("index must be a whole number")? as usize;
+                #[cfg(target_os = "macos")]
                 self.delete_annotation_comment(&text("pane"), index)?;
+                #[cfg(not(target_os = "macos"))]
+                return Err(format!("comment {index}: annotating a page needs macOS"));
             }
             "canvas.comments_send_all" => {
                 let mut targets: Vec<crate::comments::Target> = vec![];
