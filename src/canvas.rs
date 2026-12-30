@@ -1241,7 +1241,7 @@ impl Document {
     }
 
     /// Puts a pane back where it stood.
-    pub fn stand(&mut self, stood: &Stood) {
+    fn stand(&mut self, stood: &Stood) {
         let Some(pane) = self.panes.iter_mut().find(|p| p.id == stood.id) else { return };
         (pane.rect, pane.z) = (stood.rect.into(), stood.z);
         if let (Some(size), Some(own)) = (pane.size_mut(), stood.size) { *size = own; }

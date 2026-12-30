@@ -38,7 +38,7 @@ Your own terminal address is `$HC_TERMINAL_ID` (like `t7`). Pane ids look like `
 The `pane.split`, `pane.close`, `pane.zoom`, `pane.go`, and `pane.swap` actions use canvas
 pane IDs when the canvas layout is shown. Resize a selected tiled pane with
 `canopy do pane.resize --direction right --px 40`. Use `canopy do pane.equalize` to
-split a grid evenly. Toggling tile view off restores earlier canvas positions.
+split a grid evenly. Toggling tile view off leaves the panes where the grid was, side by side.
 
 ## Show and check things in Canopy
 

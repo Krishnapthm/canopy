@@ -127,7 +127,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `pane_color` | `"off"` | How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom). |
 | `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
 | `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |
-| `zoom_out` | `"keep"` | What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid, and its panes go back to their places). |
+| `zoom_out` | `"keep"` | What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid). |
 | `open_on` | `"click"` | What opens a grid that was left on the canvas: a click on any of its panes, or a double_click. |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |

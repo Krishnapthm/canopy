@@ -1370,8 +1370,8 @@ its two sides, or use `pane.resize` and `pane.equalize`. Use `pane.split`, `pane
 `pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown.
 Zooming out (pinch, Cmd/Ctrl+wheel, Cmd+Esc or `canvas.fit_all`) leaves the grid on the canvas as one block: its panes
 keep their sizes and move together, and one pane of it cannot be resized alone. A click on any of them, or `canvas.tile`
-with one selected, opens it again; with panes of another grid selected too, they become one even grid. `canvas.tile` in the open grid, or `canvas.ungroup` with a `pane`, takes it apart and
-puts the panes back.
+with one selected, opens it again; with panes of another grid selected too, they become one even grid. `canvas.tile` in the open grid, or `canvas.ungroup` with a `pane`, takes it apart: the
+panes stay where the grid was, side by side at their own sizes.
 
 Canvas mouse (Figma style): click selects, drag moves the selection, a drag on empty canvas draws a
 selection box (Shift adds), double-click enters a cell (focuses its terminal; on a

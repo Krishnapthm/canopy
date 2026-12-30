@@ -8770,9 +8770,10 @@ mod input_tests {
             assert_eq!((grid(this), toasts(this)), (None, 1));
             assert!(writing.is_focused(window), "the keyboard stays where the user writes");
             assert!(this.run_as("plan.show", json!({"plan":plan,"session":"t1"}), false, window, cx)["error"].is_string());
+            this.person.plan_side = crate::settings::Side::Left;
             this.run_as("plan.show", json!({"plan":plan,"session":"t1"}), true, window, cx);
             this.canvas_state.settle_for_test();
-            assert_eq!(grid(this).map(|g| g.len()), Some(2));
+            assert_eq!(grid(this), Some(vec![plan.clone(), "t1".into()]), "plan.side = left");
             // Edit plan moves it into a tab, and the grid ends.
             this.file_mode_command(&json!({"path":file,"mode":"source"}), window, cx);
             assert_eq!(this.canvas_state.shown_mode(&super::FileHost::Panel, &file), super::FileMode::Source);
