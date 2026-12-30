@@ -6,7 +6,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
 [[ $# -gt 0 ]] || set -- tests/ui
-bin=$repo/target/debug/canopy
+export CANOPY_BIN=${CANOPY_BIN:-${CARGO_TARGET_DIR:-$repo/target}/debug/canopy}
+bin=$CANOPY_BIN
 [[ -x $bin ]] || { echo 'debug app missing; cargo build --locked first' >&2; exit 1; }
 tmp=$(mktemp -d /tmp/cui.XXXXXX)
 root=$tmp/canopy-dev
