@@ -420,6 +420,7 @@ fn show(cwd: &Path, name: &str, version: &str) -> Cli {
     if let Some(caller) = crate::caller::trusted() { args["wire"] = json!(caller.id); }
     let reply = crate::control::call(&json!({"do":"canvas.pane_new","args":args})).map_err(|e| (format!("Canopy is not reachable ({e})"), 1))?;
     if let Some(error) = reply["error"].as_str() { return Err((error.to_owned(), 1)); }
+    if let Some(asked) = reply["asked"].as_str() { return Ok(asked.to_owned()); }
     let pane = reply["pane"].as_str().unwrap_or_default();
     Ok(format!("{} {}: in {pane}{}", visual.name.as_str(), at.label(), if reply["wired"] == true { ", wired to you" } else { "" }))
 }

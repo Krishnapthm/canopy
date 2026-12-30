@@ -344,7 +344,7 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
         let shared = crate::settings::load_person().is_ok_and(|p| p.verify_devices == crate::lease::Devices::Shared);
         let opened = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, &name, shared)}))
             .map_err(|e| (2, e))
-            .and_then(|reply| match reply["error"].as_str() {
+            .and_then(|reply| match reply["error"].as_str().or_else(|| reply["asked"].as_str()) {
                 Some(error) => Err((1, error.to_owned())),
                 None => reply["pane"].as_str().map(str::to_owned).ok_or_else(|| (2, "the window opened no device pane".to_owned())),
             });

@@ -113,6 +113,8 @@ fn checked_hc(verb: &str, terminal: &str, rest: &[String], fail: &dyn Fn(&str, i
         if let Some(asked) = reply["asked"].as_str() { println!("{asked}"); }
         return 0;
     }
+    // Not allowed yet: nothing is read until the user says yes.
+    if let Some(asked) = reply["asked"].as_str() { return fail(asked, 1); }
     let mut hc: Vec<String> = vec![verb.into(), terminal.into()];
     hc.extend(rest.iter().cloned());
     // `wait` blocks until the peer answers, so it gets a day.
