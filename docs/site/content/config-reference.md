@@ -39,6 +39,7 @@ Each section is explained on the page of the feature it changes.
 | `[simulator]` | [simulator](simulator#config) |
 | `[simulator.ios]` | [simulator](simulator#config) |
 | `[simulator.android]` | [simulator](simulator#config) |
+| `[plan]` | [plan review](plan-review#config) |
 | `[browser]` | [browser](browser#config) |
 | `[visuals]` | [visuals](visuals#config) |
 | `[agents]` | [teach agents](teach-agents#config) |

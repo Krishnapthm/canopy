@@ -812,6 +812,8 @@ successful reload.
 - `window.drag_strip`: in a layout with floating panels, holding anywhere along the top moves the window (default true). Off: only the bare parts of the panels do.
 - `bar.panes`: what the list at the bottom shows, `"agents"` (default) or `"all"` panes.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
+- `plan.side`: which side of its session a plan opens on, `"right"` (default) or `"left"`.
+- `plan.pulse_seconds`: how long a revised plan's changed lines pulse (default 3, 0..30, 0 off), when first seen and on the header's Changes button.
 - `canvas.new_pane_at`: where a new pane lands, `"cursor"` (default, under the mouse), `"focus"` (beside the pane in use) or `"view_center"`. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With `canvas.push = "off"` it may cover panes, else it takes the nearest free spot. Panes you open land beside you or in view; a command's `point` is taken as given.
 - `canvas.new_browser`: "tab" (default) opens a new browser or simulator as a tab, "canvas" puts it on the canvas. A command that names a `place` wins.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
@@ -1673,6 +1675,7 @@ adds a note or opens the shared editor with empty text.
 full target set.
 
 `plan.show {plan, session}` opens a session's pane and its plan's pane as one grid, as the Plan ready toast does. Only the user can run it.
+`plan.changes {path}` pulses a revised plan's changed lines again, as its header's Changes button does. Only the user can run it.
 A plan under review is decided with `plan.decide {path, review, action}`: `accept`,
 `accept_with_comments` or `{"request_changes": null}`. `review` is the number of the
 review shown, so an old button cannot decide a newer plan. Only the user can run it: an

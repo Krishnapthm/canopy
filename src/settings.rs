@@ -481,6 +481,8 @@ person_settings! {
     canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";
+    plan_side: Side = Side::Right, "plan" => "Which side of its session a plan opens on: right or left.";
+    plan_pulse_seconds: u32 = 3, "plan" => "Seconds the changed lines of a revised plan stand out, when first seen and on its Changes button (0..30; 0 keeps them in their resting color).";
     canvas_new_pane_at: NewPaneAt = NewPaneAt::Cursor, "canvas" => "Where a new pane lands: cursor (under the mouse), focus (beside the pane in use) or view_center. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With canvas.push = off it may cover panes, else it takes the nearest free spot.";
     canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
     canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
@@ -1543,6 +1545,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((320.0..=900.0).contains(&person.orchestrator_width), "orchestrator.width must be in 320..900"),
         (u64::from(person.orchestrator_ask_wait) <= crate::control::MAX_ASK_WAIT, "orchestrator.ask_wait must be in 0..600"),
         ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
+        (person.plan_pulse_seconds <= 30, "plan.pulse_seconds must be in 0..30"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),
         (person.voice_stop_after == 0 || (5..=3600).contains(&person.voice_stop_after), "voice.stop_after must be 0 or in 5..3600"),

@@ -2678,6 +2678,14 @@ impl AppWindow {
         } else {
             self.tile_canvas(true, window, cx);
         }
+        // A grid of the two puts the plan on its side (`plan.side`), wherever their panes stood.
+        let want = match self.person.plan_side { settings::Side::Right => [session, plan], settings::Side::Left => [plan, session] };
+        if let Some(tree) = self.canvas_state.tile.as_mut().and_then(|tile| tile.tree.as_mut())
+            && tree.leaves() == [want[1], want[0]]
+            && tree.swap(plan, session)
+        {
+            self.tile_canvas(false, window, cx);
+        }
         self.canvas_state.selected = vec![session.to_owned()];
         cx.notify();
     }
@@ -2792,7 +2800,7 @@ impl AppWindow {
         if beside.is_some() { self.canvas_state.previews.remove(&path); }
         let (spawn, space) = wire.as_ref().and_then(|address| {
             let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == address.0 && pane.terminal().is_some())?;
-            Some((Spawn::Beside(address.0.clone(), settings::Side::Right), pane.space.clone()))
+            Some((Spawn::Beside(address.0.clone(), self.person.plan_side), pane.space.clone()))
         }).unwrap_or_else(|| {
             let space = opener.as_ref().and_then(|address| cell_space(&self.model, &self.live, &address.0))
                 .map(|space| space.id.clone()).or(space).or_else(|| self.canvas_state.active_dock_space().map(str::to_owned));
@@ -5184,6 +5192,7 @@ impl AppWindow {
                 None => {}
             }
             if let canvas::Kind::File { path, role: canvas::FileRole::Plan } = &card.kind {
+                trailing.extend(self.plan_changes_button(path, cx).map(IntoElement::into_any_element));
                 trailing.extend(self.plan_decision(path, cx).map(IntoElement::into_any_element));
             }
             PaneHeader {
@@ -6271,6 +6280,7 @@ impl AppWindow {
                 .child(crumbs)
                 .children(name_field)
                 .child(div().flex_1())
+                .children(plan_preview.and_then(|path| self.plan_changes_button(path, cx)))
                 .children(plan_preview.and_then(|path| self.plan_decision(path, cx)))
                 .children(modes)
                 .when_some(ask, |d, path| {

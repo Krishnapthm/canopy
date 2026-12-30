@@ -253,6 +253,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("simulator", "simulator"),
     ("simulator.ios", "simulator"),
     ("simulator.android", "simulator"),
+    ("plan", "plan-review"),
     ("browser", "browser"),
     ("visuals", "visuals"),
     ("agents", "teach-agents"),
