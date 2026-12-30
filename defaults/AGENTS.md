@@ -966,7 +966,8 @@ sounds = { enabled = true }
   finished notifications and notes; something that needs the person is never held back.
   Banners still need `app.desktop_notifications` (macOS, and Linux through `notify-send`).
 - `run.enabled` (default `true`), `run.timeout` (default 60, 1..600: seconds a run may work, not
-  counting your answers) and `run.activity` (`"pill"`, `"toast"` or `"off"`, not drawn yet): `canopy run`
+  counting your answers) and `run.activity` (`"pill"`, the default: your terminal pane shows how your last run ended, and a click lists its
+  steps; `"toast"`: one toast when the person is not looking at your pane; `"off"`): `canopy run`
   takes a JSON array of at most 50 steps (`{"do": <command or short name>, ...args}`), checks them all, then
   runs them one at a time, each permission checked as if alone; `$n` as a whole value is what step n made.
   `canopy find <words>` lists commands.

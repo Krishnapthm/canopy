@@ -65,6 +65,8 @@ EOF
 
 It stops at the first error, and finished steps stay done. `canopy run --show r7` prints an earlier run again, and `canopy find <words>` names the commands a step can use.
 
+When an agent's run ends, its terminal pane shows a small pill, `3 steps` or `stopped at step 2`. Click it to list the steps. It goes once opened, or when the next run starts. `run.activity` can make it a toast or turn it off.
+
 The short names are `open`, `close`, `rename`, `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press` and `expect`. Terminals and spaces can be renamed, browser and file panes cannot.
 
 ## how it works
@@ -111,6 +113,6 @@ An agent spends a turn on every command it runs. A list takes one turn, and `exp
 | --- | --- | --- |
 | `enabled` | `true` | Let `canopy run` run a list of steps. Each step is permission checked as if run alone. |
 | `timeout` | `60` | Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count. |
-| `activity` | `"pill"` | How a run shows on the agent's pane: pill, toast or off (not drawn yet). |
+| `activity` | `"pill"` | What shows when an agent's run ends: pill (on its pane, a click lists the steps), toast (only while you are not looking at that pane) or off. |
 
 <!-- /settings -->

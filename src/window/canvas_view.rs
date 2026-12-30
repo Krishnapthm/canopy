@@ -37,6 +37,7 @@ use crate::canvas::{FileKind, file_kind};
 mod chrome;
 mod dock;
 pub(super) mod ui_commands;
+pub(super) mod activity;
 mod orchestrator;
 mod run;
 pub(in crate::window) use run::Runs;
@@ -3994,16 +3995,20 @@ impl AppWindow {
     /// A pane an agent opened leaves the camera where it is (the `Open` law), so when the pane
     /// lands out of view one toast says so, with a jump to it.
     pub(super) fn toast_out_of_view(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let (doc, view) = (&self.canvas_state.doc, self.canvas_state.viewport);
-        let Some(pane) = doc.panes.iter().find(|p| p.id == id) else { return };
-        let in_view = pane.pinned.is_some() || doc.docked(id)
-            || doc.shown(pane) && canophy::reveal(doc.camera, pane.rect, view.open, doc.camera.zoom()).is_none();
-        if in_view { return; }
+        if self.pane_in_view(id) { return; }
+        let Some(pane) = self.canvas_state.doc.panes.iter().find(|p| p.id == id) else { return };
         let body = format!("{} pane {id}", pane.kind_name());
         // A terminal is entered like an agent you jump to; other panes are selected and revealed.
         let action = if pane.terminal().is_some() { json!({"name":"agent.focus","args":{"terminal":id}}) } else { json!({"name":"pane.focus","args":{"pane":id}}) };
         let spec = json!({"kind":"toast","notification":{"title":"An agent opened a pane out of view","body":body,"action":action}});
         self.open_overlay(mods::new_overlay_id(), spec, window, cx);
+    }
+
+    /// Whether the user can see pane `id` without moving anything. True for no such pane.
+    pub(super) fn pane_in_view(&self, id: &str) -> bool {
+        let (doc, view) = (&self.canvas_state.doc, self.canvas_state.viewport);
+        doc.panes.iter().find(|p| p.id == id).is_none_or(|pane| pane.pinned.is_some() || doc.docked(id)
+            || doc.shown(pane) && canophy::reveal(doc.camera, pane.rect, view.open, doc.camera.zoom()).is_none())
     }
 
     /// Eases the camera to show pane `id` at `zoom` (`canophy::reveal`).
@@ -5929,6 +5934,17 @@ impl AppWindow {
             if is_synced { trailing.push(badge("SYNC", "accent")); }
             // The one orchestrator wears a badge like SYNC: same pill, in the done color.
             if self.orchestrator().as_deref() == Some(addr.as_str()) { trailing.push(badge("ORCHESTRATOR", "done")); }
+            // A finished run of this agent's, in the same pill; a click lists its steps.
+            if let Some((text, failed)) = self.activity_pill(&addr) {
+                let token = if failed { "red" } else { "done" };
+                let terminal = addr.clone();
+                trailing.push(div().id(SharedString::from(format!("activity-{addr}"))).flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c(token))
+                    .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c(token)).cursor_pointer()
+                    .debug_selector(|| "activity-pill".into()).child(text.to_owned())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.open_activity(&terminal, e.position(), window, cx)))
+                    .into_any_element());
+            }
             if state.popped.contains_key(&addr) {
                 trailing.push(svg().path("icons/external-link.svg").size(wpx(12.)).flex_none().text_color(c("muted-foreground")).into_any_element());
             }

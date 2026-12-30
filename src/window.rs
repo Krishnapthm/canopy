@@ -467,6 +467,8 @@ pub struct AppWindow {
     /// A CLI of another build was already told.
     warned_build: bool,
     /// `canopy run`: the last runs, and the `canvas.expect`s waiting to come true.
+    /// The finished run each terminal pane still shows (canvas_view/activity.rs).
+    activity: HashMap<String, canvas_view::activity::Activity>,
     runs: canvas_view::Runs,
     /// Commands agents wait on the user's answer for, by dialog overlay id.
     asks: std::collections::HashMap<String, canvas_view::Ask>,
@@ -671,6 +673,7 @@ impl AppWindow {
             warned_build: false,
             asks: Default::default(),
             runs: Default::default(),
+            activity: Default::default(),
             swapped: HashMap::new(),
             float_drag: None,
             pane_drag: None,
@@ -4995,8 +4998,15 @@ impl AppWindow {
         let safe = ["commands", "raise", "status"].iter().any(|k| cmd.get(*k).is_some()) && cmd.get("shot").is_none() && cmd.get("ls").is_none();
         if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
         // `canopy run` (control.rs): the check before a list runs, its result, and reading it back.
-        if let Some(steps) = cmd.get("run_check") { return self.run_check(steps, &source); }
-        if let Some(result) = cmd.get("run_record") { return self.run_record(result, &source); }
+        if let Some(steps) = cmd.get("run_check") {
+            let plan = self.run_check(steps, &source);
+            if let Source::Agent(terminal) = &source && plan["run"].is_string() { self.run_activity(terminal, None, window, cx); }
+            return plan;
+        }
+        if let Some(result) = cmd.get("run_record") {
+            if let Source::Agent(terminal) = &source { self.run_activity(terminal, Some(result), window, cx); }
+            return self.run_record(result, &source);
+        }
         if let Some(id) = cmd.get("run_show").and_then(Value::as_str) { return self.run_show(id, &source); }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             // Before any gate: each checks the command and arguments that will run.

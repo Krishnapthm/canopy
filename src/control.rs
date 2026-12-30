@@ -184,6 +184,8 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
             match crate::run::substitute(&step.args, &made) {
                 Err(e) => json!({"error": e}),
                 Ok(args) => {
+                    // What the step named, for the run's activity list.
+                    if let Some(target) = ["pane", "terminal", "space", "id", "a"].iter().find_map(|key| args[*key].as_str()) { row["target"] = json!(target); }
                     let request = json!({"do": step.command, "args": args});
                     let (timeout, slow) = reply_timeout(&request);
                     let (mut reply, worked) = ask(request, timeout.min(left), slow);
@@ -199,7 +201,7 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
         if let Some(map) = reply.as_object_mut() {
             tell = map.remove("tell").or(tell);
             // Still waiting for the user: the step has not run.
-            if let Some(asked) = map.remove("asked") && !map.contains_key("error") { map.insert("error".into(), asked); }
+            if let Some(asked) = map.remove("asked") && !map.contains_key("error") { map.insert("error".into(), asked); map.insert("asked".into(), json!(true)); }
             failed = map.get("error").is_some_and(|e| !e.is_null());
             row.as_object_mut().into_iter().for_each(|row| row.extend(map.clone()));
         }
@@ -724,7 +726,7 @@ mod tests {
         serve(server, tx);
         let result: Value = serde_json::from_str(&reply_to(&client)).unwrap();
         assert_eq!(result["ok"], false);
-        assert_eq!(result["steps"], json!([{"do":"open","pane":"p4"}, {"do":"close","ok":true}, {"do":"read","error":"no pane p9"}, {"do":"list","skipped":true}]));
+        assert_eq!(result["steps"], json!([{"do":"open","pane":"p4"}, {"do":"close","target":"p4","ok":true}, {"do":"read","target":"p9","error":"no pane p9"}, {"do":"list","skipped":true}]));
         let seen = window.join().unwrap();
         assert_eq!(seen[1]["args"], json!({"pane": "p4"}));
         assert!(seen.iter().all(|c| c["caller"] == "t1" && c["build"] == "b"), "{seen:?}");
