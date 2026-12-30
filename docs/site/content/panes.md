@@ -12,7 +12,7 @@ A pane is one item on a space's [canvas](canvas). It can be a [terminal](termina
 - Drag a file onto the canvas.
 - Ask an agent to open one next to itself.
 
-![The toolbar at the bottom of the canvas](shots/toolbar)
+![The toolbar at the bottom of the canvas, with the Agent button's name and shortcut above it](shots/toolbar)
 
 When you open a file on the canvas, canopy brings it into view. When an agent does, your view stays where it is, and a toast points to the pane if it is out of sight. Some things open as [tabs](tabs) in front of the canvas instead.
 

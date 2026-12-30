@@ -5,7 +5,7 @@ description: Read a plan, comment on it or edit it, then approve it or send it b
 
 Plan review puts the plan Claude Code or Codex proposes on the canvas, where you can comment on it, edit it and answer it. canopy sends your answer back to the agent, and only you can give it. An agent can't approve a plan from canopy.
 
-![A plan open for review with a comment and the approval buttons](shots/plan-review)
+![A plan open for review, with a comment under one step and Approve with comments at the top](shots/plan-review)
 
 ## which plans open for review
 

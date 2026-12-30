@@ -27,7 +27,7 @@ If the device is shut down outside canopy, the pane offers **Boot**.
 2. Draw with **Pen**, **Box** or **Text**.
 3. Check the agent's pane number, click it to pick another, then **Send**.
 
-![A simulator pane with marks drawn on the screen, ready to send](shots/annotate-ios)
+![A simulator pane in annotate mode. A red box around the sign in button says it is too close to the edge, and Send is below](shots/annotate-ios)
 
 ## letting the orchestrator run it
 

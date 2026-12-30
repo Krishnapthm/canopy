@@ -29,7 +29,7 @@ Your agent gets the note, the address, the element and a marked-up picture. **Pe
 
 canopy stores your comments itself, by the page's address, not in the page or your project. They scroll with the page and are still there after you stop annotating or load it again. The **comments** button beside **Annotate** hides and shows them, along with the agent's number and **Send all**.
 
-![A browser pane in annotate mode with a comment on a button](shots/annotate-web)
+![A browser pane in annotate mode, with a comment being written on the Update card button and Send all below](shots/annotate-web)
 
 ## what agents can do with a page
 

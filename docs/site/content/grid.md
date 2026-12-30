@@ -5,7 +5,7 @@ description: Tile view, grids that stay on the canvas, and typing into several t
 
 Tile view lays the panes on your canvas out as one grid of cells that fills the room between the two sides. canopy remembers where each pane stood, so you can put them all back, or keep the grid on the canvas as one block.
 
-![Four panes in a grid in tile view](shots/tile-view)
+![Claude Code, Codex, a terminal and a browser in a grid in tile view](shots/tile-view)
 
 ## opening a grid
 

@@ -19,7 +19,7 @@ Double-click the image to enter it, drag a box over the part you mean and type y
 
 Double-click the PDF to enter it, then scroll. Press `Esc` or click outside to leave.
 
-![A PDF pane with a highlighted passage, wired to an agent](shots/pdf)
+![A PDF pane with a highlighted sentence, and a wire coming in from an agent](shots/pdf)
 
 A PDF opens with its whole page in view, and `Cmd+0` comes back to that. Press `/` to find text, and `[` or `]` to change pages. Password-protected PDFs don't open.
 

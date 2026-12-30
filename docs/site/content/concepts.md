@@ -7,7 +7,7 @@ canopy is an agentic development environment that puts a project's agents, termi
 
 Each project gets a [space](spaces), which is a folder with a [canvas](canvas) of its own. Everything you put on the canvas is a [pane](panes).
 
-![In the wren space, the Canvas tab shows Claude Code and Codex in two panes joined by a wire. The side panel lists the project files.](shots/parts)
+![The canopy space with its Canvas tab open. Claude Code and Codex run in two panes joined by a wire, the spaces are on the left edge, and the project's files are beside them](shots/parts)
 
 ## where your work goes
 

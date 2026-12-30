@@ -13,7 +13,7 @@ Mock up the billing settings screen, with the failed-payment state.
 
 canopy opens it in a pane wired to the agent, and redraws the pane when the file changes. If a new drawing fails to draw, the pane keeps the last good one and says why.
 
-![A visual pane showing a mockup beside the agent that drew it](shots/visual)
+![A visual pane showing a mockup of a billing page, wired to the agent that drew it](shots/visual)
 
 ## commenting on a drawing
 

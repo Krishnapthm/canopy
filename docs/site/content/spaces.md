@@ -15,7 +15,7 @@ The space opens at once, named after its folder. A folder can have more than one
 
 Click a space in the strip. **Expand or collapse spaces**, at the foot of the strip, shows full names and how many terminals are active in each. When the list no longer fits, a **Search spaces** box appears.
 
-**Home** shows every space as a card, with a bell when an agent needs you. Double-click a card to go in, or press `Cmd+Shift+H` to come back.
+**Home** shows every space as a card, with an amber dot when an agent needs you. Double-click a card to go in, or press `Cmd+Shift+H` to come back.
 
 ![Home with a card for each space, showing how many terminals are working](shots/home)
 
