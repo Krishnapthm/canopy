@@ -32,6 +32,9 @@ mod mirror_sync;
 mod panes;
 mod plan_review;
 mod secret;
+mod android;
+mod device;
+mod device_cli;
 mod sim;
 #[cfg(target_os = "macos")]
 mod sim_live;
@@ -106,7 +109,8 @@ Usage:
   canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not); with no window, only your parent
   canopy wait <terminal>        wait on an agent, tier-checked
   canopy read <terminal> [--lines <n>]  read an agent's output, tier-checked
-  canopy pane devices           the available iOS simulators: udid, name, runtime, state
+  canopy pane devices           the available simulators and phones: udid, name, runtime, state
+  canopy device list | tools | see | tap | swipe | type | press | open | launch | stop | install | apps | logs   use the simulator or Android phone wired to you
   canopy pane lease <pane> | release <pane>  hold a simulator or browser pane so no other agent drives it; give it back
   canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps \"<repro>\"]  report a check with evidence to the chat
   canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
@@ -203,6 +207,7 @@ fn main() {
         std::process::exit(orch_cli::cli(&args[1..]));
     }
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "device") { std::process::exit(device_cli::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "verify") { std::process::exit(verify::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "skill") { std::process::exit(skill::cli(&args[2..])); }

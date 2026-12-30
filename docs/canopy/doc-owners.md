@@ -20,7 +20,7 @@ list a new page in `docs/site/content/meta.json`.
 | files | the Files panel, changes, file and note panes, Go to, the palette | `defaults/mods/files`, `changes`, `picker`, `defaults/frame/palette` |
 | images-and-pdfs | image and PDF panes | `canvas_view/image_pane.rs`, `canvas_view/pdf.rs` |
 | browser | browser panes and annotating | `canvas_view/browser.rs` |
-| simulator | iOS simulator panes | `src/sim.rs`, `canvas_view/sim.rs` |
+| simulator | Simulator panes: iOS simulators, Android phones, what agents may do with them | `src/device.rs`, `src/device_cli.rs`, `src/sim.rs`, `src/android/`, `canvas_view/sim.rs`, `canvas_view/sim/` |
 | visuals | agent drawings, versions, `[visuals]` | `src/visual.rs`, `canvas_view/visual_pane.rs` |
 | agents | starting agents, states, supported CLIs | `defaults/programs.json` |
 | notifications | hook notifications, `canopy notify`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |

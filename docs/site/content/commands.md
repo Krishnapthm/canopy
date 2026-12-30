@@ -906,6 +906,15 @@ Press Home on a simulator pane's live device. Acts on pane, else the selected si
 |---|---|
 | `pane` | no |
 
+## `canvas.sim_press`
+
+Press a button on a Simulator pane's live device: home, lock, volume-up, volume-down, on a phone also back, recents, power and rotate. Acts on pane, else the selected Simulator pane.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `button` | yes |
+
 ## `canvas.sim_screenshot`
 
 Save a simulator pane's live screen to the Desktop as a PNG. Replies with path. Acts on pane, else the selected simulator pane.
@@ -967,7 +976,33 @@ Shut down the device in the named or selected simulator pane. On success, show t
 
 ## `canvas.sim_devices`
 
-List the available simulators (udid, name, runtime, state booted or shutdown) for a script, without opening a pane. `canopy pane devices` prints them.
+List every simulator and connected Android phone for a script: udid, name, runtime, state, kind (simulator or phone), the pane showing it and its switch (agents: look, act or killed); yours lists the tools of the device wired to the caller. `canopy device list` prints them.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.sim_op`
+
+One typed operation on a Simulator pane's device, as `canopy device` sends it: {action: see, apps, logs, tap, swipe, type, press, open, launch, stop or install, ...}. Without pane it acts on the only device wired to the caller. The pane's switch and settings `simulator` decide what is allowed.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `operation` | yes |
+
+## `canvas.sim_control`
+
+Change what agents may do with a Simulator pane's device: to is look, act, kill (cut the device off) or unlock. Only a click in the window runs it.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `to` | yes |
+
+## `canvas.sim_reconnect`
+
+Mirror every connected Android phone again, so changed picture settings apply. Only the user can run it.
 
 No arguments.
 

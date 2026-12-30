@@ -139,7 +139,7 @@ fn reopening(pane: &canvas::Pane) -> Option<(Open, bool)> {
         canvas::Kind::File { path, role } => Some((Open::File(path.clone()), *role == canvas::FileRole::Doc)),
         // One address comes back: not the other tabs, a fixed size or the local file it shows.
         canvas::Kind::Browser { viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), viewport.is_none() && source.is_none())),
-        canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| (Open::Sim(Some(udid.clone())), true)),
+        canvas::Kind::Sim { udid } => (crate::device::Id::parse(udid).platform() == Some(crate::device::Platform::Ios)).then(|| (Open::Sim(Some(udid.clone())), true)),
         canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some((Open::Note, true)),
         canvas::Kind::Terminal { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
     }
@@ -183,6 +183,9 @@ impl AppWindow {
         // Holds with the orchestrator off too: starting a program is never a tier's to grant.
         if let Some(error) = start_refusal(args, installed_agents) { return Some(self.refuse(caller, name, error, window, cx)); }
         let command = crate::commands::find(name)?;
+        // Holds with the orchestrator off too: these settings decide what agents may do.
+        let key = args["key"].as_str().filter(|_| command.name == "config.set");
+        if let Some(key) = key.filter(|k| orchestrator::never_set(k)) { return Some(json!({"error": format!("only the user can change {key}")})); }
         // Off, agents run commands unchecked, except those only the person runs: orchestrator.run
         // would otherwise run any command with the person's rights.
         if !self.person.orchestrator_enabled && command.authority != tier::Authority::User { return None; }
@@ -192,10 +195,6 @@ impl AppWindow {
         let target = targets.first().map(String::as_str);
         if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
             return Some(self.refuse(caller, command.name, error, window, cx));
-        }
-        let key = args["key"].as_str().filter(|_| command.name == "config.set");
-        if tier == tier::Tier::Orchestrator && key.is_some_and(orchestrator::never_set) {
-            return Some(json!({"error": format!("only the user can change {}", key.unwrap_or_default())}));
         }
         let guarded = key.is_some_and(orchestrator::guarded);
         let kind = tier::kind(command.name, key);
@@ -633,6 +632,7 @@ impl AppWindow {
     /// A simulator pane by its device, once that is known.
     fn sim_name(&self, pane: &canvas::Pane) -> Option<String> {
         let device = self.sim_device(pane)?;
+        if self.is_phone(&pane.id) { return Some(format!("Android phone {}", device.name)); }
         Some(format!("simulator {} ({})", device.name, if device.booted { "booted" } else { "off" }))
     }
 
@@ -777,7 +777,8 @@ impl AppWindow {
     fn run_held(&mut self, command: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) -> impl FnOnce() -> Value + Send + 'static {
         let (tx, rx) = std::sync::mpsc::channel();
         self.held_reply = Some(tx);
-        let now = self.run_as(command, args, false, window, cx);
+        // The chat's brain is an agent too: a device's switch holds for it.
+        let now = self.device_gate(command, &args, true).unwrap_or_else(|| self.run_as(command, args, false, window, cx));
         // Still held: the command answered here. Taken: the answer comes through `rx`.
         let now = self.held_reply.take().map(|_| now);
         move || match now { Some(reply) => reply, None => rx.recv().unwrap_or_else(|_| json!({"error": "the pane did not answer"})) }

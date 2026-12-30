@@ -5388,6 +5388,19 @@ impl Window {
         });
     }
 
+    /// HERDR: the next video frame. Shows `new` where the window shows `old` by drawing the last
+    /// scene again: no view renders, lays out or paints. Pass one buffer twice when its pixels
+    /// changed in place. False when the window does not show `old`.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    pub fn swap_surface(&mut self, old: &CVPixelBuffer, new: &CVPixelBuffer) -> bool {
+        let found = self.rendered_frame.scene.swap_surface(old, new);
+        if found {
+            self.needs_present.set(true);
+            self.invalidator.wake_platform();
+        }
+        found
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         for frame_index in 0..data.frame_count() {

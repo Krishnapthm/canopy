@@ -39,6 +39,21 @@ if [[ -f $root/owned/hc && -S $HC_SOCKET ]]; then
     fi
     echo "scratch core not answering: $probe" >&2
 fi
+# macOS clears old files from TMPDIR but leaves folders, so a reservation can lose its record.
+# Take back a core that still answers; clear one nothing holds open.
+if [[ -d $root/owned && ! -e $root/owned/hc ]]; then
+    if [[ -S $HC_SOCKET ]] && "$hc" ls >/dev/null 2>&1; then
+        printf '%s\n' "$hc" >"$root/owned/hc"
+        echo 'reusing the running scratch core' >&2
+        exec "$repo/target/debug/canopy"
+    fi
+    if [[ -S $HC_SOCKET && -n $(lsof -t "$HC_SOCKET" 2>/dev/null) ]]; then
+        echo 'the scratch core is running but not answering; try again in a moment' >&2
+        exit 1
+    fi
+    rm -f "$HC_SOCKET"
+    rmdir "$root/owned"
+fi
 mkdir "$root/owned" || { echo 'scratch core reserved; close its window and run scripts/dev-stop' >&2; exit 1; }
 if [[ -e $HC_SOCKET || -S $HC_SOCKET ]]; then
     rmdir "$root/owned"

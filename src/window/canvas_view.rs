@@ -154,6 +154,9 @@ pub(super) struct State {
     comment_points: HashMap<crate::comments::Target, [f32; 2]>,
     comment_sending: HashMap<crate::comments::Target, Rc<()>>,
     sims: HashMap<String, sim::SimView>,
+    /// The agents' switch of each device, by its saved id.
+    sim_access: HashMap<String, sim::Access>,
+    phones: sim::Hub,
     /// A shutdown owns its device across panes until simctl replies.
     shutting_down_sims: HashSet<String>,
     bar_hover: Option<String>,
@@ -470,6 +473,8 @@ impl State {
             comment_points: HashMap::new(),
             comment_sending: HashMap::new(),
             sims: HashMap::new(),
+            sim_access: HashMap::new(),
+            phones: Default::default(),
             shutting_down_sims: HashSet::new(),
             bar_hover: None,
             chrome: Default::default(),
@@ -4204,6 +4209,7 @@ impl AppWindow {
     pub(super) fn canvas_changed(&mut self, cx: &mut Context<Self>) {
         // Closing a cell removes its wires and leaves its grid.
         self.canvas_state.doc.prune_wires();
+        self.sync_access();
         self.canvas_state.doc.seat_grids();
         self.save_canvas(true, cx);
     }
@@ -5198,8 +5204,9 @@ impl AppWindow {
                     // where it would act: a device, a page or a visual.
                     .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                         if e.button != MouseButton::Left { return; }
-                        // A pane being annotated takes its marks without being entered.
-                        let entered = this.canvas_state.entered() == Some(body_drag.as_str()) || this.annotating(&body_drag);
+                        // A pane being annotated takes its marks without being entered, and one
+                        // that asks for a device its clicks.
+                        let entered = this.canvas_state.entered() == Some(body_drag.as_str()) || this.annotating(&body_drag) || this.sim_asks(&body_drag);
                         // Law 12: a tile is worked in without being entered.
                         let at = if this.canvas_state.locked() { canophy::Placement::Tiled } else { canophy::Placement::Canvas { entered } };
                         match canophy::press_owner(at) {
@@ -5823,7 +5830,7 @@ impl AppWindow {
                     drawn_sims.push(card.id.clone());
                     let (title, detail) = self.sim_title(card, cx);
                     let body = self.sim_card_body(card, canophy::layout(cam(card), card), cx);
-                    self.pane_card(card, "icons/smartphone.svg".into(), title, detail, None, body, cam(card), cx)
+                    self.pane_card(card, "icons/smartphone.svg".into(), title, detail, self.sim_switch(card, cx).map(HeaderExtra::Trailing), body, cam(card), cx)
                 }
             };
             marquee_cells.insert(card.id.clone(), canophy::layout(camera, card).screen);

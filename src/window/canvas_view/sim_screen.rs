@@ -1,9 +1,12 @@
-//! The live device inside a sim pane (macOS): Xcode's bezel and hardware buttons around the
-//! simulator's framebuffer, drawn with gpui's `surface()` straight from its IOSurface, plus
-//! touch, keys, screenshots and recordings. It is its own entity so a frame redraws
-//! only this view, and so a pop-out window can show it. src/sim_live.rs runs the helper.
+//! The live device inside a sim pane (macOS): a simulator's framebuffer in Xcode's bezel, or an
+//! Android phone's mirrored screen, drawn with gpui's `surface()` straight from its IOSurface,
+//! plus touch, keys, screenshots and recordings. It is its own entity so a frame redraws
+//! only this view, and so a pop-out window can show it. src/sim_live.rs runs a simulator's helper and
+//! src/android/stream.rs a phone's mirror.
 //! See docs/site/content/simulator.md.
 use super::*;
+use crate::android::stream::{self, Control, Movie, Stream};
+use crate::device::Id;
 use crate::sim::Device;
 use crate::sim_live::{self, Event, Input, Phase};
 use core_video::pixel_buffer::CVPixelBuffer;
@@ -26,6 +29,8 @@ pub(super) enum SimEvent {
     /// Live failed with this reason: look the device up again. A booted one shows screenshots
     /// and the reason as a toast; a device shut down meanwhile (in Xcode) shows its picker state.
     Fallback(String),
+    /// The user touched the device or typed on it, so agents wait.
+    Touched,
     /// Escape returns keyboard input to the canvas, including from a pop-out.
     FocusCanvas,
 }
@@ -44,10 +49,15 @@ pub(super) enum Live {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum By { You, Agent }
 
+enum Capture {
+    /// simctl. Closing stdin (stop, quit or crash) makes the wrapper SIGINT it, which saves the movie.
+    Simctl { child: std::process::Child, stdin: Option<std::process::ChildStdin> },
+    /// A phone's frames as they are shown.
+    Frames(Movie),
+}
+
 pub(super) struct Recording {
-    child: std::process::Child,
-    /// Closing it (stop, quit or crash) makes the wrapper SIGINT simctl, which saves the movie.
-    stdin: Option<std::process::ChildStdin>,
+    capture: Capture,
     pub path: PathBuf,
     pub started: Instant,
     _tick: Task<()>,
@@ -68,7 +78,16 @@ pub(super) struct SimScreen {
     /// The latest simctl screenshot: the resting and fallback picture.
     shot: Option<Arc<RenderImage>>,
     surface: Option<CVPixelBuffer>,
+    /// The frame before it, which the GPU may still be reading: the decoder must not reuse it yet.
+    previous: Option<CVPixelBuffer>,
+    /// When a frame last found no window drawing the screen, and asked for a render.
+    asked: Option<Instant>,
     helper: Option<sim_live::Helper>,
+    /// The phone, when the device is one.
+    pub android: Option<crate::android::Session>,
+    stream: Option<Stream>,
+    /// When the phone's first frame came.
+    live_since: Option<Instant>,
     pub live: Live,
     /// Shown on the canvas or in a pop-out window: only then does a helper run.
     pub shown: bool,
@@ -85,8 +104,6 @@ pub(super) struct SimScreen {
     pub popped: bool,
     /// The running helper's events; dropping it drops a stopped helper's late events.
     _pump: Option<Task<()>>,
-    /// Agent input, each call after the one before it.
-    _agent: Option<Task<()>>,
     /// Stops a helper an agent started, once agents go quiet.
     _agent_idle: Option<Task<()>>,
     /// Stops a helper whose pane left view, unless it comes back first.
@@ -103,18 +120,20 @@ impl SimScreen {
     }
 
     pub fn new(pane: String, device: Device, cx: &mut Context<Self>) -> Self {
-        let device_type = device.device_type.clone();
+        // Only simulators have a bezel. A phone's size comes with its first frame.
+        let device_type = matches!(Id::parse(&device.udid), Id::Ios(_)).then(|| device.device_type.clone());
         // shortcut: the bezel's corner fill takes the theme's canvas color now; a theme switch keeps the old fill until the pane reopens.
         let bg = Rgba::from(c("canvas"));
         let fill = ((bg.r * 255.).round() as u32) << 16 | ((bg.g * 255.).round() as u32) << 8 | (bg.b * 255.).round() as u32;
         let info = cx.spawn(async move |this, cx| {
+            let Some(device_type) = device_type else { return };
             let info = cx.background_executor().spawn(async move { sim_live::device_info(&device_type, 3., fill) }).await;
             let _ = this.update(cx, |this, cx| { this.info = info; cx.emit(SimEvent::Changed); cx.notify(); });
         });
         Self {
-            pane, device, info: None, shot: None, surface: None, helper: None, live: Live::Off, shown: false, agent_until: None,
+            pane, device, info: None, shot: None, surface: None, previous: None, asked: None, helper: None, android: None, stream: None, live_since: None, live: Live::Off, shown: false, agent_until: None,
             bounds: Rc::default(), room: None, touching: false, scrolling: None, focus: cx.focus_handle(), log: VecDeque::new(), typed: None,
-            recording: None, popped: false, _pump: None, _agent: None, _agent_idle: None, _linger: None, _tasks: vec![info],
+            recording: None, popped: false, _pump: None, _agent_idle: None, _linger: None, _tasks: vec![info],
         }
     }
 
@@ -149,7 +168,9 @@ impl SimScreen {
     }
 
     fn wanted(&self) -> bool {
-        (self.shown || self.agent_until.is_some_and(|t| t > Instant::now())) && self.device.booted
+        // simctl records by itself; a phone is recorded from its frames.
+        let recording = self.android.is_some() && self.recording.is_some();
+        (self.shown || recording || self.agent_until.is_some_and(|t| t > Instant::now())) && self.device.booted
     }
 
     /// Tries live again after a failure.
@@ -158,7 +179,26 @@ impl SimScreen {
         self.sync(cx);
     }
 
+    /// Shows a newly connected phone, in place of whatever was live before.
+    pub(super) fn connect(&mut self, session: crate::android::Session, cx: &mut Context<Self>) {
+        self.stop(cx);
+        self.android = Some(session);
+        self.sync(cx);
+    }
+
     fn start(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = &self.android {
+            let (tx, rx) = async_channel::bounded(1);
+            self.stream = Some(Stream::start(session.clone(), tx));
+            self.live = Live::Starting;
+            self.live_since = None;
+            self._pump = Some(cx.spawn(async move |this, cx| {
+                while let Ok(event) = rx.recv().await {
+                    if this.update(cx, |this, cx| this.event(event, cx)).is_err() { break; }
+                }
+            }));
+            return;
+        }
         let (tx, rx) = async_channel::unbounded();
         match sim_live::Helper::start(&self.device.udid, tx) {
             Ok(helper) => {
@@ -181,6 +221,7 @@ impl SimScreen {
 
     pub(super) fn stop(&mut self, cx: &mut Context<Self>) {
         // Dropping the helper closes its stdin and it exits; its last events go nowhere.
+        self.stream = None;
         self.helper = None;
         self._pump = None;
         self.live = Live::Off;
@@ -190,9 +231,10 @@ impl SimScreen {
     }
 
     fn fail(&mut self, error: String, cx: &mut Context<Self>) {
+        self.stream = None;
         self.helper = None;
         self._pump = None;
-        self.surface = None;
+        (self.surface, self.previous) = (None, None);
         self.live = Live::Failed(error.clone());
         cx.emit(SimEvent::Fallback(error));
         cx.emit(SimEvent::Changed);
@@ -202,11 +244,25 @@ impl SimScreen {
     fn event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
             // A frame nobody sees (a lingering helper) redraws nothing.
-            Event::Frame => if self.shown { cx.notify() },
+            Event::Frame => if let Some(surface) = self.surface.clone() { self.show(surface, cx) },
             Event::Surface(surface) => {
-                self.surface = Some(surface.take());
-                if self.live == Live::Starting { self.live = Live::On { input: false }; cx.emit(SimEvent::Changed); }
-                cx.notify();
+                let buffer = surface.take();
+                if let Some(session) = &self.android {
+                    // The size follows the phone as it turns.
+                    let pixels = [buffer.get_width() as f32, buffer.get_height() as f32];
+                    let scale = session.scale(pixels[0].max(pixels[1]));
+                    let points = pixels.map(|p| (p / scale).round());
+                    if self.info.as_ref().is_none_or(|i| i.points != points) || self.live == Live::Starting {
+                        self.info = Some(sim_live::DeviceInfo { points, scale, chrome: None });
+                        self.live = Live::On { input: true };
+                        self.live_since.get_or_insert_with(Instant::now);
+                        cx.emit(SimEvent::Changed);
+                        cx.notify();
+                    }
+                    if let Some(Recording { capture: Capture::Frames(movie), .. }) = &self.recording { movie.add(&buffer); }
+                }
+                if self.live == Live::Starting { self.live = Live::On { input: false }; cx.emit(SimEvent::Changed); cx.notify(); }
+                self.show(buffer, cx);
             }
             Event::Input => {
                 self.live = Live::On { input: true };
@@ -217,9 +273,32 @@ impl SimScreen {
         }
     }
 
-    fn input_ready(&self) -> bool { self.live == Live::On { input: true } }
+    /// Puts a frame on screen. The windows showing the last one swap the picture and draw it: a
+    /// render would lay out and paint the whole canvas again for every frame of the video.
+    fn show(&mut self, buffer: CVPixelBuffer, cx: &mut Context<Self>) {
+        self.previous = self.surface.replace(buffer.clone());
+        if !self.shown { return; }
+        let Some(old) = &self.previous else { return cx.notify() };
+        let mut drawn = false;
+        for window in cx.windows() { drawn |= window.update(cx, |_, window, _| window.swap_surface(old, &buffer)).unwrap_or(false); }
+        if drawn { self.asked = None; return; }
+        // Not drawn yet, or covered by an annotation still: ask for a render, but not per frame.
+        if self.asked.is_none_or(|t| t.elapsed() > Duration::from_millis(250)) {
+            self.asked = Some(Instant::now());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn input_ready(&self) -> bool { self.live == Live::On { input: true } }
+
+    /// Whether a phone that dropped off had worked long enough to be worth reconnecting. One
+    /// that fails at once would fail again.
+    pub(super) fn was_steady(&self) -> bool { self.live_since.is_some_and(|t| t.elapsed() > Duration::from_secs(5)) }
 
     fn send(&mut self, input: Input) {
+        if let (Some(stream), Some(frame)) = (&self.stream, &self.surface) {
+            stream.send(Control::Input(input, [frame.get_width() as u16, frame.get_height() as u16]));
+        }
         if let Some(helper) = &mut self.helper { helper.send(input); }
     }
 
@@ -240,6 +319,8 @@ impl SimScreen {
     }
 
     fn typed(&mut self, text: &str) {
+        // What you type on your own phone is not for agents to read.
+        if self.android.is_some() { return; }
         match &mut self.typed {
             Some((at, run)) if at.elapsed() < Duration::from_secs(5) => { run.push_str(text); *at = Instant::now(); }
             _ => { self.flush_typing(); self.typed = Some((Instant::now(), text.to_owned())); }
@@ -325,6 +406,7 @@ impl SimScreen {
         let Some(at) = self.to_screen(e.position) else { return };
         if !self.input_ready() { return self.retry(cx); }
         self.touching = true;
+        cx.emit(SimEvent::Touched);
         self.send(Input::Touch { phase: Phase::Start, x: at[0], y: at[1] });
         let what = format!("tapped {}", self.points_of(at));
         self.note(By::You, what);
@@ -361,6 +443,7 @@ impl SimScreen {
             (TouchPhase::Started, _) => {
                 let Some(at) = self.to_screen(e.position) else { return };
                 self.scrolling = Some(at);
+                cx.emit(SimEvent::Touched);
                 self.send(Input::Touch { phase: Phase::Start, x: at[0], y: at[1] });
                 let what = format!("scrolled at {}", self.points_of(at));
                 self.note(By::You, what);
@@ -385,6 +468,7 @@ impl SimScreen {
             return cx.stop_propagation();
         }
         if !self.input_ready() { return; }
+        cx.emit(SimEvent::Touched);
         // Command shortcuts stay the app's, except paste (typed in) and Simulator's Home.
         if k.modifiers.platform {
             if k.key == "v" && !k.modifiers.shift {
@@ -393,6 +477,13 @@ impl SimScreen {
             }
             if k.key == "h" && k.modifiers.shift { self.press("home", By::You); return cx.stop_propagation(); }
             return;
+        }
+        // A phone takes the character itself, in any keyboard layout.
+        if let Some(stream) = &self.stream && !k.modifiers.control && !k.modifiers.alt
+            && let Some(text) = k.key_char.as_ref().filter(|c| !c.chars().any(char::is_control))
+        {
+            stream.send(Control::Text(text.clone()));
+            return cx.stop_propagation();
         }
         let key = (k.key_char.as_deref().and_then(|c| c.chars().next().filter(|_| c.chars().count() == 1)).and_then(sim_live::char_usage))
             .or_else(|| sim_live::named_key_usage(&k.key).map(|u| (u, false)));
@@ -406,13 +497,20 @@ impl SimScreen {
         for &m in held.iter().rev() { self.send(Input::Key { usage: m, down: false }); }
         match k.key_char.as_deref().filter(|c| c.chars().count() == 1 && !k.modifiers.control) {
             Some(c) => self.typed(c),
-            None => self.note(By::You, format!("pressed {}", k.key)),
+            None if self.android.is_none() => self.note(By::You, format!("pressed {}", k.key)),
+            None => {}
         }
         cx.stop_propagation();
     }
 
-    /// Types text on the simulator's hardware keyboard (US layout).
+    /// Types text on a simulator's hardware keyboard (US layout), or into a phone in any language.
+    /// Returns how many characters could not be typed.
     pub fn type_text(&mut self, text: &str, by: By) -> usize {
+        if let Some(stream) = &self.stream {
+            stream.send(Control::Text(text.to_owned()));
+            if by == By::Agent { self.note(by, format!("typed {} characters", text.chars().count())); }
+            return 0;
+        }
         let (keys, skipped) = sim_live::type_text(text);
         for (usage, shift) in keys {
             if shift { self.send(Input::Key { usage: 0xe1, down: true }); }
@@ -424,8 +522,21 @@ impl SimScreen {
         skipped
     }
 
-    /// Presses and releases a named hardware button (sim_live::BUTTONS).
+    /// The names `press` takes on this device.
+    pub fn buttons(&self) -> Vec<&'static str> {
+        if self.android.is_some() { stream::BUTTONS.iter().map(|b| b.0).chain(["rotate"]).collect() }
+        else { sim_live::BUTTONS.iter().map(|b| b.0).collect() }
+    }
+
+    /// Presses and releases a named button.
     pub fn press(&mut self, name: &str, by: By) -> bool {
+        if let Some(stream) = &self.stream {
+            let code = stream::BUTTONS.iter().find(|(n, _)| *n == name).map(|(_, code)| Control::Key(*code));
+            let Some(control) = code.or((name == "rotate").then_some(Control::Rotate)) else { return false };
+            stream.send(control);
+            self.note(by, format!("pressed {name}"));
+            return true;
+        }
         let Some(&(_, page, usage)) = sim_live::BUTTONS.iter().find(|(n, ..)| *n == name) else { return false };
         self.send(Input::Button { page, usage, down: true });
         self.send(Input::Button { page, usage, down: false });
@@ -435,41 +546,25 @@ impl SimScreen {
 
     // ---- Agent input ----
 
-    /// Runs an agent's input once touch reaches the guest, starting the helper if the pane is
-    /// not shown; it then stays up for 15 seconds after the last input.
-    pub fn agent(&mut self, steps: Vec<AgentStep>, cx: &mut Context<Self>) {
+    /// Keeps the device live for an agent, shown or not, until 15 seconds after it last asked.
+    pub fn hold_for_agent(&mut self, cx: &mut Context<Self>) {
         self.agent_until = Some(Instant::now() + Duration::from_secs(15));
-        if matches!(self.live, Live::Failed(_)) { self.live = Live::Off; }
-        self.sync(cx);
-        let before = self._agent.take();
-        let run = cx.spawn(async move |this, cx| {
-            if let Some(before) = before { before.await; }
-            // Waits only while the helper starts; gives up after 20 s.
-            let started = Instant::now();
-            loop {
-                let Ok(ready) = this.read_with(cx, |this, _| (this.input_ready(), matches!(this.live, Live::Failed(_)))) else { return };
-                if ready.0 { break; }
-                if ready.1 || started.elapsed() > Duration::from_secs(20) {
-                    let _ = this.update(cx, |_, cx| cx.emit(SimEvent::Toast("An agent's input did not reach the simulator".into())));
-                    return;
-                }
-                cx.background_executor().timer(Duration::from_millis(100)).await;
-            }
-            for step in steps {
-                let _ = this.update(cx, |this, _| match step {
-                    AgentStep::Input(input) => this.send(input),
-                    AgentStep::Note(line) => this.note(By::Agent, line),
-                    AgentStep::Type(text) => { this.type_text(&text, By::Agent); }
-                    AgentStep::Press(name) => { this.press(&name, By::Agent); }
-                });
-            }
-        });
-        self._agent = Some(run);
-        // Stop a helper the agent started once nothing has asked for it for a while.
+        self.retry(cx);
         self._agent_idle = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(16)).await;
             let _ = this.update(cx, |this, cx| this.sync(cx));
         }));
+    }
+
+    pub fn run_steps(&mut self, steps: Vec<AgentStep>) {
+        for step in steps {
+            match step {
+                AgentStep::Input(input) => self.send(input),
+                AgentStep::Note(line) => self.note(By::Agent, line),
+                AgentStep::Type(text) => { self.type_text(&text, By::Agent); }
+                AgentStep::Press(name) => { self.press(&name, By::Agent); }
+            }
+        }
     }
 
     // ---- Screenshot and recording ----
@@ -477,11 +572,17 @@ impl SimScreen {
     /// Saves the screen to the Desktop as Simulator does, from the live framebuffer.
     pub fn screenshot(&mut self, by: By, cx: &mut Context<Self>) -> Result<PathBuf, String> {
         let surface = self.surface.as_ref().filter(|_| matches!(self.live, Live::On { .. })).ok_or("The simulator is not live: refresh the pane for a screenshot")?;
-        let path = desktop().join(format!("Simulator Screenshot - {} - {}.png", self.device.name, stamp()));
+        let path = desktop().join(format!("{}.png", self.file_name("Screenshot")));
         sim_live::save_png(surface, &path)?;
         self.note(by, format!("saved a screenshot to {}", path.display()));
         cx.emit(SimEvent::Saved { title: "Saved a screenshot".into(), path: path.clone() });
         Ok(path)
+    }
+
+    /// "Simulator Screenshot - iPhone 17 - 2026-11-18 at 10.16.05", Simulator's own style.
+    fn file_name(&self, what: &str) -> String {
+        let kind = if self.android.is_some() { "Phone" } else { "Simulator" };
+        format!("{kind} {what} - {} - {}", self.device.name.replace(['/', ':'], "-"), stamp())
     }
 
     /// The live screen as a PNG at `path`, for `canopy pane read`; false when not live.
@@ -489,7 +590,7 @@ impl SimScreen {
         self.surface.as_ref().filter(|_| matches!(self.live, Live::On { .. })).is_some_and(|s| sim_live::save_png(s, path).is_ok())
     }
 
-    /// Starts recording the screen to the Desktop with `simctl io recordVideo`, or stops and
+    /// Starts recording the screen to the Desktop or stops and
     /// saves a running recording.
     pub fn record(&mut self, by: By, cx: &mut Context<Self>) -> Result<Option<PathBuf>, String> {
         if let Some(saved) = self.finish_recording(by, cx) {
@@ -500,35 +601,47 @@ impl SimScreen {
             return Ok(None);
         }
         if !self.device.booted { return Err("Boot the simulator to record it".into()); }
-        let path = desktop().join(format!("Simulator Screen Recording - {} - {}.mov", self.device.name, stamp()));
-        // SIGINT is how simctl finishes the movie. The wrapper sends it when its stdin closes,
-        // so a recording also ends cleanly if Canopy quits or crashes.
-        let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", r#"xcrun simctl io "$0" recordVideo --codec=h264 --force "$1" & p=$!; read _; kill -INT $p; wait $p"#, &self.device.udid])
-            .arg(&path)
-            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
-            .spawn().map_err(|e| format!("Can't start recording: {e}"))?;
-        let stdin = child.stdin.take();
+        let path = desktop().join(format!("{}.mov", self.file_name("Screen Recording")));
+        let capture = if self.android.is_some() {
+            let frame = self.surface.as_ref().filter(|_| self.input_ready()).ok_or("The phone is not live yet")?;
+            Capture::Frames(Movie::start(&path, frame)?)
+        } else { self.simctl_recording(&path)? };
         // The header shows the time: a tick runs only while recording.
         let tick = cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             if this.update(cx, |_, cx| cx.emit(SimEvent::Changed)).is_err() { break; }
         });
-        self.recording = Some(Recording { child, stdin, path: path.clone(), started: Instant::now(), _tick: tick });
+        self.recording = Some(Recording { capture, path: path.clone(), started: Instant::now(), _tick: tick });
         self.note(by, format!("started recording to {}", path.display()));
         cx.emit(SimEvent::Changed);
         Ok(Some(path))
     }
 
-    /// Stops capture and waits off-thread for simctl to finish writing the movie.
+    fn simctl_recording(&self, path: &std::path::Path) -> Result<Capture, String> {
+        // SIGINT is how simctl finishes the movie. The wrapper sends it when its stdin closes,
+        // so a recording also ends cleanly if Canopy quits or crashes.
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", r#"xcrun simctl io "$0" recordVideo --codec=h264 --force "$1" & p=$!; read _; kill -INT $p; wait $p"#, &self.device.udid])
+            .arg(path)
+            .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .spawn().map_err(|e| format!("Can't start recording: {e}"))?;
+        let stdin = child.stdin.take();
+        Ok(Capture::Simctl { child, stdin })
+    }
+
+    /// Stops capture and waits off-thread for the movie to be written.
     pub(super) fn finish_recording(&mut self, by: By, cx: &mut Context<Self>) -> Option<Task<SimEvent>> {
-        let Recording { mut child, stdin, path, started, .. } = self.recording.take()?;
-        drop(stdin);
+        let Recording { mut capture, path, started, .. } = self.recording.take()?;
+        if let Capture::Simctl { stdin, .. } = &mut capture { stdin.take(); }
         let elapsed = started.elapsed().as_secs();
         self.note(by, format!("recorded {}:{:02} to {}", elapsed / 60, elapsed % 60, path.display()));
         cx.emit(SimEvent::Changed);
         Some(cx.background_executor().spawn(async move {
-            if child.wait().is_ok_and(|status| status.success()) {
+            let saved = match capture {
+                Capture::Simctl { mut child, .. } => child.wait().is_ok_and(|status| status.success()),
+                Capture::Frames(movie) => movie.finish(),
+            };
+            if saved {
                 SimEvent::Saved { title: "Saved a screen recording".into(), path }
             } else {
                 SimEvent::Toast("The screen recording could not be saved".into())
@@ -680,5 +793,46 @@ impl Render for SimScreen {
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, e: &MouseUpEvent, _, _| this.touch_up(e.position)));
 
         root
+    }
+}
+
+/// GPUI's video path (`Window::swap_surface`, vendored patch).
+#[cfg(test)]
+mod tests {
+    use core_video::pixel_buffer::{CVPixelBuffer, kCVPixelFormatType_32BGRA};
+    use gpui::{AnyView, AppContext, Context, Entity, Render, StyleRefinement, TestAppContext, Window, div, prelude::*};
+
+    struct Video(CVPixelBuffer, usize);
+    impl Render for Video {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.1 += 1;
+            gpui::surface(self.0.clone()).size_full()
+        }
+    }
+    struct Canvas(Entity<Video>, usize);
+    impl Render for Canvas {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.1 += 1;
+            div().size_full().child(AnyView::from(self.0.clone()).cached(StyleRefinement::default().size_full()))
+        }
+    }
+
+    #[gpui::test]
+    fn a_video_frame_renders_nothing_and_survives_a_replay(cx: &mut TestAppContext) {
+        let frame = || CVPixelBuffer::new(kCVPixelFormatType_32BGRA, 8, 8, None).unwrap();
+        let (first, second) = (frame(), frame());
+        let (canvas, cx) = cx.add_window_view(|_, cx| Canvas(cx.new(|_| Video(first.clone(), 0)), 0));
+        cx.run_until_parked();
+        let renders = |cx: &mut gpui::VisualTestContext| canvas.read_with(cx, |c, cx| (c.1, c.0.read(cx).1));
+        let before = renders(cx);
+        assert!(cx.update(|window, _| window.swap_surface(&first, &second)));
+        cx.run_until_parked();
+        assert_eq!(renders(cx), before, "a frame lays out and paints nothing");
+        // Something else on the canvas changes: the cached video replays with its newest frame.
+        canvas.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(renders(cx), (before.0 + 1, before.1));
+        assert!(cx.update(|window, _| window.swap_surface(&second, &second)), "the replay kept the new frame");
+        assert!(!cx.update(|window, _| window.swap_surface(&first, &second)), "and let go of the old one");
     }
 }

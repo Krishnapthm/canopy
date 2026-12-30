@@ -390,7 +390,7 @@ fn settings_by_keyboard_headless() {
     let config = || std::fs::read_to_string(home.join("config.toml")).unwrap();
     let tabs = |n: usize| vec!["tab"; n].join(" ");
     // The page list has a Keyboard row on macOS only.
-    let pages = if cfg!(target_os = "macos") { 7 } else { 6 };
+    let pages = if cfg!(target_os = "macos") { 8 } else { 7 };
 
     // A segment (Pane numbers, Hidden), by Enter.
     press(&mut cx, &format!("{} enter", tabs(pages + 2)));
@@ -400,8 +400,8 @@ fn settings_by_keyboard_headless() {
     press(&mut cx, &format!("{} space", tabs(6)));
     assert!(config().contains("fit_padding = 72"), "{}", config());
     // A row (General in the page list): back to the top of the list, by Enter.
-    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages + 5].join(" ")));
-    press(&mut cx, &format!("{} enter", tabs(pages - 3 + 2)));
+    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages + 4].join(" ")));
+    press(&mut cx, &format!("{} enter", tabs(pages - 4 + 2)));
     assert!(config().contains("view = \"split\""), "General's Diff view: {}", config());
     // A card (Look, the Islands layout), by Space.
     press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages - 3 + 2 + 2].join(" ")));

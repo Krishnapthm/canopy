@@ -157,6 +157,31 @@ impl Scene {
         }
     }
 
+    /// HERDR: draws `new` where this scene draws `old`, and records it so a replay does too.
+    /// False when it does not draw `old`.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    pub(crate) fn swap_surface(
+        &mut self,
+        old: &core_video::pixel_buffer::CVPixelBuffer,
+        new: &core_video::pixel_buffer::CVPixelBuffer,
+    ) -> bool {
+        let mut found = false;
+        for surface in self.surfaces.iter_mut().filter(|s| s.image_buffer == *old) {
+            surface.image_buffer = new.clone();
+            found = true;
+        }
+        if found {
+            for operation in &mut self.paint_operations {
+                if let PaintOperation::Primitive(Primitive::Surface(surface)) = operation
+                    && surface.image_buffer == *old
+                {
+                    surface.image_buffer = new.clone();
+                }
+            }
+        }
+        found
+    }
+
     pub fn finish(&mut self) {
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);

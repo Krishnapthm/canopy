@@ -1392,7 +1392,8 @@ impl AppWindow {
             Mark::Text { text, .. } => Some(text.replace('\n', " ")),
             Mark::Pen { .. } | Mark::Box { .. } => None,
         }).collect();
-        let mut text = format!("I marked up this screenshot of the {device} simulator.");
+        let what = if self.is_phone(&pane) { "phone" } else { "simulator" };
+        let mut text = format!("I marked up this screenshot of the {device} {what}.");
         if !labels.is_empty() { text += &format!(" My labels: {}.", labels.join("; ")); }
         let delivery = crate::comments::Delivery {
             to, text, images: vec![path.to_string_lossy().into_owned()], comment_ids: vec![], subject: "annotation", submit: true,

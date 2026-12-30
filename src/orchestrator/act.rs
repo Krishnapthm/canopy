@@ -13,6 +13,8 @@ use crate::tier::{self, Confirm, Effect, Gate, Origin, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
 const NEVER_SET: &[&str] = &["app.core"];
+/// Sections it never writes: `simulator` decides what agents may do to a real phone.
+const NEVER_SET_SECTIONS: &[&str] = &["simulator"];
 /// Sections that change what agents may do or where data goes: setting one asks the user first.
 const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace", "voice"];
 /// Settings outside those sections that ask too: each weakens what keeps pages apart.
@@ -25,7 +27,8 @@ pub fn guarded(key: &str) -> bool {
 
 /// Whether the orchestrator may not write `key` at all (see [`NEVER_SET`]).
 pub fn never_set(key: &str) -> bool {
-    NEVER_SET.contains(&crate::settings::dotted(key).as_deref().unwrap_or(key))
+    let key = crate::settings::dotted(key).unwrap_or_else(|| key.to_owned());
+    NEVER_SET.contains(&key.as_str()) || NEVER_SET_SECTIONS.iter().any(|s| key.strip_prefix(s).is_some_and(|k| k.starts_with('.')))
 }
 
 /// Whether `name` is one of `act`'s actions.

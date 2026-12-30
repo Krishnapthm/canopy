@@ -42,6 +42,28 @@ struct Table {
     #[serde(default)]
     programs: BTreeMap<String, Entry>,
     note: Option<String>,
+    #[serde(default)]
+    mobile: Mobile,
+}
+
+/// How to tell that a folder holds a mobile app, so its agents hear about device tools.
+#[derive(Default, Deserialize)]
+struct Mobile {
+    /// File or folder names; `*.ext` matches an ending.
+    files: Vec<String>,
+    /// Packages package.json depends on.
+    packages: Vec<String>,
+}
+
+impl Mobile {
+    fn found(&self, folder: &std::path::Path) -> bool {
+        let named = std::fs::read_dir(folder).is_ok_and(|entries| entries.flatten().any(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            self.files.iter().any(|f| f.strip_prefix('*').map_or(*f == *name, |end| name.ends_with(end)))
+        }));
+        named || std::fs::read_to_string(folder.join("package.json")).is_ok_and(|text| self.packages.iter().any(|p| text.contains(&format!("\"{p}\":"))))
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -647,8 +669,13 @@ fn env_value(value: &str, plugin: &str) -> String {
     out.split(':').filter(|part| !part.is_empty()).collect::<Vec<_>>().join(":")
 }
 
-pub fn session_note() -> String {
-    "Use the canopy skill for panes, wiring, quotes and peers. Check that Canopy is reachable before using its panes.".into()
+/// What an agent hears when its session starts in `folder`.
+pub fn session_note(folder: Option<&std::path::Path>) -> String {
+    let mut note = "Use the canopy skill for panes, wiring, quotes and peers. Check that Canopy is reachable before using its panes.".to_owned();
+    if folder.is_some_and(|f| TABLE.with(|t| t.borrow().mobile.found(f))) {
+        note.push_str(" This is a mobile project, and Canopy has device tools for it: `canopy device list` shows the iOS simulators and Android phones, `canopy device tools` what you may use now, and `canopy device see`, `tap`, `type`, `launch`, `install` and `logs` run and test the app. Use them to check your work instead of calling adb or simctl.");
+    }
+    note
 }
 
 /// Ordinary defaults are suppressed by their first switch. Config-based agents use the final
@@ -1229,6 +1256,19 @@ mod tests {
     }
 
     #[test]
+    fn mobile_projects_are_known_by_their_files() {
+        let mobile = t().mobile;
+        let folder = std::env::temp_dir().join(format!("canopy-mobile-{}", std::process::id()));
+        for (name, text, is) in [("main.rs", "", false), ("package.json", r#"{"dependencies":{"react":"1"}}"#, false), ("package.json", r#"{"dependencies":{"expo":"1"}}"#, true),
+            ("pubspec.yaml", "", true), ("gradlew", "", true), ("App.xcodeproj", "", true)] {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(name), text).unwrap();
+            assert_eq!(mobile.found(&folder), is, "{name} {text}");
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+    }
+
+    #[test]
     fn wire_is_data_the_note_and_the_hooks() {
         let table = t();
         let note = table.note.as_deref().unwrap();
@@ -1240,7 +1280,7 @@ mod tests {
         assert!(hooks["PreToolUse"].to_string().contains("hook work"));
         // A helper must never be stopped by a permission prompt for the commands it is told to use.
         let allowed = table.programs["claude"].launch_settings.as_ref().unwrap().to_string();
-        assert!(allowed.contains("Bash(canopy wire:*)") && !allowed.contains("canopy pane"), "only device helpers skip prompts for pane and verify");
+        assert!(allowed.contains("Bash(canopy wire:*)") && allowed.contains("Bash(canopy device:*)") && !allowed.contains("canopy pane"), "only device helpers skip prompts for pane and verify");
         assert!(["pane", "verify"].iter().all(|verb| table.programs["claude"].device_flags.join(" ").contains(&format!("Bash(canopy {verb}:*)"))));
         assert!(!hooks.to_string().contains("hook idle"), "children report with canopy send, not a Stop hook");
         assert!(note.contains("canopy send") && !note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));

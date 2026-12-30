@@ -1,15 +1,24 @@
-//! Sim panes: an iOS Simulator on the canvas. A booted simulator is live on macOS (its
-//! framebuffer, touch and keys, in Xcode's bezel; see sim_screen.rs) while the pane is shown;
-//! a simctl screenshot, taken when the pane opens, on Refresh and on `canopy pane open`, is the
+//! Simulator panes: an iOS simulator or an Android phone on the canvas, live on macOS while the
+//! pane is shown (see sim_screen.rs). sim/phone.rs connects phones, sim/agent.rs decides what
+//! agents may do. For a simulator, a simctl screenshot, taken when the pane opens, on Refresh and on `canopy pane open`, is the
 //! resting and fallback picture. Nothing polls. See docs/site/content/simulator.md.
 use super::*;
-use crate::menu::Item;
+use crate::android;
+use crate::device::{self, Id, Platform};
 use crate::sim::{self, Device, Target};
+mod agent;
+mod phone;
+pub(in crate::window) use agent::Access;
+pub(in crate::window) use phone::Hub;
+use phone::phone_button;
 use std::sync::mpsc::Sender;
 #[cfg(target_os = "macos")]
 use super::helper_bar::{pane_actions, sim_device_actions};
 #[cfg(target_os = "macos")]
 use super::sim_screen::{AgentStep, By, DeviceRoom, Live, SimEvent, SimScreen};
+
+/// Refuses an agent that points a pane at a phone.
+pub(super) const CHOOSE_PHONE: &str = "only the user can choose a phone: ask them to pick it in the Simulator pane and wire it to you";
 
 const DEFAULT_SIZE: [f32; 2] = [canophy::traits::SIM.w, canophy::traits::SIM.h];
 
@@ -42,7 +51,7 @@ fn bottom_bar_scale(zoom: f32, body_w: f32, buttons: usize) -> Option<f32> {
 /// What a sim pane's body shows.
 pub(super) enum Screen {
     Loading,
-    /// No simulator picked yet: the available ones.
+    /// No device picked yet: the available simulators. Phones come from the shared Hub.
     Pick(Vec<Device>),
     /// The picked simulator is shut down.
     Off,
@@ -52,10 +61,17 @@ pub(super) enum Screen {
     Gone,
     NoXcode,
     Failed(String),
+    /// A phone, drawn from its own frames.
+    Live,
+    /// The user cut the phone off, and what that did.
+    Killed(String),
 }
 
 /// A sim pane's runtime state; nothing here is saved.
 pub(super) struct SimView {
+    /// The connected phone, when the pane shows one.
+    pub(super) session: Option<android::Session>,
+    pairing: Option<phone::Pairing>,
     pub screen: Screen,
     pub device: Option<Device>,
     /// Every available simulator as of the last refresh, for the picker menu.
@@ -132,10 +148,6 @@ struct Opened {
 /// `canvas.sim_shutdown`'s reply once the device is off.
 #[derive(serde::Serialize)]
 struct ShutDown { pane: String, udid: String, state: sim::State }
-
-/// `canvas.sim_devices`'s reply.
-#[derive(serde::Serialize)]
-struct Devices { devices: Vec<sim::Listing> }
 
 /// A `new`/`open` reply once the refresh finished: `reply` plus the device, the URL it opened
 /// and, when no URL was opened, its screenshot; or the refresh's error.
@@ -214,7 +226,9 @@ impl AppWindow {
         let z = doc.panes.iter().map(|p| p.z).max().unwrap_or(0) + 1;
         // A phone in its bezel (about 1:2) under the header, in world px like every pane.
         let [w, h] = DEFAULT_SIZE;
-        doc.panes.push(canvas::Pane { id: id.clone(), kind: canvas::Kind::Sim { udid: String::new() }, rect: canophy::WorldRect::new(point[0], point[1], w, h), z, space, color: None, pinned: None });
+        // A phone's id is known at once; a simulator's is saved when its refresh resolves it.
+        let (udid, target) = match target { Some(Target::Udid(id)) if Id::parse(&id).platform() == Some(Platform::Android) => (id, None), target => (String::new(), target) };
+        doc.panes.push(canvas::Pane { id: id.clone(), kind: canvas::Kind::Sim { udid }, rect: canophy::WorldRect::new(point[0], point[1], w, h), z, space, color: None, pinned: None });
         self.canvas_changed(cx);
         self.new_sim_view(&id).request(target, url);
         self.refresh_sim(&id, true, window, cx);
@@ -223,7 +237,7 @@ impl AppWindow {
 
     fn new_sim_view(&mut self, id: &str) -> &mut SimView {
         self.canvas_state.sims.entry(id.to_owned()).or_insert_with(|| SimView {
-            screen: Screen::Loading, device: None, devices: vec![], png: None, pending: Pending::default(), _task: None, revision: 0,
+            session: None, pairing: None, screen: Screen::Loading, device: None, devices: vec![], png: None, pending: Pending::default(), _task: None, revision: 0,
             #[cfg(target_os = "macos")] live: None,
             #[cfg(target_os = "macos")] popped: None,
             #[cfg(target_os = "macos")] _events: None,
@@ -239,6 +253,14 @@ impl AppWindow {
         true
     }
 
+    /// Whether a pane shows buttons in place of a device: which one to use, or what went wrong.
+    pub(super) fn sim_asks(&self, id: &str) -> bool {
+        self.canvas_state.sims.get(id).is_some_and(|v| match v.screen {
+            Screen::Pick(_) | Screen::Off | Screen::Gone | Screen::NoXcode | Screen::Failed(_) | Screen::Killed(_) => true,
+            Screen::Loading | Screen::Booting | Screen::Shot(_) | Screen::Live => false,
+        })
+    }
+
     /// Whether the pane is waiting on simctl, so a read should wait for the result.
     pub(super) fn sim_loading(&self, id: &str) -> bool {
         self.canvas_state.sims.get(id).is_some_and(|v| matches!(v.screen, Screen::Loading | Screen::Booting))
@@ -248,6 +270,7 @@ impl AppWindow {
     /// recordings, and closes their pop-out windows.
     pub(super) fn forget_sims(&mut self, ids: &[String], cx: &mut App) {
         for id in ids {
+            self.close_pairing(id, cx);
             let Some(view) = self.canvas_state.sims.remove(id) else { continue };
             for waiter in view.pending.waiting {
                 let (Waiter::Opened { tx, .. } | Waiter::Read(tx)) = waiter;
@@ -265,18 +288,23 @@ impl AppWindow {
                 }
                 if let Some(handle) = view.popped { let _ = handle.update(cx, |_, window, _| window.remove_window()); }
             }
+            if let Some(session) = view.session { session.cancel.cancel(); }
         }
+        self.rest_hub();
     }
 
     /// Asks simctl again for a sim pane; `boot` boots a shut down simulator first. A pending
     /// target or URL (see Pending) boots too. The last screenshot stays up until the new one is ready.
     pub(super) fn refresh_sim(&mut self, id: &str, boot: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(saved) = self.canvas_state.doc.panes.iter().find(|p| p.id == id).and_then(|p| p.sim()).map(str::to_owned) else { return };
+        if Id::parse(&saved).platform() == Some(Platform::Android) { return self.connect_phone(id, window, cx); }
         if self.canvas_state.shutting_down_sims.contains(&saved) { return; }
         let view = self.new_sim_view(id);
         if !sim::available() {
-            view.screen = Screen::NoXcode;
-            return;
+            let screen = if saved.is_empty() { Screen::Pick(vec![]) } else { Screen::NoXcode };
+            set_screen(view, screen, cx);
+            self.sync_hub(window, cx);
+            return cx.notify();
         }
         let named = view.pending.target.is_some();
         let target = view.pending.target.clone().or_else(|| (!saved.is_empty()).then(|| Target::Udid(saved.clone())));
@@ -361,16 +389,19 @@ impl AppWindow {
         }
         #[cfg(target_os = "macos")]
         self.attach_live(pane, window, cx);
+        self.answer_waiters(pane, pending, &result, device.as_ref(), cx);
+        self.sync_hub(window, cx);
+        cx.notify();
+    }
+
+    /// Answers the `canopy pane` calls a finished refresh was holding.
+    fn answer_waiters(&self, pane: &str, pending: Pending, result: &Result<Option<std::path::PathBuf>, String>, device: Option<&Device>, cx: &App) {
         for waiter in pending.waiting {
             match waiter {
-                Waiter::Opened { tx, reply } => { let _ = tx.send(opened_reply(reply, &result, device.as_ref(), pending.url.as_ref())); }
-                Waiter::Read(tx) => {
-                    let udid = device.as_ref().map(|d| d.udid.clone()).unwrap_or_default();
-                    let _ = tx.send(json!({"text": self.sim_read(pane, &udid, cx)}));
-                }
+                Waiter::Opened { tx, reply } => { let _ = tx.send(opened_reply(reply, result, device, pending.url.as_ref())); }
+                Waiter::Read(tx) => { let _ = tx.send(json!({"text": self.sim_read(pane, device.map_or("", |d| &d.udid), cx)})); }
             }
         }
-        cx.notify();
     }
 
     /// Gives a sim pane its device view once its simulator is known and booted, and hands it
@@ -396,6 +427,7 @@ impl AppWindow {
             let revived = !s.device.booted && device.booted;
             s.device = device;
             s.set_shot(shot, cx);
+            if let Some(session) = view.session.clone() { return s.connect(session, cx); }
             if revived { s.retry(cx) } else { s.sync(cx) }
         });
     }
@@ -408,7 +440,9 @@ impl AppWindow {
                 "title":title, "body":path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 "action":{"name":"canvas.sim_reveal","args":{"path":path}}}}), window, cx),
             SimEvent::Changed => cx.notify(),
+            SimEvent::Touched => self.user_touched(pane),
             SimEvent::Fallback(reason) => {
+                if self.is_phone(pane) { return self.phone_dropped(pane, reason, window, cx); }
                 self.new_sim_view(pane).pending.notice = Some(reason.clone());
                 self.refresh_sim(pane, false, window, cx);
             }
@@ -441,12 +475,15 @@ impl AppWindow {
     }
 
     pub(super) fn point_sim_at(&mut self, id: &str, target: Option<Target>, url: Option<sim::Url>, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let phone = matches!(&target, Some(Target::Udid(id)) if Id::parse(id).platform() == Some(Platform::Android));
+        if phone && self.asked_from_outside() { return Err(CHOOSE_PHONE.into()); }
         if let Some(Target::Udid(udid)) = &target && self.canvas_state.shutting_down_sims.contains(udid) {
             return Err("The simulator is shutting down".into());
         }
         let Some(pane) = self.canvas_state.doc.panes.iter_mut().find(|p| p.id == id) else { return Err(format!("no pane {id}")) };
         let canvas::Kind::Sim { udid: saved } = &mut pane.kind else { return Err(format!("pane {id} is not a simulator pane")) };
         let (udid, pending) = match target {
+            Some(Target::Udid(id)) if phone => (id, None),
             // Named, so a UDID that is not a simulator is the caller's error and resets to the picker.
             Some(Target::Udid(udid)) => (udid.clone(), Some(Target::Udid(udid))),
             Some(Target::Booted) => (saved.clone(), Some(Target::Booted)),
@@ -456,10 +493,17 @@ impl AppWindow {
             *saved = udid;
             self.canvas_changed(cx);
         }
-        self.new_sim_view(id).request(pending, url);
+        self.close_pairing(id, cx);
+        let view = self.new_sim_view(id);
+        view.request(pending, url);
+        if !phone && let Some(session) = view.session.take() { session.cancel.cancel(); }
         self.refresh_sim(id, true, window, cx);
         Ok(())
     }
+
+    /// Whether the command now running came through the control socket: an agent or a script, not
+    /// a click in this window.
+    pub(super) fn asked_from_outside(&self) -> bool { self.held_reply.is_some() || self.control_caller.is_some() }
 
     /// Opens `url` on the pane's simulator, booting it first if needed.
     pub(super) fn open_sim_url(&mut self, id: &str, url: sim::Url, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
@@ -482,7 +526,8 @@ impl AppWindow {
 
     /// Stops the device helpers before shutdown, then resets the originating pane or closes it.
     fn shutdown_sim(&mut self, id: &str, close: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
-        if !sim::available() { return Err("Simulator panes need Xcode on macOS".into()); }
+        if self.is_phone(id) { return Err("A phone is not shut down from here: use Cut off in the pane's header".into()); }
+        if !sim::available() { return Err("Simulators need Xcode on macOS".into()); }
         let doc = &self.canvas_state.doc;
         let udid = doc.panes.iter().find(|p| p.id == id).and_then(|p| p.sim())
             .filter(|udid| !udid.is_empty()).ok_or("Choose a simulator first")?.to_owned();
@@ -562,8 +607,13 @@ impl AppWindow {
                 let r = crate::file_ops::reveal(std::path::Path::new(path));
                 return self.answer(r.map(|_| json!({})));
             }
-            "canvas.sim_input" => return self.sim_input(a, window, cx),
-            "canvas.sim_devices" => return self.sim_devices(window, cx),
+            "canvas.sim_input" => {
+                let Some(id) = a["pane"].as_str().filter(|id| self.device_of(id).is_some()).map(str::to_owned) else { return self.fail("canvas.sim_input: pane must name a Simulator pane with a device") };
+                return match agent::flat_operation(a) { Ok(op) => self.run_operation(&id, op, window, cx), Err(e) => self.fail(e) };
+            }
+            "canvas.sim_op" => return self.sim_op(a, window, cx),
+            "canvas.sim_devices" => return self.sim_devices(a, window, cx),
+            "canvas.sim_reconnect" => { self.reconnect_phones(window, cx); return self.answer(Ok(json!({}))); }
             _ => {}
         }
         let named = a["pane"].as_str().filter(|id| self.canvas_state.doc.panes.iter().any(|p| &p.id == id && p.sim().is_some())).map(str::to_owned);
@@ -572,6 +622,16 @@ impl AppWindow {
         }
         let Some(id) = named.or_else(|| self.selected_sim()) else { return self.fail(format!("{name}: select a simulator pane first, or name one with pane")) };
         match name {
+            // Only a click in this window reaches this: nothing on the socket may move the switch.
+            "canvas.sim_control" => {
+                if !person || self.asked_from_outside() { return self.fail("only the user can change what agents may do, in the pane's header"); }
+                let result = self.sim_control(&id, a["to"].as_str().unwrap_or_default(), window, cx);
+                return self.answer(result);
+            }
+            "canvas.sim_home" | "canvas.sim_press" if !person => {
+                let button = if name == "canvas.sim_home" { "home" } else { a["button"].as_str().unwrap_or_default() };
+                return self.run_operation(&id, device::Operation::Press { button: button.into() }, window, cx);
+            }
             "canvas.sim_shutdown" => {
                 let close = match &a["close"] {
                     Value::Null => false,
@@ -599,6 +659,10 @@ impl AppWindow {
                 };
                 let result = match name {
                     "canvas.sim_home" => { screen.update(cx, |s, _| s.press("home", By::You)); Ok(json!({})) }
+                    "canvas.sim_press" => {
+                        let button = a["button"].as_str().unwrap_or_default();
+                        if screen.update(cx, |s, _| s.press(button, By::You)) { Ok(json!({})) } else { Err(format!("this device has no button {button:?}")) }
+                    }
                     "canvas.sim_screenshot" => screen.update(cx, |s, cx| s.screenshot(By::You, cx)).map(|p| json!({"path":p})),
                     "canvas.sim_record" => screen.update(cx, |s, cx| s.record(By::You, cx)).map(|p| json!({"path":p})),
                     "canvas.sim_pop" => { self.pop_sim(&id, &screen, window, cx); Ok(json!({})) }
@@ -613,33 +677,10 @@ impl AppWindow {
         self.answer(Ok(json!({})));
     }
 
-    /// `canopy pane devices`: every available simulator, listed off the UI thread and answered
-    /// through the held reply.
-    fn sim_devices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !sim::available() { return self.fail("Simulator panes need Xcode on macOS"); }
-        let Some(tx) = self.held_reply.take() else { return self.fail("canvas.sim_devices answers only canopy pane devices (an agent or script)") };
-        cx.spawn_in(window, async move |_, cx| {
-            let found = cx.background_executor().spawn(async { sim::devices() }).await;
-            let _ = tx.send(match found {
-                Ok(devices) => serde_json::to_value(Devices { devices: devices.iter().map(sim::Listing::from).collect() }).unwrap_or_default(),
-                Err(error) => json!({"error": error}),
-            });
-        }).detach();
-    }
-
-    /// The simulator picker: every available simulator, the current one checked, with Xcode's
-    /// version on top. Picking one points the pane at it, booting it.
+    /// Puts the pane back to the list of devices.
     fn sim_picker(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(view) = self.canvas_state.sims.get(id) else { return self.answer(Ok(json!({}))) };
-        let current = view.device.as_ref().map(|d| d.udid.as_str());
-        let mut items = vec![Item::heading(sim::xcode_version().unwrap_or_else(|| "Xcode".into()))];
-        for d in &view.devices {
-            let state = if d.booted { " · Booted" } else { "" };
-            items.push(Item::new(format!("{} · {}{state}", d.name, d.runtime), "canvas.pane_open", json!({"pane":id,"target":d.udid})).checked(Some(d.udid.as_str()) == current));
-        }
-        items.push(Item::new("Open Device Hub", "canvas.sim_hub", json!({})));
-        self.open_list_menu(items, None, window, cx);
-        self.answer(Ok(json!({})));
+        let result = self.point_sim(id, None, window, cx);
+        self.answer(result.map(|()| json!({})));
     }
 
     /// Resets the pane or sizes its device in canvas points. In and out step the drawn scale.
@@ -784,15 +825,13 @@ impl AppWindow {
         // Docked, the row under the tabs has these buttons.
         let show_controls = !state.doc.docked(id) && (state.bar_hover.as_ref() == Some(id) || state.selected.contains(id))
             && pane.sim().is_some_and(|udid| !udid.is_empty())
-            && view.is_some_and(|view| matches!(view.screen, Screen::Shot(_) | Screen::Loading)
+            && view.is_some_and(|view| matches!(view.screen, Screen::Shot(_) | Screen::Loading | Screen::Live)
                 && view.live.as_ref().is_none_or(|s| pane.sim() == Some(s.read(cx).device.udid.as_str())));
         if !show_controls {
             return send.map(|button| super::helper_bar::bar_shell(1.).child(button).occlude());
         }
-        let mut actions = sim_device_actions();
-        if self.sim_device(pane).is_some_and(|device| device.booted) {
-            actions.push(super::helper_bar::sim_shutdown_action(id));
-        }
+        let mut actions = sim_device_actions(pane);
+        if !self.is_phone(id) && self.sim_device(pane).is_some_and(|device| device.booted) { actions.push(super::helper_bar::sim_shutdown_action(id)); }
         // A pinned pane keeps its screen size (scale 1), so its bar does too.
         let s = bottom_bar_scale(layout.scale, layout.body[2], actions.len())?;
         let actions = self.sim_relabel(id, actions, cx);
@@ -804,33 +843,20 @@ impl AppWindow {
     pub(super) fn sim_bar(&self, id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.canvas_state.sims.get(id)?.live.as_ref()?;
         let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id)?;
-        let mut actions = sim_device_actions();
+        let mut actions = sim_device_actions(pane);
         actions.push(pane_actions(pane, None, false, None).into_iter().find(|a| a.command == "canvas.sim_pop")?);
         let actions = self.sim_relabel(id, actions, cx);
         Some(self.bar(id, actions, 1., false, cx).children(self.kept_annotation_send(id, cx)).into_any_element())
     }
 
-    /// `canopy pane tap|swipe|type|press`: an agent's input for a sim pane, in device points.
-    fn sim_input(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        #[cfg(not(target_os = "macos"))]
-        { let _ = (a, window, cx); return self.fail("Live simulators need macOS"); }
-        #[cfg(target_os = "macos")]
-        {
-            let Some(id) = a["pane"].as_str() else { return self.fail("canvas.sim_input needs pane") };
-            if !self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.sim().is_some()) { return self.fail(format!("{id} is not a simulator pane")); }
-            let Some(screen) = self.canvas_state.sims.get(id).and_then(|v| v.live.clone()) else {
-                return self.fail(format!("{id}: the simulator is not booted; boot it with canopy pane open {id} <udid>"));
-            };
-            let steps = match agent_steps(a, screen.read(cx).points()) { Ok(steps) => steps, Err(e) => return self.fail(e) };
-            screen.update(cx, |s, cx| s.agent(steps, cx));
-            let _ = window;
-            self.answer(Ok(json!({})));
-        }
-    }
-
     /// A sim pane's whole body as the canvas card and the panel draw it: the device, Annotate, and
     /// the bottom bar of device actions.
     pub(super) fn sim_card_body(&self, card: &canvas::Pane, layout: canophy::Layout, cx: &mut Context<Self>) -> AnyElement {
+        let body = self.sim_device_body(card, layout, cx);
+        match self.sim_explainer(card, cx) { Some(line) => div().relative().size_full().child(body).child(line).into_any_element(), None => body }
+    }
+
+    fn sim_device_body(&self, card: &canvas::Pane, layout: canophy::Layout, cx: &mut Context<Self>) -> AnyElement {
         #[cfg(target_os = "macos")]
         let has_row = self.has_device_row(card, cx);
         #[cfg(target_os = "macos")]
@@ -869,7 +895,7 @@ impl AppWindow {
     fn has_device_row(&self, pane: &canvas::Pane, cx: &App) -> bool {
         self.canvas_state.annotations.contains_key(&pane.id) ||
             self.canvas_state.sims.get(&pane.id).is_some_and(|view|
-                view.popped.is_none() && matches!(view.screen, Screen::Shot(_) | Screen::Loading) &&
+                view.popped.is_none() && matches!(view.screen, Screen::Shot(_) | Screen::Loading | Screen::Live) &&
                     view.live.as_ref().is_none_or(|screen| pane.sim() == Some(screen.read(cx).device.udid.as_str())))
     }
 
@@ -886,23 +912,18 @@ impl AppWindow {
     /// The body of a sim pane: its device, or what stands in for it.
     pub(super) fn sim_body(&self, card: &canvas::Pane, cx: &mut Context<Self>) -> AnyElement {
         let id = card.id.clone();
-        let name = self.sim_device(card).map_or("the simulator".to_owned(), |d| d.name.clone());
+        let phone = self.is_phone(&id);
+        let name = self.sim_device(card).map_or(if phone { "the phone" } else { "the simulator" }.to_owned(), |d| d.name.clone());
         let center = || div().size_full().flex().flex_col().items_center().justify_center().gap(px(12.)).p(px(16.)).bg(c("canvas"));
         let note = |text: String| div().text_center().text_color(c("muted-foreground")).child(text);
-        let button = |label: &'static str, cx: &mut Context<Self>, action: fn(&mut Self, &str, &mut Window, &mut Context<Self>)| {
-            let id = id.clone();
-            div().id(SharedString::from(format!("sim-{id}-{label}"))).role(gpui::Role::Button).aria_label(label)
-                .px(px(12.)).py(px(4.)).rounded(px(ui::RADIUS_SM)).border_1().border_color(c("border")).cursor_pointer()
-                .hover(|d| d.bg(c("hover"))).child(label)
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, window, cx| action(this, &id, window, cx)))
-        };
+        let button = |label: &'static str, cx: &mut Context<Self>, action: fn(&mut Self, &str, &mut Window, &mut Context<Self>)| phone_button(&id, label, cx, action);
+        let another = |cx: &mut Context<Self>| button("Choose another", cx, |this, id, w, cx| { let _ = this.point_sim(id, None, w, cx); });
         if card.sim().is_some_and(|udid| self.canvas_state.shutting_down_sims.contains(udid)) {
             return center().child(note("Shutting down…".into())).into_any_element();
         }
         let Some(view) = self.canvas_state.sims.get(&id) else { return center().into_any_element() };
         #[cfg(target_os = "macos")]
-        if let Some(screen) = view.live.as_ref().filter(|_| matches!(view.screen, Screen::Shot(_) | Screen::Loading)) {
+        if let Some(screen) = view.live.as_ref().filter(|_| matches!(view.screen, Screen::Shot(_) | Screen::Loading | Screen::Live)) {
             if view.popped.is_some() {
                 return center().child(note(format!("{name} is in its own window"))).child(button("Bring back", cx, |this, id, w, cx| {
                     if let Some(screen) = this.canvas_state.sims.get(id).and_then(|v| v.live.clone()) { this.pop_sim(id, &screen, w, cx); }
@@ -912,25 +933,14 @@ impl AppWindow {
         }
         match &view.screen {
             Screen::Shot(image) => center().p(px(8.)).child(img(image.clone()).size_full().object_fit(gpui::ObjectFit::Contain)).into_any_element(),
-            Screen::Loading => center().into_any_element(),
-            Screen::Booting => center().child(note(format!("Opening {name}…"))).into_any_element(),
+            Screen::Loading | Screen::Live => center().into_any_element(),
+            Screen::Booting => center().child(note(format!("{} {name}…", if phone { "Connecting" } else { "Opening" }))).into_any_element(),
+            Screen::Killed(say) => center().child(note(say.clone())).child(button("Unlock", cx, |this, id, w, cx| this.run("canvas.sim_control", json!({"pane": id, "to": "unlock"}), w, cx))).into_any_element(),
             Screen::Off => center().child(note(format!("{name} is shut down"))).child(button("Boot", cx, |this, id, w, cx| this.refresh_sim(id, true, w, cx))).into_any_element(),
-            Screen::Gone => center().child(note("This simulator no longer exists".into())).child(button("Choose another", cx, |this, id, w, cx| { let _ = this.point_sim(id, None, w, cx); })).into_any_element(),
-            Screen::NoXcode => center().child(note("Simulator panes need Xcode on macOS".into())).into_any_element(),
-            Screen::Failed(error) => center().child(note(error.clone())).child(button("Try again", cx, |this, id, w, cx| this.refresh_sim(id, false, w, cx))).into_any_element(),
-            Screen::Pick(devices) if devices.is_empty() => center().child(note("No simulators. Add one in Xcode's Device Hub.".into())).into_any_element(),
-            Screen::Pick(devices) => div().id(SharedString::from(format!("sim-{id}-list"))).size_full().overflow_y_scroll().p(px(4.)).bg(c("canvas"))
-                .children(devices.iter().map(|d| {
-                    let (pane, udid) = (id.clone(), d.udid.clone());
-                    div().id(SharedString::from(format!("sim-{id}-{}", d.udid))).role(gpui::Role::Button).aria_label(d.name.clone())
-                        .flex().flex_col().px(px(8.)).py(px(6.)).rounded(px(ui::RADIUS_SM)).cursor_pointer().hover(|s| s.bg(c("hover")))
-                        .child(div().text_ellipsis().child(d.name.clone()))
-                        .child(div().text_size(px(12.)).text_color(c("muted-foreground")).child(if d.booted { format!("{} · Booted", d.runtime) } else { d.runtime.clone() }))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            if let Err(e) = this.point_sim(&pane, Some(Target::Udid(udid.clone())), window, cx) { this.command_error("Choose simulator", &e, window, cx); }
-                        }))
-                })).into_any_element(),
+            Screen::Gone => center().child(note("This simulator no longer exists".into())).child(another(cx)).into_any_element(),
+            Screen::NoXcode => center().child(note("Simulators need Xcode on macOS".into())).child(another(cx)).into_any_element(),
+            Screen::Failed(error) => center().child(note(error.clone())).child(button("Try again", cx, |this, id, w, cx| this.refresh_sim(id, false, w, cx))).children(phone.then(|| another(cx))).into_any_element(),
+            Screen::Pick(devices) => self.device_picker(&id, devices, cx),
         }
     }
 
@@ -975,7 +985,7 @@ impl AppWindow {
             if let Some([w, h]) = screen.points() { attrs.push(("points", format!("{w}x{h}"))); }
             if let Some(r) = &screen.recording { attrs.push(("recording", r.path.to_string_lossy().into_owned())); }
             if !screen.log.is_empty() { extra = format!("\n\nRecent activity (local time):\n{}", screen.log.iter().map(|l| format!("- {l}")).collect::<Vec<_>>().join("\n")); }
-            extra.push_str(&format!("\n\nDrive it in device points (0,0 is the top left): canopy pane tap {id} <x> <y>, canopy pane swipe {id} <x1> <y1> <x2> <y2> [ms], canopy pane type {id} <text>, canopy pane press {id} home|lock|siri|volume-up|volume-down|action."));
+            extra.push_str(&format!("\n\nDrive it in device points (0,0 is the top left): canopy pane tap {id} <x> <y>, canopy pane swipe {id} <x1> <y1> <x2> <y2> [ms], canopy pane type {id} <text>, canopy pane press {id} {}. canopy device tools lists what you may do.", screen.buttons().join("|")));
         }
         let _ = cx;
         if let Some(d) = device { attrs.extend([("name", d.name.clone()), ("runtime", d.runtime.clone()), ("state", (if d.booted { "booted" } else { "shutdown" }).to_owned())]); }
@@ -983,52 +993,15 @@ impl AppWindow {
         let body = match (udid.is_empty(), device, png.is_empty()) {
             _ if let Some(Screen::Failed(error)) = view.map(|v| &v.screen) => format!("The last refresh failed: {error}"),
             _ if matches!(view.map(|v| &v.screen), Some(Screen::Loading | Screen::Booting)) => "Refreshing; read again in a moment.".to_owned(),
-            (true, ..) => "No simulator picked yet.".to_owned(),
+            _ if let Some(Screen::Killed(_)) = view.map(|v| &v.screen) => "The user cut this device off.".to_owned(),
+            (true, ..) => "No device picked yet.".to_owned(),
             (_, None, _) => "The simulator is not available.".to_owned(),
             (_, Some(d), false) => format!("{} ({}). The screenshot file shows its screen.{extra}", d.name, d.runtime),
+            (_, Some(d), true) if Id::parse(udid).platform() == Some(Platform::Android) => format!("{} ({}) is a real phone. Its screen is not live yet: canopy device see --pane {id} waits for it.", d.name, d.runtime),
             (_, Some(d), true) => format!("{} ({}) has no screenshot yet. Boot it and show it with: canopy pane open {id} {udid}", d.name, d.runtime),
         };
         let attrs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
         canvas::envelope(id, "sim", &attrs, &body)
-    }
-}
-
-/// An agent's input request as steps, checked against the screen size in points.
-#[cfg(target_os = "macos")]
-fn agent_steps(a: &Value, points: Option<[f32; 2]>) -> Result<Vec<AgentStep>, String> {
-    use crate::sim_live::Input;
-    let [w, h] = points.ok_or("the screen size is not known yet; try again in a moment")?;
-    let num = |key: &str| a[key].as_f64().ok_or_else(|| format!("canvas.sim_input: {key} must be a number"));
-    let at = |x: f64, y: f64| -> Result<[f64; 2], String> {
-        if !(0.0..=w as f64).contains(&x) || !(0.0..=h as f64).contains(&y) { return Err(format!("({x}, {y}) is outside the {w}x{h} point screen")); }
-        Ok([x / w as f64, y / h as f64])
-    };
-    match a["action"].as_str().unwrap_or_default() {
-        "tap" => {
-            let (x, y) = (num("x")?, num("y")?);
-            let p = at(x, y)?;
-            Ok(vec![AgentStep::Input(Input::Gesture { ms: 60, from: p, to: p }), AgentStep::Note(format!("tapped ({x}, {y})"))])
-        }
-        "swipe" => {
-            let (x1, y1, x2, y2) = (num("x1")?, num("y1")?, num("x2")?, num("y2")?);
-            let (from, to) = (at(x1, y1)?, at(x2, y2)?);
-            let ms = a["ms"].as_u64().unwrap_or(300).clamp(50, 5000);
-            Ok(vec![AgentStep::Input(Input::Gesture { ms, from, to }), AgentStep::Note(format!("swiped from ({x1}, {y1}) to ({x2}, {y2}) in {ms} ms"))])
-        }
-        "type" => {
-            let text = a["text"].as_str().filter(|t| !t.is_empty()).ok_or("canvas.sim_input: type needs text")?;
-            let (_, skipped) = crate::sim_live::type_text(text);
-            if skipped > 0 { return Err(format!("{skipped} characters can't be typed on a US hardware keyboard; paste them instead")); }
-            Ok(vec![AgentStep::Type(text.to_owned())])
-        }
-        "press" => {
-            let button = a["button"].as_str().unwrap_or_default();
-            if !crate::sim_live::BUTTONS.iter().any(|(n, ..)| *n == button) {
-                return Err(format!("unknown button {button:?}; use one of: {}", crate::sim_live::BUTTONS.iter().map(|b| b.0).collect::<Vec<_>>().join(", ")));
-            }
-            Ok(vec![AgentStep::Press(button.to_owned())])
-        }
-        other => Err(format!("canvas.sim_input: unknown action {other:?} (tap, swipe, type or press)")),
     }
 }
 
@@ -1054,7 +1027,7 @@ impl Render for SimWindow {
 #[cfg(test)]
 #[cfg(target_os = "macos")]
 mod tests {
-    use super::{AgentStep, agent_steps, bottom_bar_scale, device_room, sim_pane_size};
+    use super::{AgentStep, agent::{flat_operation, live_steps}, bottom_bar_scale, device, device_room, sim_pane_size};
     use crate::sim_live::{Input, fit};
     use serde_json::json;
 
@@ -1100,14 +1073,20 @@ mod tests {
     #[test]
     fn agent_points_map_to_the_screen() {
         let pts = Some([402., 874.]);
-        let tap = agent_steps(&json!({"action":"tap","x":201,"y":437}), pts).unwrap();
-        assert_eq!(inputs(&tap), [Input::Gesture { ms: 60, from: [0.5, 0.5], to: [0.5, 0.5] }]);
-        assert_eq!(agent_steps(&json!({"action":"tap","x":500,"y":10}), pts).err().unwrap(), "(500, 10) is outside the 402x874 point screen");
-        let swipe = agent_steps(&json!({"action":"swipe","x1":0,"y1":0,"x2":402,"y2":874,"ms":100}), pts).unwrap();
-        assert_eq!(inputs(&swipe), [Input::Gesture { ms: 100, from: [0., 0.], to: [1., 1.] }]);
-        assert!(agent_steps(&json!({"action":"type","text":"héllo"}), pts).unwrap_err().starts_with("1 characters"));
-        assert!(agent_steps(&json!({"action":"press","button":"menu"}), pts).unwrap_err().starts_with("unknown button"));
-        assert!(agent_steps(&json!({"action":"tap","x":1,"y":1}), None).is_err());
+        let steps = |a, phone, buttons: &[&str], pts| {
+            let op = flat_operation(&a)?;
+            let at = match &op { device::Operation::Tap { at: device::Spot::At { x, y } } => Some([*x, *y]), _ => None };
+            live_steps(&op, at, pts, phone, buttons).map(|s| s.0)
+        };
+        let ios = |a| steps(a, false, &["home"], pts);
+        assert_eq!(inputs(&ios(json!({"pane":"p1","action":"tap","x":201,"y":437})).unwrap()), [Input::Gesture { ms: 60, from: [0.5, 0.5], to: [0.5, 0.5] }]);
+        assert_eq!(ios(json!({"action":"tap","x":500,"y":10})).err().unwrap(), "(500, 10) is outside the 402x874 point screen");
+        assert_eq!(inputs(&ios(json!({"action":"swipe","x1":0,"y1":0,"x2":402,"y2":874,"ms":100})).unwrap()), [Input::Gesture { ms: 100, from: [0., 0.], to: [1., 1.] }]);
+        assert!(ios(json!({"action":"type","text":"héllo"})).err().unwrap().starts_with("1 characters"));
+        assert!(steps(json!({"action":"type","text":"héllo"}), true, &[], pts).is_ok(), "a phone takes any language");
+        assert!(ios(json!({"action":"press","button":"menu"})).err().unwrap().starts_with("unknown button"));
+        assert!(steps(json!({"action":"press","button":"back"}), true, &["home", "back"], pts).is_ok());
+        assert!(steps(json!({"action":"tap","x":1,"y":1}), false, &[], None).is_err());
     }
 }
 
