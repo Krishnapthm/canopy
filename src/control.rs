@@ -151,7 +151,8 @@ fn gone(stream: &UnixStream) -> bool {
 fn gone(_: &UnixStream) -> bool { false }
 
 /// Runs a `canopy run` list: the window checks all of it, then each step is an ordinary request from
-/// the same process, so it is permission checked like `canopy do`. The first error stops it.
+/// the same process, so it is permission checked like `canopy do`. The first error stops it. With
+/// `script` (`--js`, one step at a time) the reply also says how long the window worked.
 fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Option<Vec<u32>>, cmd: Value) {
     let ask = |mut request: Value, timeout: Duration, slow: bool| {
         for key in ["caller", "build"] {
@@ -164,10 +165,14 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
     let send = |reply: Value| write_reply(&stream, reply, |tell| {
         if tx.send_blocking(Request::Tell(tell)).is_err() { tracing::warn!("the window closed before the answer was typed"); }
     });
-    let (mut plan, _) = ask(json!({"run_check": cmd["run"]}), Duration::from_secs(10), false);
+    let script = cmd.get("script");
+    let mut check = json!({"run_check": cmd["run"]});
+    if let Some(script) = script { check["script"] = script.clone(); }
+    let (mut plan, _) = ask(check, Duration::from_secs(10), false);
     let (Some(run), Ok(steps)) = (plan["run"].as_str().map(str::to_owned), serde_json::from_value::<Vec<crate::run::Step>>(plan["steps"].take())) else { return send(plan) };
     let limit = plan["timeout"].as_u64().unwrap_or(60);
-    let mut left = Duration::from_secs(limit);
+    let allowed = script.and_then(|s| s["left_ms"].as_u64()).map_or(Duration::MAX, Duration::from_millis).min(Duration::from_secs(limit));
+    let mut left = allowed;
     let (mut made, mut out, mut failed, mut tell) = (vec![], vec![], false, None);
     for step in &steps {
         let mut row = json!({"do": step.verb});
@@ -210,14 +215,21 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
     }
     let mut result = json!({"run": run, "ok": !failed, "steps": out});
     if failed { result["note"] = json!("finished steps stay done"); }
-    ask(json!({"run_record": result}), Duration::from_secs(5), false);
+    let mut record = json!({"run_record": result});
+    if let Some(script) = script { record["script"] = script.clone(); }
+    ask(record, Duration::from_secs(5), false);
+    if script.is_some() {
+        result["timeout"] = json!(limit);
+        result["worked_ms"] = json!((allowed - left).as_millis() as u64);
+    }
     if let Some(tell) = tell { result["tell"] = tell; }
     send(result);
 }
 
-/// `canopy run`: sends the list and waits for the whole result, however long the user takes to answer.
-pub fn run(steps: Value) -> Result<Value, String> {
-    let (reply, mismatch) = exchange(&with_caller(&json!({"run": steps}), proven_caller()?), Duration::from_secs(86_400))?;
+/// `canopy run`: sends a `run` request and waits for the whole result, however long the user takes
+/// to answer.
+pub fn run(request: &Value) -> Result<Value, String> {
+    let (reply, mismatch) = exchange(&with_caller(request, proven_caller()?), Duration::from_secs(86_400))?;
     if let Some(warning) = mismatch { eprintln!("canopy: {warning}"); }
     Ok(reply)
 }
@@ -731,6 +743,30 @@ mod tests {
         assert_eq!(seen[1]["args"], json!({"pane": "p4"}));
         assert!(seen.iter().all(|c| c["caller"] == "t1" && c["build"] == "b"), "{seen:?}");
         assert_eq!(seen.len(), 4, "three steps and the record: {seen:?}");
+    }
+
+    /// A script's step: the window sees its `script` field, and a spent budget runs nothing.
+    #[test]
+    fn a_script_step_keeps_to_the_time_left() {
+        let (client, server) = UnixStream::pair().unwrap();
+        let (tx, rx) = async_channel::unbounded();
+        let window = std::thread::spawn(move || {
+            let mut seen = vec![];
+            while let Ok(Request::Control { cmd, reply, .. }) = rx.recv_blocking() {
+                let _ = reply.send(json!({"run": "r1", "timeout": 60, "steps": [{"do": "list", "command": "canvas.pane_list", "args": {}}]}));
+                seen.push(cmd.clone());
+                if cmd.get("run_record").is_some() { break; }
+            }
+            seen
+        });
+        (&client).write_all(b"{\"run\":[],\"script\":{\"run\":\"r1\",\"left_ms\":0}}\n").unwrap();
+        serve(server, tx);
+        let result: Value = serde_json::from_str(&reply_to(&client)).unwrap();
+        assert!(result["steps"][0]["error"].as_str().unwrap().contains("run.timeout"), "{result}");
+        assert_eq!((&result["timeout"], &result["worked_ms"]), (&json!(60), &json!(0)));
+        let seen = window.join().unwrap();
+        assert_eq!(seen[0]["script"]["run"], "r1");
+        assert_eq!(seen.len(), 2, "the check and the record: {seen:?}");
     }
 
     #[test]

@@ -1099,6 +1099,7 @@ dependencies = [
  "proptest",
  "raw-window-handle",
  "roxmltree 0.21.1",
+ "rquickjs",
  "security-framework",
  "serde",
  "serde_json",

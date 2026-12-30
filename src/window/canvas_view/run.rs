@@ -55,6 +55,19 @@ struct Expect {
     _timer: Option<Task<()>>,
 }
 
+/// Adds a result to what a run already has: a script's steps arrive one at a time.
+fn append(kept: &mut Value, mut more: Value) {
+    if kept.is_null() {
+        *kept = more;
+        return;
+    }
+    if let (Some(rows), Some(new)) = (kept["steps"].as_array_mut(), more["steps"].as_array_mut()) { rows.append(new); }
+    if more["ok"] != true {
+        kept["ok"] = json!(false);
+        kept["note"] = more["note"].take();
+    }
+}
+
 fn cut(value: &mut Value) {
     match value {
         Value::String(s) if s.len() > KEPT_TEXT => {
@@ -119,8 +132,19 @@ impl AppWindow {
 
     /// The whole list before any of it runs: names, types, `$n`, the panes it names and the
     /// permission rules, asking nobody and telling nobody. `{problems}`, or the steps to run.
-    pub(in crate::window) fn run_check(&mut self, list: &Value, source: &Source) -> Value {
+    /// `script` marks a `--js` step, which may join a run of the caller's.
+    pub(in crate::window) fn run_check(&mut self, list: &Value, source: &Source, script: Option<&Value>) -> Value {
         if !self.person.run_enabled { return json!({"problems": ["canopy run is off (run.enabled = false)"]}); }
+        let script: Option<run::Script> = match script.map(|s| serde_json::from_value(s.clone())).transpose() {
+            Ok(script) => script,
+            Err(error) => return json!({"problems": [format!("bad script request: {error}")]}),
+        };
+        if script.is_some() && !self.person.run_js { return json!({"problems": ["canopy run --js is off (run.js = false)"]}); }
+        let joins = script.and_then(|s| s.run);
+        let owned = |run: &Run, id: &str| run.id == id && run.owner.as_deref() == source.terminal();
+        if let Some(id) = &joins && !self.runs.log.iter().any(|r| owned(r, id)) {
+            return json!({"problems": [format!("no run {id} of yours to add to")]});
+        }
         let steps = match run::parse(list, source.terminal(), &|id| self.target_kind(id)) {
             Ok(steps) => steps,
             Err(error) => return json!({"problems": [error]}),
@@ -146,7 +170,15 @@ impl AppWindow {
             if let Some(problem) = problem { problems.push(format!("step {} ({verb}): {problem}", i + 1)); }
             if let Ok(step) = step { checked.push(step); }
         }
-        if !problems.is_empty() { return json!({"problems": problems}); }
+        if !problems.is_empty() {
+            // A script's refused step is still part of its run.
+            if let Some(run) = joins.and_then(|id| self.runs.log.iter_mut().find(|r| owned(r, &id))) {
+                let rows: Vec<Value> = problems.iter().map(|p| json!({"do": list[0]["do"], "error": p})).collect();
+                append(&mut run.result, json!({"run": run.id, "ok": false, "steps": rows, "note": "finished steps stay done"}));
+            }
+            return json!({"problems": problems});
+        }
+        if let Some(id) = joins { return json!({"run": id, "timeout": self.person.run_timeout, "steps": checked}); }
         self.runs.next += 1;
         let id = format!("r{}", self.runs.next);
         if self.runs.log.len() == KEPT { self.runs.log.pop_front(); }
@@ -157,8 +189,10 @@ impl AppWindow {
     /// Keeps a finished run's result, for the one that started it.
     pub(in crate::window) fn run_record(&mut self, result: &Value, source: &Source) -> Value {
         if let Some(run) = self.runs.log.iter_mut().find(|r| result["run"] == r.id.as_str() && r.owner.as_deref() == source.terminal()) {
-            run.result = result.clone();
-            cut(&mut run.result);
+            let mut more = result.clone();
+            cut(&mut more);
+            // shortcut: a script's run keeps up to 1,000 rows of cut text; bound the whole if that shows in memory.
+            append(&mut run.result, more);
         }
         json!({})
     }
@@ -351,7 +385,7 @@ mod tests {
                 {"do":"read","pane":"n1"},
                 {"do":"send","terminal":"t2","text":"hi"},
                 {"do":"close","pane":"gone"},
-            ]), &agent);
+            ]), &agent, None);
             let problems: Vec<&str> = checked["problems"].as_array().unwrap().iter().map(|p| p.as_str().unwrap()).collect();
             assert_eq!(problems.len(), 2, "{problems:?}");
             assert!(problems[0].starts_with("step 2 (send): agent.send: t1 may not send t2"), "{problems:?}");
@@ -362,19 +396,33 @@ mod tests {
             assert!(refused["error"].as_str().unwrap().contains("Ask the user to wire"), "{refused}");
 
             // A good list: the run is the caller's, and `$n` steps wait for theirs.
-            let plan = this.run_check(&json!([{"do":"open","kind":"terminal"},{"do":"send","terminal":"$1","text":"ls"}]), &agent);
+            let plan = this.run_check(&json!([{"do":"open","kind":"terminal"},{"do":"send","terminal":"$1","text":"ls"}]), &agent, None);
             assert_eq!(plan["run"], "r1", "{plan}");
             assert_eq!(plan["steps"][0]["command"], "tab.new");
             assert_eq!(this.run_show("r1", &agent)["error"], "r1 is still running");
             this.run_record(&json!({"run":"r1","ok":true}), &Source::Agent("t2".into()));
             assert_eq!(this.run_show("r1", &agent)["error"], "r1 is still running", "another agent cannot write it");
-            this.run_record(&json!({"run":"r1","ok":true}), &agent);
+            this.run_record(&json!({"run":"r1","ok":true,"steps":[]}), &agent);
             assert_eq!(this.run_show("r1", &agent)["ok"], true);
             assert_eq!(this.last_run("t1").unwrap()["run"], "r1");
             assert!(this.run_show("r1", &Source::Agent("t2".into()))["error"].is_string());
             assert_eq!(this.run_show("r1", &Source::User(None))["ok"], true);
+            // A script's steps join its run; nobody else's.
+            let step = json!([{"do":"list"}]);
+            let script = json!({"run": "r1", "left_ms": 1000});
+            assert_eq!(this.run_check(&step, &agent, Some(&script))["run"], "r1");
+            this.run_record(&json!({"run":"r1","ok":true,"steps":[{"do":"list"}]}), &agent);
+            let other = this.run_check(&step, &Source::Agent("t2".into()), Some(&script));
+            assert_eq!(other["problems"][0], "no run r1 of yours to add to");
+            this.run_check(&json!([{"do":"close","pane":"gone"}]), &agent, Some(&script));
+            let kept = this.run_show("r1", &agent);
+            assert_eq!(kept["ok"], false, "{kept}");
+            assert!(kept["steps"][1]["error"].as_str().unwrap().contains("no pane gone"), "{kept}");
+            this.person.run_js = false;
+            assert!(this.run_check(&step, &agent, Some(&script))["problems"][0].as_str().unwrap().contains("run.js"));
+            this.person.run_js = true;
             this.person.run_enabled = false;
-            assert!(this.run_check(&json!([]), &agent)["problems"][0].as_str().unwrap().contains("run.enabled"));
+            assert!(this.run_check(&json!([]), &agent, None)["problems"][0].as_str().unwrap().contains("run.enabled"));
             this.person.run_enabled = true;
 
             // True at once.

@@ -7175,6 +7175,16 @@ mod input_tests {
             assert_eq!(this.source(Some(&[902, 103]), None), Source::User(Some("t3".into())));
             assert_eq!(this.source(Some(&[903, 104]), None), agent("t1"), "a shell an agent started is the agent");
             assert_eq!(this.source(Some(&[903, 107]), None), agent("t1"), "one it opened through the window too");
+            // A terminal the window just started stays known while an older listing arrives, then goes.
+            this.live.insert("t8".into(), json!({"state":"live", "starting":true, "labels":{"canopy.starter":"t1"}}));
+            this.born.borrow_mut().insert("t8".into(), std::time::Instant::now());
+            let known = this.live.clone();
+            this.terminals_listed(json!({"terminals":[]}), window, cx);
+            assert!(this.live.contains_key("t8") && !this.live.contains_key("t1"));
+            this.born.borrow_mut().clear();
+            this.terminals_listed(json!({"terminals":[]}), window, cx);
+            assert!(!this.live.contains_key("t8"));
+            this.live = known;
             for (pids, why) in [(&[904, 105][..], "nobody knows who started it"), (&[905, 106], "a finished terminal"), (&[906, 7], "outside Canopy"), (&[], "the system did not say")] {
                 assert_eq!(this.source(Some(pids), Some("t3")), Source::Unknown, "{why}");
             }

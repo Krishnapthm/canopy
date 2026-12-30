@@ -603,6 +603,7 @@ person_settings! {
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
     run_enabled: bool = true, "run" => "Let `canopy run` run a list of steps. Each step is permission checked as if run alone.";
     run_timeout: u32 = 60, "run" => "Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count.";
+    run_js: bool = true, "run" => "Let `canopy run --js` run a script that makes steps. Each step is permission checked as if run alone.";
     run_activity: RunActivity = RunActivity::Pill, "run" => "What shows when an agent's run ends: pill (on its pane, a click lists the steps), toast (only while you are not looking at that pane) or off.";
     memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
     memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";

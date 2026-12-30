@@ -2538,6 +2538,12 @@ impl AppWindow {
                 live.insert(a.to_owned(), Value::Object(obj.clone()));
             }
         }
+        // A listing asked for before a terminal started does not know it yet; its own start brings another.
+        for (addr, record) in &self.live {
+            if record["starting"] == true && self.born.borrow().get(addr).is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+                live.entry(addr.clone()).or_insert_with(|| record.clone());
+            }
+        }
         let previous = std::mem::replace(&mut self.live, live);
         self.close_stale_asks(window, cx);
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
@@ -3087,6 +3093,8 @@ impl AppWindow {
         })
         .map_err(|e| format!("cannot start a terminal: {e:#}"))?;
         self.born.borrow_mut().insert(addr.clone(), Instant::now());
+        // Known at once, with whose it is: the next request may name it before the core lists it.
+        self.live.entry(addr.clone()).or_insert_with(|| json!({"address": addr, "state": "live", "starting": true, "labels": labels}));
         // Follow the launch folder until the first live folder report arrives.
         if !cwd.is_empty() {
             self.cwds.insert(addr.clone(), cwd.clone());
@@ -4999,13 +5007,22 @@ impl AppWindow {
         if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
         // `canopy run` (control.rs): the check before a list runs, its result, and reading it back.
         if let Some(steps) = cmd.get("run_check") {
-            let plan = self.run_check(steps, &source);
-            if let Source::Agent(terminal) = &source && plan["run"].is_string() { self.run_activity(terminal, None, window, cx); }
+            let script = cmd.get("script");
+            let plan = self.run_check(steps, &source, script);
+            let begins = plan["run"].is_string() && script.is_none_or(|s| s["run"].is_null());
+            if let Source::Agent(terminal) = &source && begins { self.run_activity(terminal, None, window, cx); }
             return plan;
         }
         if let Some(result) = cmd.get("run_record") {
-            if let Source::Agent(terminal) = &source { self.run_activity(terminal, Some(result), window, cx); }
-            return self.run_record(result, &source);
+            let kept = self.run_record(result, &source);
+            // A script's steps come one at a time, then an empty list ends it: it shows once, whole.
+            let ended = result["steps"].as_array().is_some_and(Vec::is_empty);
+            let shown = match cmd.get("script") {
+                None => Some(result.clone()),
+                Some(_) => ended.then(|| self.run_show(result["run"].as_str().unwrap_or_default(), &source)),
+            };
+            if let (Source::Agent(terminal), Some(shown)) = (&source, shown) { self.run_activity(terminal, Some(&shown), window, cx); }
+            return kept;
         }
         if let Some(id) = cmd.get("run_show").and_then(Value::as_str) { return self.run_show(id, &source); }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
