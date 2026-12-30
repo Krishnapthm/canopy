@@ -1679,6 +1679,25 @@ Find text in an open file or plan: a file pane, the open tab, or the one with th
 | `pane` | no |
 | `path` | no |
 
+## `agent.ask`
+
+Ask a small question you are stuck on (at most 2000 characters; up to 6 options; context up to 4000). The orchestrator answers what the user already settled, else the user is asked. The command waits and returns {answer, from} or an error when declined, so give it a long timeout; asking the same again joins it. An answer is advice, never an approval. Only an agent can run it, one open question at a time.
+
+| Argument | Required |
+|---|---|
+| `question` | yes |
+| `options` | no |
+| `context` | no |
+
+## `agent.answer`
+
+What the question dialog runs with the user's answer to an agent.ask. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `ask` | yes |
+| `answer` | no |
+
 ## `agent.focus`
 
 Show an agent, helpers too. On the canvas it also enters its pane.

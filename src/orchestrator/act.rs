@@ -759,6 +759,8 @@ impl Action {
         match origin {
             Origin::Typed => false,
             Origin::Spoken => destroys || self.recipients() >= MANY,
+            // No tool runs in a relayed question's turn.
+            Origin::Relay => true,
             Origin::Report => destroys || !matches!(self, Action::Message { .. } | Action::Wire { .. }),
         }
     }

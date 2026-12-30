@@ -120,7 +120,7 @@ fn answer_to(asker: &Asker, about: &str, result: Option<Value>) -> Value {
 }
 
 /// `text` on one line of plain text, cut at `max` characters with `…`.
-fn plain(text: &str, max: usize) -> String {
+pub(super) fn plain(text: &str, max: usize) -> String {
     // Controls and the invisible characters that reorder or hide text.
     let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
     let mut out: String = text.chars().take(max).map(|c| if hidden(c) { '?' } else { c }).collect();
@@ -275,6 +275,8 @@ impl AppWindow {
     /// checks a whole list with it. The bool: an ordinary agent must ask the user first. Err: why
     /// it never runs, and whether the user is told.
     pub(in crate::window) fn may_run(&self, caller: &str, name: &str, args: &Value) -> Result<(tier::Effect, bool), (String, bool)> {
+        // Asking a question is itself a question: it never needs a yes first.
+        if name == "agent.ask" { return Ok((tier::Effect::Creates, false)); }
         // Holds with the orchestrator off too: starting a program is never a tier's to grant.
         if let Some(error) = start_refusal(args, installed_agents) { return Err((error, true)); }
         // A mod's own command says nothing about itself: it counts as a change.
@@ -302,7 +304,7 @@ impl AppWindow {
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
         // The chat's own brain does not come this way: its two tools are checked in src/orchestrator.
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
-        if !self.live.get(caller).is_some_and(is_agent) { return None; }
+        if !self.live.get(caller).is_some_and(is_agent) || name == "agent.ask" { return None; }
         let (effect, ask) = match self.may_run(caller, name, args) {
             Ok(allowed) => allowed,
             Err((error, false)) => return Some(json!({"error": error})),
@@ -533,6 +535,14 @@ impl AppWindow {
         self.hold_ask(id, window, cx)
     }
 
+    /// Puts an agent's own question (quiet.rs) in the same one-at-a-time line.
+    pub(super) fn queue_question(&mut self, id: String, asker: Asker, spec: Value, window: &mut Window, cx: &mut Context<Self>) {
+        let ask = Ask { reply: None, asker, about: "agent.ask".into(), request: ("agent.ask".into(), Value::Null), waits: 0, agent: None };
+        self.asks.insert(id.clone(), ask);
+        self.ask_queue.push_back((id, spec));
+        self.show_next_ask(window, cx);
+    }
+
     /// One question at a time: opens the oldest waiting one once none is up, and tells the dialog
     /// how many wait behind it. A question no longer asked (answered, or its agent gone) is skipped.
     pub(in crate::window) fn show_next_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -546,6 +556,7 @@ impl AppWindow {
 
     /// A question closed without a yes: a no, except that a declined reuse opens a new pane.
     pub(in crate::window) fn ask_closed(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        if ask.request.0 == "agent.ask" { return self.question_declined(&ask.asker); }
         if !ask.agent.as_ref().is_some_and(|a| a.reuse.is_some()) { return self.answer_ask(ask, None, window, cx); }
         // After the dialog is gone.
         cx.defer_in(window, |this, window, cx| this.run_for_asker(ask, false, window, cx));
@@ -693,13 +704,15 @@ impl AppWindow {
 
     /// Closes the dialogs of agents that are gone: nothing they asked for runs.
     pub(in crate::window) fn close_stale_asks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_stale_questions();
         let stale: Vec<String> = self.asks.iter().filter(|(_, ask)| !ask.asker.is_outside() && !self.live.get(&ask.asker.terminal).is_some_and(|r| ask.asker.still_in(r))).map(|(id, _)| id.clone()).collect();
         for id in stale {
             // Taken first: closing the dialog must not answer it.
             let Some(ask) = self.asks.remove(&id) else { continue };
             if let Some(reply) = &ask.reply { let _ = reply.send(json!({"error": "the agent that asked is gone; nothing was run", "approved": false})); }
             self.close_overlay(&id, window, cx);
-            self.toast(Toast { title: format!("Closed a question about {}", ask.request.0), body: Some("The agent that asked is gone. Nothing was run.".into()), level: Level::Info, action: None }, window, cx);
+            let about = if ask.request.0 == "agent.ask" { "Closed an agent's question".to_owned() } else { format!("Closed a question about {}", ask.request.0) };
+            self.toast(Toast { title: about, body: Some("The agent that asked is gone. Nothing was run.".into()), level: Level::Info, action: None }, window, cx);
         }
         // A waiting one that went leaves the count, and the next one may show.
         self.show_next_ask(window, cx);

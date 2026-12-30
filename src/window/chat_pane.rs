@@ -344,6 +344,8 @@ impl AppWindow {
 
     /// Stops the turn: its list, the question or card that waits, and the brain's own work.
     fn chat_stop(&mut self, cx: &mut Context<Self>) {
+        // A relayed question goes to the user instead.
+        self.chat.end_relay();
         self.chat.stop_act();
         let asked = self.chat.stop_ask();
         self.chat_send(asked, cx);
@@ -662,6 +664,8 @@ impl AppWindow {
         // The running agent has the instructions it started with: edited ones need a new start,
         // which resumes the thread.
         if self.chat.is_live() && !self.chat.running() && notes.section() != self.chat.notes { self.chat.cool(); }
+        // The user wins over a relayed question, which goes to them.
+        self.chat.end_relay();
         self.chat.drop_stale(profiles, &self.person);
         if !self.chat.is_live()
             && let Err(e) = self.chat_start(profiles, window, cx)
@@ -889,7 +893,7 @@ impl AppWindow {
 
     /// Appends the finished turns to the trace files off the UI thread. A full disk or an
     /// unwritable folder is told once; the chat goes on.
-    fn chat_write_trace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::window) fn chat_write_trace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let batches = self.chat.trace.take();
         if batches.is_empty() { return; }
         let write = cx.background_executor().spawn(async move { batches.iter().try_for_each(|b| b.write()) });

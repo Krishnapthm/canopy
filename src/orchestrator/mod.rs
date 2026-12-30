@@ -6,6 +6,8 @@
 
 mod act;
 mod instructions;
+mod relay;
+pub use relay::Asking;
 mod scene;
 
 pub use instructions::{FileWrite, Instructions, change_memory, changed_lines, dir as instructions_dir, edit as edit_instructions, plan as plan_instructions};

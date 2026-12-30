@@ -115,7 +115,7 @@ fn await_timed(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow
     let worked = started.elapsed();
     let answer = match first {
         Ok(first) if first["waiting"] == true => reply.recv_timeout(Duration::from_secs(MAX_ASK_WAIT + 5))
-            .unwrap_or_else(|_| json!({ "error": "the Canopy window closed before the user answered; nothing was run" })),
+            .unwrap_or_else(|_| json!({ "error": first["late"].as_str().unwrap_or("the Canopy window closed before the user answered; nothing was run") })),
         Ok(answer) => answer,
         Err(Timeout) if slow => json!({ "error": format!("no answer within {} s: a page or simulator may still be loading; canopy pane read shows where it is", timeout.as_secs()) }),
         Err(Timeout | Disconnected) => json!({ "error": "the window did not answer" }),
@@ -162,8 +162,8 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
         let _ = tx.send_blocking(Request::Control { cmd: request, from: from.clone(), reply: reply_tx });
         await_timed(&reply_rx, timeout, slow)
     };
-    let send = |reply: Value| write_reply(&stream, reply, |tell| {
-        if tx.send_blocking(Request::Tell(tell)).is_err() { tracing::warn!("the window closed before the answer was typed"); }
+    let send = |reply: Value| write_reply(&stream, reply, |unsent| {
+        if tx.send_blocking(unsent).is_err() { tracing::warn!("the window closed before the answer was read"); }
     });
     let script = cmd.get("script");
     let mut check = json!({"run_check": cmd["run"]});
@@ -174,7 +174,7 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
     let limit = plan["timeout"].as_u64().unwrap_or(60);
     let allowed = script.and_then(|s| s["left_ms"].as_u64()).map_or(Duration::MAX, Duration::from_millis).min(Duration::from_secs(limit));
     let mut left = allowed;
-    let (mut made, mut out, mut failed, mut tell) = (vec![], vec![], false, None);
+    let (mut made, mut out, mut failed, mut tell, mut unread) = (vec![], vec![], false, None, None);
     for step in &steps {
         let mut row = json!({"do": step.verb});
         if failed {
@@ -206,6 +206,7 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
         let mut reply = if reply.is_object() { reply } else { json!({"result": reply}) };
         if let Some(map) = reply.as_object_mut() {
             tell = map.remove("tell").or(tell);
+            unread = map.remove("unread").or(unread);
             // Still waiting for the user: the step has not run.
             if let Some(asked) = map.remove("asked") && !map.contains_key("error") { map.insert("error".into(), asked); map.insert("asked".into(), json!(true)); }
             failed = map.get("error").is_some_and(|e| !e.is_null());
@@ -224,6 +225,7 @@ fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Optio
         result["worked_ms"] = json!((allowed - left).as_millis() as u64);
     }
     if let Some(tell) = tell { result["tell"] = tell; }
+    if let Some(unread) = unread { result["unread"] = unread; }
     send(result);
 }
 
@@ -279,10 +281,13 @@ pub struct Tell {
 
 /// Writes the reply. `tell` in it is the user's answer to a question: when the command that
 /// asked is no longer there to read it, `send` hands it to the window, which types it.
-fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(Tell)) {
-    let tell = reply.as_object_mut().and_then(|map| map.remove("tell"));
+/// `unread` names the terminal of an `agent.ask` answer, which the window then keeps.
+fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(Request)) {
+    let mut take = |key: &str| reply.as_object_mut().and_then(|map| map.remove(key));
+    let (tell, unread) = (take("tell"), take("unread"));
     if stream.write_all(reply_line(reply).as_bytes()).is_ok() { return; }
-    if let Some(tell) = tell.and_then(|tell| serde_json::from_value(tell).ok()) { send(tell); }
+    if let Some(tell) = tell.and_then(|tell| serde_json::from_value(tell).ok()) { send(Request::Tell(tell)); }
+    else if let Some(terminal) = unread.as_ref().and_then(Value::as_str) { send(Request::Unread(terminal.to_owned())); }
 }
 
 /// Reads one request line: at most `max` bytes, and `time` in total from the first read, however
@@ -341,8 +346,8 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         }
         Err(e) => json!({ "error": format!("bad request: {e}") }),
     };
-    write_reply(&stream, reply, |tell| {
-        if tx.send_blocking(Request::Tell(tell)).is_err() { tracing::warn!("the window closed before the answer was typed"); }
+    write_reply(&stream, reply, |unsent| {
+        if tx.send_blocking(unsent).is_err() { tracing::warn!("the window closed before the answer was read"); }
     });
 }
 
@@ -645,8 +650,11 @@ mod tests {
         drop(there);
         let _ = here.shutdown(std::net::Shutdown::Write); // errors when the peer is already gone
         let mut told = None;
-        write_reply(&here, reply, |t| told = Some(t));
+        write_reply(&here, reply, |unsent| if let Request::Tell(t) = unsent { told = Some(t) });
         assert_eq!(told, Some(tell));
+        let mut unread = None;
+        write_reply(&here, json!({"answer": "a", "unread": "t1"}), |unsent| if let Request::Unread(t) = unsent { unread = Some(t) });
+        assert_eq!(unread.as_deref(), Some("t1"));
     }
 
     #[test]

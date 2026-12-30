@@ -474,6 +474,8 @@ pub struct AppWindow {
     asks: std::collections::HashMap<String, canvas_view::Ask>,
     /// Questions not shown yet, oldest first: their overlay id and dialog.
     ask_queue: std::collections::VecDeque<(String, Value)>,
+    /// Agents' own questions (`agent.ask`).
+    quiet: canvas_view::Quiet,
     /// Panes showing another terminal for now (pane → address), e.g. a sub-agent
     /// looked at in place of its parent. Not saved; the pane keeps its own.
     swapped: HashMap<String, String>,
@@ -675,6 +677,7 @@ impl AppWindow {
             warned_build: false,
             asks: Default::default(),
             ask_queue: Default::default(),
+            quiet: Default::default(),
             runs: Default::default(),
             activity: Default::default(),
             swapped: HashMap::new(),
@@ -3702,6 +3705,10 @@ impl AppWindow {
             "canvas.tile" => self.group_panes(window, cx),
             "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
+            "agent.ask" => self.agent_ask(a, window, cx),
+            "agent.answer" => {
+                if person { self.agent_answer(a, window, cx) } else { self.fail("only the user can answer an agent's question") }
+            }
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.send" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
@@ -4968,6 +4975,7 @@ impl AppWindow {
                 }
             }
             Request::Tell(tell) => self.tell(tell, window, cx),
+            Request::Unread(terminal) => self.quiet.unread(&terminal),
             Request::Control { cmd, from, reply } => {
                 self.held_reply = Some(reply);
                 let source = self.source(from.as_deref(), cmd["caller"].as_str().filter(|c| !c.is_empty()));

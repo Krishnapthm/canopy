@@ -569,7 +569,9 @@ person_settings! {
     orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role and pane list. Off: the role cannot be set, and every agent keeps to the rules in agents.confirm.";
     orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask.";
     orchestrator_allow: Vec<crate::tier::Allowed> = Vec::new(), "orchestrator" as "allow" => "Kinds of thing the orchestrator does without asking, added by Always allow: command names such as \"agent.stop\", chat actions such as \"stop\", or one setting's changes such as \"config.set:canvas.gap\". Remove an entry to be asked again.";
-    orchestrator_ask_wait: u32 = 90, "orchestrator" as "ask_wait" => "Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout.";
+    orchestrator_ask_wait: u32 = 90, "orchestrator" as "ask_wait" => "Seconds the command of an agent that asked for your approval waits for the answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. Also how long the orchestrator has to answer an agent's question (agent.ask) before you are asked instead.";
+    orchestrator_relay: RelayWhen = RelayWhen::Running, "orchestrator" as "relay" => "Who is first asked an agent's question (agent.ask): running (the orchestrator chat, when its agent already runs and is idle, and inherit is none) or off (always you).";
+    orchestrator_relay_limit: u32 = 5, "orchestrator" as "relay_limit" => "Most agent questions the orchestrator is given between two of your messages (0..50).";
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
     orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32).";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
@@ -752,6 +754,15 @@ pub enum AfterAction {
     #[default]
     Quiet,
     Reply,
+}
+
+/// Whether the orchestrator is first asked an agent's question (`[orchestrator] relay`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelayWhen {
+    Off,
+    #[default]
+    Running,
 }
 
 /// When the orchestrator's agent process runs (`[orchestrator] warm`).
@@ -1545,6 +1556,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0..=200).contains(&person.orchestrator_recent_lines), "orchestrator.recent_lines must be in 0..200"),
         ((320.0..=900.0).contains(&person.orchestrator_width), "orchestrator.width must be in 320..900"),
         (u64::from(person.orchestrator_ask_wait) <= crate::control::MAX_ASK_WAIT, "orchestrator.ask_wait must be in 0..600"),
+        (person.orchestrator_relay_limit <= 50, "orchestrator.relay_limit must be in 0..50"),
         ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),

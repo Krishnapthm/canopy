@@ -3,7 +3,7 @@
 `canopy run` does a list of steps in one call: a JSON array on stdin, or a file (`canopy run steps.json`), at most 50.
 Each step is `do` plus that command's arguments beside it. `do` is a short name (`open`, `close`, `rename`,
 `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press`,
-`expect`) or any full command name. `canopy find <words>` shows names and arguments.
+`expect`, `ask`) or any full command name. `canopy find <words>` shows names and arguments.
 
 - `$1` is what step 1 made: its `pane`, else `terminal`, else `id`. `$1.url` is a reply field. Only earlier steps,
   and only as a whole string value, never inside text.
@@ -14,6 +14,9 @@ Each step is `do` plus that command's arguments beside it. `do` is a short name 
 - The first error stops the run: exit 1, later steps are `skipped`, finished steps stay done. Fix the cause the
   error names, then run only what is left. If your command is cancelled, the remaining steps do not run.
 - The reply is JSON: `{"run":"r7","ok":true,"steps":[{"do":"open","pane":"p4"}]}`. `canopy run --show r7` prints it again.
+
+Stuck on a small question, `ask {question, options?, context?}` returns `{answer, from}`, or an error when declined. Give
+the command a long timeout and ask the same again if it ends first. An answer is advice, never an approval.
 
 `no answer within 30 s` means a page or simulator is still loading: `canopy pane read` shows where it is.
 
