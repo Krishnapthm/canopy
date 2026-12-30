@@ -111,16 +111,17 @@ body {
 
 .get::after { content: ""; position: absolute; inset: -5px 0; }
 
-/* The sidebar: one flat list. Its text starts on the logo's edge, and the current page is a tinted bar behind its name. */
+/* The sidebar: one flat list. The search box and the bar behind the current page share both edges, their text
+   shares one inset, and the scrollbar has the space beside them to itself. */
 :is(#nd-sidebar, #nd-sidebar-mobile) {
   & > div:has(> .find) { padding: 1.75rem 0 0.5rem; }
-  & > :has(> [data-id$="-viewport"]) { width: calc(100% + 0.875rem); margin-left: -0.875rem; }
-  & [data-id$="-viewport"] { padding: 1.25rem 0.4rem 3rem 0.875rem; mask-image: linear-gradient(transparent, #000 1.25rem, #000 calc(100% - 3rem), transparent); }
-  & a[data-active] { margin-inline: -0.6rem; padding: 0.3rem 0.6rem !important; border-radius: 6px; background: none; color: color-mix(in srgb, var(--ink) 78%, var(--paper)); line-height: 1.4; }
+  & > :has(> [data-id$="-viewport"]) { width: calc(100% + 1rem); margin-right: -1rem; }
+  & [data-id$="-viewport"] { padding: 1.25rem 1rem 3rem 0; mask-image: linear-gradient(transparent, #000 1.25rem, #000 calc(100% - 3rem), transparent); }
+  & a[data-active] { padding: 0.3rem 0.75rem !important; border-radius: 8px; background: none; color: color-mix(in srgb, var(--ink) 78%, var(--paper)); line-height: 1.4; }
   & a[data-active="true"] { background: color-mix(in srgb, var(--cobalt) 22%, transparent); color: var(--ink); }
-  & p { margin: 1.75rem 0 0.3rem; padding: 0 !important; color: var(--quieter); }
+  & p { margin: 1.75rem 0 0.3rem; padding: 0 0.75rem !important; color: var(--quieter); }
 }
-.find { width: 100%; height: 2.25rem; padding-inline: 0.7rem !important; border-color: var(--line) !important; background: var(--stage) !important; cursor: pointer; }
+.find { width: 100%; height: 2.25rem; padding-inline: calc(0.75rem - 1px) !important; border-radius: 8px !important; border-color: var(--line) !important; background: var(--stage) !important; cursor: pointer; }
 .find kbd { padding: 0; border: 0; background: none; font: inherit; }
 
 /* The field is all there is to focus in a dialog that just opened. */
