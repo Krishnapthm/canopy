@@ -1,9 +1,0 @@
-{
-  "canvas": { "layout": "docked", "crop": [0, 0, 1440, 900] },
-  "comment": {
-    "layout": "docked",
-    "scene": "comment",
-    "setup": "app.setState({ draftText: 'Round these to whole pixels so text stays sharp.' })",
-    "crop": [324, 328, 750, 392]
-  }
-}

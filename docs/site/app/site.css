@@ -25,10 +25,10 @@
   --cobalt: #315bc5;
   --font: Inter, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  --t-head: 1.5rem;
+  --t-head: 1.75rem;
   --round: 12px;
-  /* The page is 90rem at most, and everything at the left starts on this one edge. */
-  --gutter: max(1.25rem, 3vw, (100vw - 90rem) / 2);
+  /* The page is 104rem at most, and everything at the left starts on this one edge. */
+  --gutter: max(1.25rem, 1.75vw, (100vw - 104rem) / 2);
   /* Fumadocs' own names */
   --color-fd-background: var(--paper);
   --color-fd-foreground: var(--ink);
@@ -62,6 +62,9 @@
 }
 .apple { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 
+/* The whole page grows a little with the window. */
+@media (min-width: 1280px) { html { font-size: 106.25%; } }
+@media (min-width: 1700px) { html { font-size: 112.5%; } }
 html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; background: var(--paper); }
 body {
   font: 450 1rem/1.6 var(--font);
@@ -125,14 +128,15 @@ body {
 
 /* The page */
 #nd-page { padding: 2.5rem 0 5rem; }
-/* Text keeps a 40rem measure; pictures, tables and code may run wider. */
-.doc { width: 100%; max-width: 48rem; }
-.doc > :is(p, ul, ol, blockquote, h1, h2) { max-width: 40rem; }
+/* One column: words, tables, code and pictures all end on the same edge, beside the rail. The type is large to suit it. */
+.doc { width: 100%; max-width: none !important; font-size: 1.125rem; }
 .doc :is(h1, h2) { color: var(--head); font-size: var(--t-head); font-weight: 450; line-height: 1.25; letter-spacing: -0.022em; }
 .doc > * + * { margin-top: 1rem; }
 .doc > :is(h1, h2) + * { margin-top: 0.6rem; }
 .doc > * + h2 { margin-top: 3rem; }
 .doc :is(p, li) { text-wrap: pretty; }
+/* A drawing was made for a narrow column and would tower over the page at full width. */
+.doc .shot:has(> .scene) { max-width: 48rem; }
 .doc strong { font-weight: 600; }
 .doc :is(ul, ol) { padding-left: 1.25rem; }
 .doc ul { list-style: disc; }
@@ -155,10 +159,10 @@ body {
 /* Fumadocs' stock code block, plain like the panes in the pictures. */
 .doc figure.shiki { margin-block: 0; border-color: var(--line); border-radius: var(--round); background: var(--code); box-shadow: none; }
 .doc > * + figure.shiki { margin-top: 1rem; }
-.doc figure.shiki pre { width: auto; padding-right: 2.25rem; font: 13px/1.7 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc figure.shiki pre { width: auto; padding-right: 2.25rem; font: 0.875rem/1.7 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .table { display: block; overflow-x: auto; scrollbar-width: none; }
-.table table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.45; }
+.table table { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.45; }
 .table th { font-weight: inherit; color: var(--quieter); white-space: nowrap; }
 .table :is(th, td) { padding: 0.55rem 1.5rem 0.55rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .table :is(th, td):last-child { padding-right: 0; }
@@ -168,12 +172,17 @@ body {
 .settings td:last-child { min-width: 18rem; }
 .settings code { white-space: nowrap; }
 
-/* A photograph (.agents/skills/canopy-photos) is wider than the text: it runs from the text's left edge to the page's
-   right edge, over the rail, which it covers as it scrolls past. --wide is that width; the media queries below set it
-   with the columns. A drawn picture was sized for the text column and stays there. */
+/* A screenshot. */
 .shot { margin-block: 1.75rem !important; }
-.shot:has(> img) { position: relative; z-index: 1; width: var(--wide, 100%); margin-block: 2.5rem !important; }
 .shot img { width: 100%; height: auto; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; }
+
+/* An approved design seen through a crop (components/frame.tsx). It takes the whole column beside the rail, like the text. */
+.doc > .shot:has(> .frame) { margin-block: 2.25rem !important; }
+/* On a phone the corner is smaller, or it would cut into the traffic lights. */
+.frame { position: relative; overflow: hidden; border-radius: min(var(--round), 1vw); background: #1b1b1b; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.frame::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: inherit; }
+/* The design's page is a light one with nothing behind it, so the frame must be light too or the browser paints it white. */
+.frame iframe { position: absolute; top: 0; left: 0; max-width: none; border: 0; transform-origin: 0 0; color-scheme: light; opacity: 0; transition: opacity 200ms ease; }
 
 /* A drawn picture: there to be looked at, so nothing in it can be selected, dragged or clicked. */
 .scene { overflow: hidden; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; background: #1b1b1b; pointer-events: none; user-select: none; -webkit-user-select: none; }
@@ -209,7 +218,7 @@ body {
 /* "On this page": a rail at the right, its lit part following the reader. Hidden where there is no room for it. */
 #nd-toc {
   padding: 2.75rem 0 2rem;
-  & a { color: var(--quiet); font-size: 0.875rem; line-height: 1.4; }
+  & a { color: var(--quiet); font-size: 0.9375rem; line-height: 1.4; text-wrap: balance; }
   & a[data-active="true"] { color: var(--ink); }
 }
 #toc-title { margin-bottom: 0.5rem; color: var(--quieter); }
@@ -236,7 +245,7 @@ body {
 @media (min-width: 768px) {
   .bar .narrow { display: none; }
   #nd-notebook-layout { --fd-sidebar-width: 14.5rem; }
-  #nd-page { --wide: calc(100vw - 2 * var(--gutter) - 14.5rem - 3rem); padding: 2.5rem 0 6rem 3rem; }
+  #nd-page { padding: 2.5rem 0 6rem 2.5rem; }
 }
 /* The stock layout waits for 1280px to show the rail. */
 @media (min-width: 1024px) {
@@ -244,8 +253,7 @@ body {
   #nd-toc { display: flex; padding-left: 1.5rem; }
 }
 @media (min-width: 1280px) {
-  #nd-notebook-layout:has(#nd-toc) { --fd-toc-width: 14rem; }
-  #nd-page { --wide: calc(100vw - 2 * var(--gutter) - 14.5rem - 4rem); padding-left: 4rem; }
+  #nd-notebook-layout:has(#nd-toc) { --fd-toc-width: 13rem; }
 }
 @media (hover: hover) {
   :is(.bar .icon, .copy, #nd-toc a, #nd-sidebar a, #nd-sidebar-mobile a):hover { color: var(--ink); }

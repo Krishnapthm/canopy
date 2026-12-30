@@ -1,0 +1,28 @@
+{
+  "canvas": {
+    "layout": "docked",
+    "crop": [
+      0,
+      0,
+      1440,
+      900
+    ],
+    "agents": {
+      "1": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60",
+      "2": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nwrite src/canophy/tests.rs +64\nhere\nask just test canophy [60s]"
+    }
+  },
+  "comment": {
+    "layout": "docked",
+    "scene": "comment",
+    "state": {
+      "draftText": "Round these to whole pixels so text stays sharp."
+    },
+    "crop": [
+      324,
+      328,
+      750,
+      392
+    ]
+  }
+}
