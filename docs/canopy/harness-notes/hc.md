@@ -33,7 +33,7 @@
 
 `scripts/core-check ~/.local/bin/hc` passed in full against a scratch core:
 
-- Help for every subcommand and flag in `docs/canopy/core-contract.md`.
+- Help for every subcommand and flag it uses.
 - Hello: generation 1, version 0.1.20, every `USES` method. Features:
   framed, attach, events, status, shell, resize_notifications,
   automatic_input, restart_environment.

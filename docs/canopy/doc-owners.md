@@ -12,7 +12,7 @@ list a new page in `docs/site/content/meta.json`.
 | quick-start | the first run: space, agent, wire, quote |  |
 | concepts | the mental model, one meaning per canopy word, the few general agent words, what canopy is built with and how the pieces connect | `Cargo.toml`, `src/hc.rs` |
 | canvas | pan, zoom, selection, moving, Arrange, tile view | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
-| spaces | spaces, Home, the spaces strip, worktrees, parallel branches | `defaults/mods/space-new`, `spaces`, `worktree` |
+| spaces | spaces, Home, the spaces strip, worktrees, parallel branches | `defaults/mods/space-new`, `worktree` |
 | panes | pane kinds, opening, closing, stacking, the toolbar and helper bar | `src/panes.rs`, `defaults/mods/toolbar`, `helper_bar.rs` |
 | terminals | expand, enter, rename, pop out, restored shells | `src/window/canvas_view*` |
 | quick-commands | saved commands and their dropdown | `defaults/mods/quick-commands`, `src/quick_command.rs` |
@@ -25,7 +25,7 @@ list a new page in `docs/site/content/meta.json`.
 | agents | starting agents, states, supported CLIs | `defaults/programs.json` |
 | notifications | hook notifications, `canopy notify`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |
 | wiring | wires, messaging, writer and reviewer pairs | `src/wire.rs`, `wire_view.rs` |
-| helpers | `canopy spawn`, sub-agents | `src/wire.rs`, `src/subs.rs` |
+| helpers | `canopy spawn`, sub-agents | `src/wire.rs` |
 | quotes-and-comments | quoting and commenting on any pane, what the agent receives | `src/comments.rs`, `canvas_view/file_comments.rs`, `canvas_view.rs` `format_quote` |
 | plan-review | plan tabs, approval, request changes | `src/plan_review.rs`, `src/window/canvas_view.rs` |
 | teach-agents | the `canopy` skill, `canopy --skill`, `canopy pane`, agents showing you things | `src/skill.rs`, `src/panes.rs`, `pane_commands.rs` |
