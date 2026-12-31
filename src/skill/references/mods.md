@@ -257,3 +257,7 @@ The shipped `confirm` also takes `detail`, `panes`, `accept`, `cancel`, `destruc
   `accent`, `border`, ...), so the mod follows light and dark themes.
 - Show errors the user causes with `notify({ level: "error", ... })`, not only `console.log`.
 - `ctrl-alt-shift-escape` resets a layout or keys file that locked the user out.
+
+
+A pane can send a clickable notice with `run("pane.notify", { kind: "finished", pane: id })`.
+Use its pane ID. See [notify](notify.md) for the kinds and body limits.

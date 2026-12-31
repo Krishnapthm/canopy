@@ -709,6 +709,7 @@ The main ones:
   terminal, or a mod pane), `pane.close {pane?}`,
   `pane.zoom {pane?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
   `pane.swap {pane?, direction | target}`.
+  `pane.notify {kind, body?, pane?}` sends a notice that opens your terminal or the named pane.
   `pane.go` prefers the most recently focused pane along the nearest edge in that
   direction; unvisited panes fall back to overlap, then top/left layout order.
   `pane.go` also reaches visible mods whose `mod.json` says `"focusable": true`, and
@@ -980,13 +981,12 @@ sounds = { enabled = true }
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.
-- `notify.templated` / `notify.written` (default `true`): the typed hook notifications (a
-  question, a permission request, a finished turn, a usage limit, a failure) and the notes
-  agents send with `canopy notify`. `notify.question`, `notify.permission`, `notify.finished`,
-  `notify.usage` and `notify.failed` (default `true`) switch single events. `notify.max_words`
-  (default 15, 1..50) is the note limit and `notify.min_interval` (default 30, seconds, 0..3600) spaces a pane's
-  finished notifications and notes; something that needs the person is never held back.
-  Banners still need `app.desktop_notifications` (macOS, and Linux through `notify-send`).
+- `notify.templated` / `notify.written` (default `true`) control templated notices and short
+  notes. `notify.question`, `notify.waiting`, `notify.permission`, `notify.finished`,
+  `notify.usage` and `notify.failed` (default `true`) switch individual kinds. `notify.max_words`
+  (default 15, 1..50) limits notes. `notify.min_interval` (default 30, seconds, 0..3600) spaces
+  manually sent notices. Automatic alerts that need the person can interrupt a quieter notice.
+  Banners need `app.desktop_notifications` (macOS, and Linux through `notify-send`).
 - `run.enabled` (default `true`), `run.timeout` (default 60, 1..600: seconds a run may work, not
   counting your answers) and `run.activity` (`"pill"`, the default: your terminal pane shows how your last run ended, and a click lists its
   steps; `"toast"`: one toast when the person is not looking at your pane; `"off"`): `canopy run`
@@ -1520,11 +1520,14 @@ message with a request to report back with `canopy send <your terminal> "..."`
 when it is done or stuck; wait for helpers with `hc wait --children any` and
 message one with `canopy send`. Do not start agent CLIs directly from your
 shell. Your built-in sub-agent tool is still fine for your own quick lookups.
-Typed notifications ("Claude Code has a question", "Codex finished") are automatic: Canopy's
-hooks report them for Claude Code and Codex at no token cost. To tell the person something
-yourself, run `canopy notify "<text>"` (at most `notify.max_words`, 15 by default; it refuses
-longer or empty text). Send one only when you finished a task the person is waiting on, or
-you are blocked on them. Never for progress. It replaces the automatic "finished" for that turn.
+Canopy's hooks report typed notifications ("Claude Code has a question", "Codex finished")
+at no token cost. To send one yourself, run `canopy do pane.notify --kind finished` or
+`canopy do pane.notify --kind question --body "Which branch should I use?"`. Canopy writes
+the heading and shows up to 20 words of question text. For a short note, use
+`canopy notify "<text>"` (15 words by default). A note can replace the automatic "finished"
+notice for that turn. Send one when you finish a task the person is waiting on or are blocked.
+A click opens your terminal. Pass `--pane <id>` for a pane. Mods use
+`run("pane.notify", {kind: "finished", pane: id})`.
 Your core terminal is `$HC_TERMINAL_ID`; this text is the `canopy` skill (`canopy --skill` prints it for harnesses without skills). Canopy gives agents this short note through per-session
 flags, without editing harness configuration, and puts `canopy` on every
 terminal's PATH (`<app home>/bin`). When a shell profile puts another install

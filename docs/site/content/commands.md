@@ -1585,6 +1585,16 @@ Focus a pane (or the pane showing a terminal; a terminal's address works as its 
 | `pane` | no |
 | `terminal` | no |
 
+## `pane.notify`
+
+Send a typed notification that opens the caller's terminal or the named pane. Canopy writes the heading. Pass body for a question (up to 20 words shown) or a short note (required for note). Replies with sent: true when accepted for delivery.
+
+| Argument | Required |
+|---|---|
+| `kind` | yes |
+| `body` | no |
+| `pane` | no |
+
 ## `pane.go`
 
 Focus the neighboring pane to the "left", "right", "up" or "down". The user's Left and Right leave a canvas grid (tile.arrows). A layout with tabs also considers focusable mods.

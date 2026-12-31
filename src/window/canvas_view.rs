@@ -4244,6 +4244,7 @@ impl AppWindow {
     }
 
     pub(super) fn canvas_changed(&mut self, cx: &mut Context<Self>) {
+        self.prune_notices();
         // Closing a cell removes its wires and leaves its grid.
         self.canvas_state.doc.prune_wires();
         self.sync_access();

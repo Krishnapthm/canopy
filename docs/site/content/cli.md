@@ -47,6 +47,7 @@ canopy do canvas.arrange --layout row
 | `canopy read <terminal>` | Reads an agent's output. |
 | `canopy changes <terminal>` | What changed in its Git repository since it started, by anyone. |
 | `canopy notify "<text>"` | Sends you a short note. |
+| `canopy do pane.notify --kind finished` | Sends a typed notice that opens the calling terminal. See [notifications](notifications). |
 | `canopy agent stop <terminal>` | Ends an agent you started. |
 | `canopy edit <file>` | The editor agents open. Markdown opens in canopy. |
 

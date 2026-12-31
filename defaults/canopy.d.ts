@@ -483,7 +483,9 @@ export function closeOverlay(id: string): null;
  *  Other overlays already stay until closed. */
 export function keepOverlay(id: string): null;
 
-/** Posts a notification. Shown by the `toast` mod (replaceable), which runs `action` when clicked.
+/** Posts an in-app notification. For a typed desktop notice, use
+ *  `run("pane.notify", {kind: "finished", pane: id})`.
+ *  Shown by the `toast` mod (replaceable), which runs `action` when clicked.
  *  Canopy posts one itself when an agent needs you or finished while you weren't looking. Returns its id.
  *  It leaves after `timeout` ms (default 5000, 8000 for errors and warnings); the time starts again
  *  while the pointer is over it, and an expanded toast stays until closed. */

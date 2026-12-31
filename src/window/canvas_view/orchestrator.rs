@@ -401,7 +401,7 @@ impl AppWindow {
     }
 
     /// What a question calls `id`: its header's title, then the id.
-    pub(super) fn shown_target(&self, id: &str) -> String {
+    pub(in crate::window) fn shown_target(&self, id: &str) -> String {
         let name = match self.canvas_state.doc.panes.iter().find(|p| p.id == id) {
             Some(pane) => match &pane.kind {
                 canvas::Kind::Terminal { .. } => self.header_name(pane),

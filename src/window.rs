@@ -542,10 +542,10 @@ pub struct AppWindow {
     written_where: HashMap<String, String>,
     /// `herdr.seen` turns written but not yet back from the core.
     written_seen: HashMap<String, u64>,
-    /// Per terminal: what was last notified this turn (docs/site/content/notifications.md), and the last `canopy.notice` label read.
-    notices: HashMap<String, notice::Pane>,
-    /// Per terminal: what its last notification went out as, for one that replaces it.
-    delivered: HashMap<String, notice::Delivered>,
+    /// Per destination: the current turn and the last time it sent a notification.
+    notices: HashMap<notice::Jump, notice::Pane>,
+    /// The last delivery per destination, for a notice that replaces it.
+    delivered: HashMap<notice::Jump, notice::Delivered>,
     /// Problems sent to the desktop whose words are only in their toast: shown when the window is
     /// active again.
     #[cfg(not(target_os = "macos"))]
@@ -562,7 +562,7 @@ pub struct AppWindow {
     /// Agents that appeared and have not finished a turn yet: (program key, turn then, when seen).
     integration_pending: HashMap<String, (String, u64, std::time::SystemTime)>,
     #[cfg(target_os = "macos")]
-    notification_focus: Option<String>,
+    notification_focus: Option<notice::Jump>,
     /// Live folders by address (from the shell process).
     cwds: HashMap<String, String>,
     /// What the Changes list and panes read (changes_view.rs).
@@ -2596,7 +2596,7 @@ impl AppWindow {
             {
                 self.notice_labels.insert(addr.clone(), label.to_owned());
                 // A sub-agent's hooks stay quiet; a note it chose to write is for the person.
-                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
+                if let Some(notice) = notice::Report::parse(label, settings::get().notify.max_words).filter(|n| n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
                     let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
                     notices.push((addr.clone(), notice, turn, visible.contains(addr) && self.window_active));
                 }
@@ -2633,8 +2633,7 @@ impl AppWindow {
                 self.snapshot_visuals(turned.into_iter().map(|(cwd, _)| cwd).collect(), window, cx);
             }
         }
-        self.notices.retain(|a, _| self.live.contains_key(a));
-        self.delivered.retain(|a, _| a == notice::CHAT || self.live.contains_key(a));
+        self.prune_notices();
         self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
         // Changes already made before Canopy started aren't news.
@@ -2642,7 +2641,7 @@ impl AppWindow {
             // A typed notice first: it replaces the generic alert for the same turn.
             for (addr, notice, turn, looking) in notices {
                 self.chat_helper_notice(&addr, notice.kind, turn, window, cx);
-                self.notice(&addr, notice, turn, looking, window, cx);
+                self.show_notice(notice::Jump::Terminal(addr), notice, notice::Scope::Turn(turn), looking, window, cx);
             }
             for (addr, alert, looking) in alerts {
                 self.alert(&addr, alert, looking, window, cx);
@@ -2698,16 +2697,25 @@ impl AppWindow {
         }).detach();
     }
 
+    fn prune_notices(&mut self) {
+        let exists = |jump: &notice::Jump| match jump {
+            notice::Jump::Terminal(addr) => self.live.contains_key(addr),
+            notice::Jump::Pane(id) => self.canvas_state.doc.panes.iter().any(|p| &p.id == id) || self.model.tab_of(id).is_some(),
+            notice::Jump::Chat => true,
+        };
+        self.notices.retain(|jump, _| exists(jump));
+        self.delivered.retain(|jump, _| exists(jump));
+    }
+
     /// Tells the person an agent needs them or finished: Canopy's sounds, and a
     /// clickable toast or macOS notification unless they're looking at that agent.
     fn alert(&mut self, addr: &str, alert: model::Alert, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
         let turn = self.live.get(addr).and_then(|r| r.get("turn")).and_then(Value::as_u64).unwrap_or(0);
         let event = notice::Event::Generic { needs_you: alert == model::Alert::Blocked };
-        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, notice::now_ms(), &settings::get().notify);
+        let jump = notice::Jump::Terminal(addr.to_owned());
+        let decision = self.notices.entry(jump.clone()).or_default()
+            .send(&event, notice::Scope::Turn(turn), notice::now_ms(), &settings::get().notify);
         if decision == notice::Decision::Drop { return; }
-        self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, notice::now_ms());
-        // A new event: nothing it could replace is on screen.
-        if decision == notice::Decision::Show { self.delivered.remove(addr); }
         if settings::get().sounds.enabled {
             crate::sound::play(if alert == model::Alert::Blocked { "blocked" } else { "done" });
         }
@@ -2719,6 +2727,7 @@ impl AppWindow {
             self.publish(cx);
         }
         if looking {
+            self.delivered.remove(&jump);
             return;
         }
         let rec = self.live.get(addr);
@@ -2739,19 +2748,19 @@ impl AppWindow {
             "title": title, "body": detail.or(place), "level": level,
             "action": { "name": "agent.focus", "args": { "terminal": addr } },
         });
-        self.deliver(addr, notification, false, window, cx);
+        self.deliver(jump, notification, false, window, cx);
     }
 
     /// Where a notification goes: a macOS banner or a Linux `notify-send` while Canopy is in
     /// the background (`desktop_notifications`), else a toast whose action jumps to the pane.
     /// A `system_body` replaces the body outside Canopy. `replace`: it takes the place of the
     /// pane's last one.
-    fn deliver(&mut self, addr: &str, notification: Value, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let prior = self.delivered.remove(addr).filter(|_| replace).unwrap_or_default();
+    fn deliver(&mut self, jump: notice::Jump, notification: Value, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let prior = self.delivered.remove(&jump).filter(|_| replace).unwrap_or_default();
         // macOS replaces a banner by its identifier, one per pane.
         #[cfg(target_os = "macos")]
         if settings::get().desktop_notifications
-            && crate::notify_mac::post(addr, &notification, cx)
+            && crate::notify_mac::post(&jump, &notification, cx)
         {
             return;
         }
@@ -2765,7 +2774,7 @@ impl AppWindow {
                 if notification["offer"] == true && !self.waiting_toasts.contains(&notification) {
                     self.waiting_toasts.push(notification);
                 }
-                self.delivered.insert(addr.to_owned(), notice::Delivered { banner, ..Default::default() });
+                self.delivered.insert(jump, notice::Delivered { banner, ..Default::default() });
                 return;
             }
         }
@@ -2773,7 +2782,7 @@ impl AppWindow {
             self.remove_overlay(&old, window, cx);
         }
         let id = mods::new_overlay_id();
-        self.delivered.entry(addr.to_owned()).or_default().toast = Some(id.clone());
+        self.delivered.entry(jump).or_default().toast = Some(id.clone());
         self.open_overlay(id, json!({ "kind": "toast", "notification": notification }), window, cx);
     }
 
@@ -2784,52 +2793,85 @@ impl AppWindow {
         }
     }
 
-    /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
-    /// notification unless the person is looking at that agent (docs/site/content/notifications.md).
-    fn notice(&mut self, addr: &str, notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // A sub-agent may have no pane of its own: it lives where its top agent does.
-        let Some(home) = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr))) else { return };
-        let event = notice::Event::Notice(notice.clone());
+    /// The same command receives manual notices from terminals, scripts and pane mods.
+    fn notify_command(&mut self, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
+        use notice::Jump;
+        let kind = serde_json::from_value::<notice::Kind>(args["kind"].clone()).map_err(|e| e.to_string())?;
+        let notice = notice::Report::new(kind, Self::arg(args, "body"), settings::get().notify.max_words)?;
+        let jump = if let Some(id) = Self::arg(args, "pane") {
+            if let Some(addr) = self.model.address_of(id).filter(|addr| self.live.contains_key(addr))
+                .or_else(|| self.live.contains_key(id).then(|| id.to_owned()))
+            {
+                Jump::Terminal(addr)
+            } else if self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.boxed()) || self.model.tab_of(id).is_some() {
+                Jump::Pane(id.to_owned())
+            } else {
+                return Err(format!("no such pane {id:?}"));
+            }
+        } else {
+            Jump::Terminal(self.control_caller.clone().ok_or("pane.notify needs pane outside a Canopy terminal")?)
+        };
+        let turn = match &jump {
+            Jump::Terminal(addr) => self.live[addr]["turn"].as_u64(),
+            Jump::Pane(_) | Jump::Chat => None,
+        };
+        Ok(json!({"sent": self.show_notice(jump, notice, notice::Scope::Manual(turn), false, window, cx)}))
+    }
+
+    /// Applies the notice settings and sends the heading, text and jump together.
+    fn show_notice(&mut self, jump: notice::Jump, notice: notice::Report, scope: notice::Scope, looking: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let now = notice::now_ms();
-        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, &settings::get().notify);
-        if decision == notice::Decision::Drop { return; }
-        self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, now);
-        let needs_you = !matches!(notice.kind, notice::Kind::Finished | notice::Kind::Note);
+        let kind = notice.kind;
+        let event = notice::Event::Notice(notice);
+        let decision = self.notices.entry(jump.clone()).or_default().send(&event, scope, now, &settings::get().notify);
+        if decision == notice::Decision::Drop { return false; }
+        let (name, home) = match &jump {
+            notice::Jump::Terminal(addr) => {
+                let name = self.live.get(addr)
+                    .and_then(|r| r["name"].as_str().filter(|s| !s.is_empty()).map(str::to_owned))
+                    .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
+                    .or_else(|| self.live.get(addr).and_then(|r| r["program"]["name"].as_str()).map(str::to_owned))
+                    .unwrap_or_else(|| "Terminal".into());
+                let home = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr)));
+                (name, home)
+            }
+            notice::Jump::Pane(id) => (self.shown_target(id), Some(id.clone())),
+            notice::Jump::Chat => ("The orchestrator".into(), None),
+        };
+        let needs_you = kind.needs_you();
         if decision == notice::Decision::Show && settings::get().sounds.enabled {
             crate::sound::play(if needs_you { "blocked" } else { "done" });
         }
-        if let Some(ctx) = self.model.pane_of(&self.root_agent(addr)).and_then(|p| self.model.tab_of(&p)).map(|c| c.id.clone())
-            && needs_you && self.model.unsettle(&ctx)
+        if needs_you
+            && let Some(ctx) = home.as_deref().and_then(|id| self.model.tab_of(id)).map(|c| c.id.clone())
+            && self.model.unsettle(&ctx)
         {
             self.save();
             self.publish(cx);
         }
-        if decision == notice::Decision::Show { self.delivered.remove(addr); }
-        if looking { return; }
-        let name = self.live.get(addr)
-            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
-            .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
-            .unwrap_or_else(|| "An agent".into());
-        let place = self.model.space_of(&home).zip(self.model.tab_of(&home))
+        if looking {
+            if decision == notice::Decision::Show { self.delivered.remove(&jump); }
+            return false;
+        }
+        let place = home.as_deref().and_then(|id| self.model.space_of(id).zip(self.model.tab_of(id)))
             .map(|(p, c)| format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)));
-        let (title, level, body) = notice::copy(&notice, &name, place.as_deref());
-        let notification = json!({
-            "title": title, "body": body, "level": level,
-            "action": { "name": "agent.focus", "args": { "terminal": addr } },
-        });
-        self.deliver(addr, notification, decision == notice::Decision::Replace, window, cx);
+        let notice::Event::Notice(notice) = event else { unreachable!() };
+        let notice = notice::Notice::compose(notice, &name, place.as_deref(), jump);
+        let notification = notice.notification();
+        self.deliver(notice.jump, notification, decision == notice::Decision::Replace, window, cx);
+        true
     }
 
     #[cfg(target_os = "macos")]
-    fn focus_notification(&mut self, address: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn focus_notification(&mut self, jump: notice::Jump, window: &mut Window, cx: &mut Context<Self>) {
         if !self.listed_once {
             // Clicking a notification can start Canopy before its first terminal listing.
-            self.notification_focus = Some(address);
+            self.notification_focus = Some(jump);
             return;
         }
         cx.activate(true);
         window.activate_window();
-        let (command, args) = notice::jump(&address);
+        let (command, args) = jump.action();
         self.run(command, args, window, cx);
     }
 
@@ -3710,6 +3752,10 @@ impl AppWindow {
             "canvas.tile" => self.group_panes(window, cx),
             "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
+            "pane.notify" => {
+                let result = self.notify_command(a, window, cx);
+                self.answer(result);
+            }
             "agent.ask" => self.agent_ask(a, window, cx),
             "agent.answer" => {
                 if person { self.agent_answer(a, window, cx) } else { self.fail("only the user can answer an agent's question") }
@@ -4286,6 +4332,9 @@ impl AppWindow {
                 let t = Self::arg(a, "terminal").unwrap_or_default().to_owned();
                 if !self.live.contains_key(&t) {
                     return self.fail(format!("no running terminal {t:?}"));
+                }
+                if self.model.pane_of(&t).is_none() && self.chrome.visible_blocks().iter().any(|node| node.terminal() == Some(&t)) {
+                    return self.dispatch("pane.focus", &json!({"terminal": t}), person, window, cx);
                 }
                 // A toast's jump: not left under the orchestrator, or behind a tab.
                 if person { self.uncover_orchestrator(window, cx); self.show_canvas(window, cx); }
@@ -4939,7 +4988,7 @@ impl AppWindow {
             Request::KeepOverlay { id } => if let Some(o) = self.overlays.iter_mut().find(|o| o.id == id) { o.expires = None },
             Request::Refresh => self.refresh_mods(cx),
             #[cfg(target_os = "macos")]
-            Request::FocusNotification { address } => self.focus_notification(address, window, cx),
+            Request::FocusNotification { jump } => self.focus_notification(jump, window, cx),
             #[cfg(target_os = "macos")]
             Request::NotificationToast { notification } => {
                 self.open_overlay(mods::new_overlay_id(), json!({"kind": "toast", "notification": notification}), window, cx);
@@ -7649,6 +7698,54 @@ export default class Probe extends View {
         });
     }
 
+    #[test]
+    fn typed_notifications_send_and_jump() {
+        in_own_process("typed_notification_command");
+    }
+
+    #[gpui::test]
+    fn typed_notification_command(cx: &mut TestAppContext) {
+        use serde_json::json;
+        if !running_alone("typed_notification_command") { return; }
+        let config = "[app]\nlayout = \"test\"\ndesktop_notifications = false\nsounds = {enabled = false}\n[notify]\nusage = false\n";
+        std::fs::write(crate::mods::app_dir().join("config.toml"), config).unwrap();
+        let (view, cx) = open_window(cx, "neighbor", "", json!({"id":"root","type":"block","content":{"mod":"neighbor"}}));
+        view.update_in(cx, |this, window, cx| {
+            let one = this.run_as("canvas.pane_new", json!({"kind":"mod:note"}), true, window, cx);
+            let two = this.run_as("canvas.pane_new", json!({"kind":"mod:note"}), true, window, cx);
+            let pane = one["pane"].as_str().unwrap();
+            let sent = this.run_as("pane.notify", json!({"kind":"note","body":"Checks passed","pane":pane}), true, window, cx);
+            assert_eq!(sent, json!({"sent":true}));
+            assert_eq!(this.run_as("pane.notify", json!({"kind":"failed","pane":pane}), true, window, cx), json!({"sent":false}));
+            assert_eq!(this.run_as("pane.notify", json!({"kind":"usage","pane":two["pane"]}), true, window, cx), json!({"sent":false}));
+            assert!(this.run_as("pane.notify", json!({"kind":"failed","pane":"missing"}), true, window, cx)["error"].is_string());
+            let toast = this.copies.values().find(|copy| copy.inst.props["body"] == "Checks passed").unwrap().inst.props.clone();
+            assert!(toast["title"].as_str().unwrap().starts_with("Note from "));
+            assert_eq!(toast["action"], json!({"name":"pane.focus","args":{"pane":pane}}));
+            this.run("pane.focus", json!({"pane":two["pane"]}), window, cx);
+            this.run(toast["action"]["name"].as_str().unwrap(), toast["action"]["args"].clone(), window, cx);
+            assert_eq!(this.canvas_state.selected, [pane]);
+
+            this.model.add_space("s1", "", "/tmp", crate::model::Tab::new("a", "", "pa", "agent"));
+            this.live.insert("agent".into(), json!({"name":"Codex","turn":2,"program":{"agent":true}}));
+            let command = json!({
+                "build":crate::control::build(),"do":"pane.notify",
+                "args":{"kind":"question","body":"Which branch should I use?"}
+            });
+            assert_eq!(this.control(command, super::Source::Agent("agent".into()), window, cx), json!({"sent":true}));
+            let toast = &this.copies.values().find(|copy| copy.inst.props["title"] == "Codex has a question").unwrap().inst.props;
+            assert_eq!(toast["body"], "Which branch should I use?");
+            let action = toast["action"].clone();
+            assert_eq!(action, json!({"name":"agent.focus","args":{"terminal":"agent"}}));
+            this.model.add_space("s2", "", "/tmp", crate::model::Tab::new("b", "", "pb", "other"));
+            this.live.insert("other".into(), json!({}));
+            this.model.focus_pane("pb");
+            assert_eq!(this.model.focused_pane().as_deref(), Some("pb"));
+            this.run(action["name"].as_str().unwrap(), action["args"].clone(), window, cx);
+            assert_eq!(this.focused_pane.as_deref(), Some("pa"));
+        });
+    }
+
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn notifications_replace_wait_and_carry_a_helpers_note() {
@@ -7658,7 +7755,7 @@ export default class Probe extends View {
     #[cfg(all(unix, not(target_os = "macos")))]
     #[gpui::test]
     fn notification_delivery(cx: &mut TestAppContext) {
-        use crate::notice::{Kind, Notice};
+        use crate::notice::{Jump, Kind, Report, Scope};
         use serde_json::json;
         use std::os::unix::fs::PermissionsExt;
         if !running_alone("notification_delivery") { return; }
@@ -7671,23 +7768,23 @@ export default class Probe extends View {
             this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
                 .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props["title"].as_str().unwrap_or_default().to_owned()).collect()
         };
-        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1 };
+        let notice = |kind, text: Option<&str>| Report { kind, turn: None, text: text.map(str::to_owned), at: 1 };
         view.update_in(cx, |this, window, cx| {
             this.listed_once = true;
             this.window_active = false;
             this.model.add_space("s1", "", "/tmp", crate::model::Tab::new("a", "", "pa", "t1"));
             this.model.add_space("s2", "", "/tmp", crate::model::Tab::new("c", "", "pc", "t3"));
-            let label = |n: &Notice| json!({ "canopy.notice": serde_json::to_string(n).unwrap() });
+            let label = |n: &Report| json!({ "canopy.notice": serde_json::to_string(n).unwrap() });
             this.live.insert("t1".into(), json!({"state": "live", "pid": 1}));
             this.live.insert("t2".into(), json!({"state": "live", "pid": 2, "parent": "t1", "labels": label(&notice(Kind::Note, Some("Blocked: no key")))}));
             this.live.insert("t4".into(), json!({"state": "live", "pid": 4, "parent": "t1", "labels": label(&notice(Kind::Finished, None))}));
             this.tend_terminals(false, window, cx);
-            assert_eq!(toasts(this), ["Blocked: no key"], "a helper's note shows, its hooks stay quiet");
+            assert_eq!(toasts(this), ["Note from Terminal"], "a helper's note shows, its hooks stay quiet");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
 
-            this.notice("t1", notice(Kind::Finished, None), 1, false, window, cx);
-            this.notice("t1", notice(Kind::Note, Some("Login fix done")), 1, false, window, cx);
-            assert_eq!(toasts(this), ["Login fix done"], "one event, one toast");
+            this.show_notice(Jump::Terminal("t1".into()), notice(Kind::Finished, None), Scope::Turn(1), false, window, cx);
+            this.show_notice(Jump::Terminal("t1".into()), notice(Kind::Note, Some("Login fix done")), Scope::Turn(1), false, window, cx);
+            assert_eq!(toasts(this), ["Note from Terminal"], "one event, one toast");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
         });
 
@@ -7696,8 +7793,8 @@ export default class Probe extends View {
         std::fs::write(bin.join("notify-send"), format!("#!/bin/sh\necho \"$@\" >> {}\necho 7\n", log.display())).unwrap();
         std::fs::set_permissions(bin.join("notify-send"), std::fs::Permissions::from_mode(0o755)).unwrap();
         let banner = view.update_in(cx, |this, window, cx| {
-            this.notice("t3", notice(Kind::Finished, None), 1, false, window, cx);
-            this.delivered["t3"].banner.clone()
+            this.show_notice(Jump::Terminal("t3".into()), notice(Kind::Finished, None), Scope::Turn(1), false, window, cx);
+            this.delivered[&Jump::Terminal("t3".into())].banner.clone()
         });
         for _ in 0..500 {
             if banner.get().is_some() { break; }
@@ -7705,8 +7802,8 @@ export default class Probe extends View {
         }
         assert_eq!(banner.get(), Some(&7));
         let replacement = view.update_in(cx, |this, window, cx| {
-            this.notice("t3", notice(Kind::Note, Some("Tests pass")), 1, false, window, cx);
-            this.delivered["t3"].banner.clone()
+            this.show_notice(Jump::Terminal("t3".into()), notice(Kind::Note, Some("Tests pass")), Scope::Turn(1), false, window, cx);
+            this.delivered[&Jump::Terminal("t3".into())].banner.clone()
         });
         for _ in 0..500 {
             if replacement.get().is_some() { break; }
@@ -7720,7 +7817,7 @@ export default class Probe extends View {
         view.update_in(cx, |this, window, cx| {
             this.window_active = false;
             let problem = json!({"title": "The brain failed", "body": "No credits", "level": "error", "system_body": "Open Canopy to see why.", "offer": true});
-            this.deliver(crate::notice::CHAT, problem, false, window, cx);
+            this.deliver(Jump::Chat, problem, false, window, cx);
             assert!(toasts(this).is_empty());
         });
         cx.update(|window, _| window.activate_window());
