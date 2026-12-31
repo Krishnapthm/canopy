@@ -591,6 +591,9 @@ pub struct AppWindow {
     pointer: Point<Pixels>,
     /// Where a press on a `window_drag` node started, until it moves the window.
     drag_from: Option<Point<Pixels>>,
+    /// How often the window was told to move: the test window cannot do it.
+    #[cfg(test)]
+    moves: usize,
     titlebar_applied: Option<(crate::layout::Titlebar, Option<[f32; 2]>)>,
     /// Whether the window was full screen at the last render (the canvas bar drops its traffic-light inset).
     fullscreen: bool,
@@ -756,6 +759,8 @@ impl AppWindow {
             initial_view: std::fs::read_to_string(file("view.json")).ok().and_then(|s| serde_json::from_str(&s).ok()),
             pointer: Point::default(),
             drag_from: None,
+            #[cfg(test)]
+            moves: 0,
             titlebar_applied: None,
             fullscreen: false,
             focused_pane: None,
@@ -6412,8 +6417,7 @@ impl Render for AppWindow {
                 this.pointer = ev.position;
                 if ev.button == MouseButton::Left { this.selection_press(ev.position, cx); }
             }))
-            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, window, cx| {
-                this.drag_window(ev, window);
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
                 if this.drag.is_none() {
                     return;
                 }
@@ -6439,6 +6443,7 @@ impl Render for AppWindow {
             .children(overlays)
             .children(self.selection_bar(cx))
             .children(self.pdf_selection_bar(window, cx))
+            .child(self.drag_tracker(cx))
             .children(tracker)
             .children(win_tracker)
             .children(self.image_region_tracker(cx))
