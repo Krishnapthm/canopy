@@ -44,6 +44,14 @@ jobs:
           persist-credentials: false
           # The commit before, to see what a PR changes.
           fetch-depth: 2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: runner.os == 'Linux'
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      # Before the build: a broken rule fails in seconds.
+      - name: Rules
+        if: runner.os == 'Linux'
+        run: bun scripts/rules.ts
       # These need nothing from each other, so they install while the cache downloads.
       - name: Start the toolchain and package installs
         run: |
@@ -144,10 +152,6 @@ jobs:
           fi
           cargo test --locked --features cef-prototype --bin canopy browser_cef::tests
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: runner.os == 'Linux'
-        with:
-          bun-version: ${{ env.BUN_VERSION }}
       - name: Mod and script tests
         if: runner.os == 'Linux'
         run: bun test scripts/

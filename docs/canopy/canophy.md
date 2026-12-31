@@ -8,9 +8,8 @@ before you touch pane geometry, zoom, resize or docking, or before you add a pan
 
 Before canophy, about 90 places in the window code did their own zoom math. A pane's rect was
 in canvas pixels but its header was a fixed number of screen pixels, so every content kind
-corrected for the header differently, and each fix broke another kind at another zoom. The
-history is in [plans/canophy/plan.md](plans/canophy/plan.md). canophy replaces those sites
-with three things: each kind declares how it behaves once, every change goes through one
+corrected for the header differently, and each fix broke another kind at another zoom.
+canophy replaces those sites with three things: each kind declares how it behaves once, every change goes through one
 function, and everything draws from one layout.
 
 ## The laws

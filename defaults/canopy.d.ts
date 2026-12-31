@@ -363,8 +363,10 @@ export function layouts(): string[];
  *  "text", "name" (may be blank), "pane", "terminal", "space", "id", "path", "url", "whole",
  *  "number", "flag", "point" ([x, y]), "object", "any", "list of <type>", "text or whole",
  *  "text or object", or the allowed words joined with "|". A wrong type is refused, except that a
- *  number or boolean given for "text" or "name" is passed on as text. */
-export function commands(): { name: string; args: { name: string; required: boolean; type: string }[]; about: string }[];
+ *  number or boolean given for "text" or "name" is passed on as text. `who` may run it: an agent
+ *  is refused "orchestrator" (unless it is) and "user"; mods run as the user. `effect` decides
+ *  when an agent's command asks the user first (`agents.confirm`). */
+export function commands(): { name: string; args: { name: string; required: boolean; type: string }[]; about: string; who: "anyone" | "orchestrator" | "user"; effect: "harmless" | "creates" | "changes" | "destroys" }[];
 
 /** The window, for layouts that draw their own title bar (`"titlebar": "none"`). `buttons`:
  *  the system draws no window buttons, so draw them (`window.minimize`, `window.maximize`,
@@ -401,7 +403,8 @@ export function placement(): {
  *  muted, dim, accent, accent_foreground, solid and solid_foreground (a primary button: ink on
  *  paper, paper on ink), selection, working, blocked, done, idle, unknown, ansi0..ansi15,
  *  `syntax-<token>` code colors (keyword, string, comment, function, type, number, constant)
- *  and `tint-<hue>` for each canvas Hue.
+ *  `diff-added`, `diff-removed`, `plan-selection`, `plan-comment`, `plan-underline` and
+ *  `tint-<hue>` for each canvas Hue.
  *  Light and dark themes name the same colors, so a mod that uses them follows both. */
 export function theme(): Record<string, string>;
 

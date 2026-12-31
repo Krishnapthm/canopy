@@ -106,7 +106,7 @@ It has two tools: one to look at your canvas, one to act on it. No shell and no 
 | `relay` | `"running"` | Who is first asked an agent's question (agent.ask): running (the orchestrator chat, when its agent already runs and is idle, and inherit is none) or off (always you). |
 | `relay_limit` | `5` | Most agent questions the orchestrator is given between two of your messages (0..50). |
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
-| `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). |
+| `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). Past it, delegating is refused. |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
 | `width` | `356.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
 | `notify` | `"away"` | When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never. |

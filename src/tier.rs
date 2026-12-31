@@ -38,6 +38,17 @@ pub enum Authority {
     User,
 }
 
+impl Authority {
+    /// Who may run it, for `canopy commands`.
+    pub fn who(self) -> &'static str {
+        match self {
+            Self::Anyone | Self::Peer | Self::Spawner => "anyone",
+            Self::Orchestrator => "orchestrator",
+            Self::User => "user",
+        }
+    }
+}
+
 /// How often an ordinary agent's commands ask the user first (`agents.confirm`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -223,7 +234,8 @@ pub fn asks(policy: Confirm, tier: Tier, effect: Effect, kind: &str, guarded: bo
 }
 
 /// What a command does to the world, for the rules and the confirm policies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Effect {
     /// Reads, lists, or only changes what the user is shown and can switch back at once.
     Harmless,
