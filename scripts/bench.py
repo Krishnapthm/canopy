@@ -257,6 +257,15 @@ def window_state(pid):
             "display_hz": hz if hz > 1 else None, "occlusion": "unavailable"}
 
 
+def write_png(path, width, height):
+    """A picture of noise, which no driver compresses away."""
+    import struct, zlib
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = b"".join(b"\0" + os.urandom(width * 3) for _ in range(height))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+
+
 def cpu_seconds(pid):
     """Total CPU time of a process so far ([[dd-]hh:]mm:ss[.ff])."""
     if sys.platform == "win32":
@@ -611,13 +620,14 @@ def main():
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--zoom", type=float, default=1.0)
-    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "agents", "memory", "memory-long", "run"], default="all",
+    ap.add_argument("--set", choices=["all", "spinners", "titles", "panes", "agents", "memory", "memory-long", "drawings", "run"], default="all",
                     help="spinners: many spaces of idle agents, one agent working on screen; "
                     "titles: eight agents whose titles spin after a prefix; "
                     "panes: ten shells fitted on the canvas, then one more that is a plain spinner; "
                     "agents: twelve agents on the canvas, all idle, one working in silence, all working; "
                     "memory: the fixed memory scene (four shells, an agent, a note, a file, a PDF), then a browser pane; "
                     "memory-long: a day of use in short: a still window, zooming, full histories, then everything closed; "
+                    "drawings: one agent streaming over no drawing, a grid, a curve, a picture, then none again; "
                     "run: p50 and p95 of agent calls (status, pane list at 1, 6 and 12 terminals, canopy run)")
     ap.add_argument("--bare", action="store_true", help="macOS: start the app without its bundle's environment")
     ap.add_argument("--only", help="measure only this scenario, e.g. spinners+stream")
@@ -740,6 +750,18 @@ def main():
                 f.write("<!doctype html><title>bench</title><h1>bench</h1><p>A local page.</p>")
             do(bin, "canvas.pane_new", {"kind": "browser", "url": f"{ROOT}/page.html"})
             rows.append(measure("memory-browser", app.pid, a.seconds, a.sample))
+            return
+        if a.set == "drawings":
+            do(bin, "space.new", {"name": "bench", "folder": ROOT, "argv": agent})
+            do(bin, "canvas.space", {"direction": "1"})  # off Home: the agent streams on screen
+            time.sleep(2)
+            os.makedirs(f"{ROOT}/home/drawings", exist_ok=True)
+            write_png(f"{ROOT}/home/drawings/noise.png", 3840, 2160)
+            curve = {"kind": "path", "d": "M-4000 -3000 C0 4000 1000 -4000 5000 3000", "stroke": "foreground", "width": 3}
+            for name, drawing in (("warm-up", "cutting-mat"), ("none", "none"), ("cutting-mat", "cutting-mat"), ("curve", {"layers": [curve]}),
+                                  ("picture", {"layers": [{"kind": "image", "file": "noise.png"}]}), ("none-again", "none")):
+                do(bin, "canvas.draw", {"drawing": drawing})
+                rows.append(measure(f"drawing-{name}", app.pid, 2 if name == "warm-up" else a.seconds, a.sample))
             return
         if a.set == "memory-long":
             do(bin, "space.new", {"name": "bench", "folder": ROOT})
