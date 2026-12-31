@@ -3,7 +3,7 @@
 use super::*;
 use crate::canophy::{Direction, Split};
 use crate::layout::{Axis, Edge};
-use crate::settings::{TileToolbar, TileZoomOut};
+use crate::settings::{CanvasSplit, TileArrows, TileToolbar, TileZoomOut};
 use ai_elements::OnSurface as _;
 
 /// What tile view took out of the way when it began, for leaving it to bring back.
@@ -15,21 +15,49 @@ pub(super) struct Dock {
     pub files: bool,
 }
 
+/// What leaving the open grid does with its panes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::window) enum Leave {
+    /// It stays on the canvas as one block (law 14).
+    Keep,
+    /// The person takes it apart: its panes stay where the grid was.
+    Gather,
+    /// The app takes it apart (undo, a plan that was answered, a save): every pane and the view
+    /// go back as they were.
+    Restore,
+}
+
+impl From<TileZoomOut> for Leave {
+    fn from(how: TileZoomOut) -> Self {
+        match how { TileZoomOut::Keep => Self::Keep, TileZoomOut::Ungroup => Self::Restore }
+    }
+}
+
 /// Ends the open grid on `doc`; leaving runs it, and so does every save made while tiled. The
-/// space cards and (`restore_dock`) the files it hid come back. `Keep` leaves the grid standing as
-/// one block (law 14); `Ungroup`, or a grid of one pane, puts the camera and each member's place,
-/// open size and z back. Returns how far the grid had to step aside for the panes around it.
-pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, how: TileZoomOut, restore_dock: bool) -> canophy::Point {
+/// space cards and (`restore_dock`) the files it hid come back. `how` says what happens to the
+/// members; a grid of one pane kept is restored. Returns how far the grid had to step aside for the panes around it.
+pub(super) fn put_back(tile: &Tile, doc: &mut Document, viewport: &canophy::Viewport, how: impl Into<Leave>, restore_dock: bool) -> canophy::Point {
     use canophy::Intent;
+    let how = how.into();
     if restore_dock && tile.dock.files { doc.panel.tree_hidden = false; }
     for (id, rect) in &tile.cards {
         if let Some(card) = doc.spaces.iter_mut().find(|s| s.space == *id) { card.rect = *rect; }
     }
-    let kept = tile.tree.as_ref().filter(|tree| how == TileZoomOut::Keep && matches!(tree, Split::Node { .. }));
+    let kept = tile.tree.as_ref().filter(|tree| how == Leave::Keep && matches!(tree, Split::Node { .. }));
     let Some(tree) = kept else {
         let cells = tile.tree.as_ref().map(|tree| tree.cells(tile.area, tile.gap, tile.scale)).unwrap_or_default();
-        doc.scatter(&cells, &tile.before, tile.kept);
-        canophy::step(doc, Intent::Camera(tile.camera), viewport);
+        let camera = match how {
+            Leave::Gather => {
+                doc.gather(&cells, &tile.before);
+                let rects: Vec<_> = doc.panes.iter().filter(|p| cells.iter().any(|(id, _)| *id == p.id)).map(canvas::Pane::footprint).collect();
+                canophy::keep_in_view(tile.camera, &rects, viewport.open)
+            }
+            Leave::Keep | Leave::Restore => {
+                doc.scatter(&cells, &tile.before, tile.kept);
+                tile.camera
+            }
+        };
+        canophy::step(doc, Intent::Camera(camera), viewport);
         return [0., 0.];
     };
     // A pane that left the open grid goes back alone.
@@ -159,10 +187,10 @@ impl AppWindow {
         }
     }
 
-    /// Leaves the open grid. `Keep` zooms out and leaves it standing on the canvas (law 14);
-    /// `Ungroup` puts every pane back.
-    pub(super) fn leave_tile(&mut self, how: TileZoomOut, window: &mut Window, cx: &mut Context<Self>) {
+    /// Leaves the open grid, its panes as `how` says.
+    pub(super) fn leave_tile(&mut self, how: impl Into<Leave>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.canvas_state.locked() { return; }
+        let how = how.into();
         self.end_canvas_drag(cx);
         let state = &mut self.canvas_state;
         let (before, from) = (state.doc.clone(), state.doc.camera);
@@ -237,7 +265,7 @@ impl AppWindow {
         let Some(id) = Self::arg(args, "pane").map(str::to_owned).or_else(|| state.selected.last().cloned()) else {
             return self.fail("Select a pane of the grid first");
         };
-        if state.tile.as_ref().is_some_and(|tile| tile.contains(&id)) { return self.leave_tile(TileZoomOut::Ungroup, window, cx); }
+        if state.tile.as_ref().is_some_and(|tile| tile.contains(&id)) { return self.leave_tile(Leave::Gather, window, cx); }
         let Some(at) = state.doc.grids.iter().position(|g| g.tree.contains(&id)) else {
             return self.fail(format!("Pane {id:?} is in no grid"));
         };
@@ -247,7 +275,7 @@ impl AppWindow {
         // Undo would put panes back into a grid that is gone.
         state.undo = None;
         let grid = state.doc.grids.remove(at);
-        state.doc.scatter(&grid.cells(), &grid.before, true);
+        state.doc.gather(&grid.cells(), &grid.before);
         self.sync_tile_text(cx);
         self.animate_layout(window, cx);
     }
@@ -430,11 +458,28 @@ impl AppWindow {
                 canophy::split::neighbor_in(&panes, &id, direction, false)
             }
         };
+        // Left and Right go through the carousel, out of an open grid and back into a kept one,
+        // and the pane landed on is entered.
+        if person && name == "pane.go" && let Some(by @ (Direction::Left | Direction::Right)) = dir() && self.person.tile_arrows == TileArrows::Leave {
+            let by = if by == Direction::Left { -1 } else { 1 };
+            let kept = !state.locked() && !state.doc.grids.is_empty() && (self.fitted().is_some() || state.doc.grid_of(&id).is_some());
+            let outside = |to: &String| tiled.is_some_and(|tile| !tile.contains(to));
+            if let Some(to) = self.step_target(by).filter(|to| kept || outside(to)) {
+                self.leave_tile(self.person.tile_zoom_out, window, cx);
+                return self.enter_pane(&to, person, window, cx);
+            }
+        }
         match name {
             "pane.split" => {
                 let Some(direction @ (Direction::Right | Direction::Down)) = dir() else {
                     return self.fail("pane.split direction must be right or down");
                 };
+                // A kept grid opens first, so the split lands inside it.
+                if person && self.person.canvas_split == CanvasSplit::Grid && !state.locked() && state.doc.grid_of(&id).is_some() {
+                    self.open_grid(&id, window, cx);
+                    if self.canvas_state.locked() { return self.canvas_pane_command(name, args, person, window, cx); }
+                    return;
+                }
                 if state.locked() && tiled.is_none() { return self.fail("Select a terminal pane in tile view to split it"); }
                 if !args["mod"].is_null() || !args["props"].is_null() { return self.fail("Mod splits need a layout with tabs"); }
                 let rect = pane.rect;
@@ -525,6 +570,21 @@ impl AppWindow {
             }
             _ => unreachable!(),
         }
+    }
+
+    /// The user's split on the free canvas (`canvas.split`): `source` and the new pane `id` fill
+    /// the screen as a grid. False when the setting or either pane keeps them on the canvas.
+    pub(super) fn split_into_grid(&mut self, source: &str, id: &str, direction: Direction, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let state = &self.canvas_state;
+        let joins = |id: &str| state.doc.panes.iter().any(|p| p.id == id && self.joins_tiles(p));
+        if self.person.canvas_split != CanvasSplit::Grid || state.locked() || !joins(source) || !joins(id) { return false; }
+        self.canvas_state.selected = vec![source.to_owned(), id.to_owned()];
+        self.tile_canvas(true, window, cx);
+        let Some(tile) = &mut self.canvas_state.tile else { return false };
+        tile.tree = Some(Split::Leaf(source.to_owned()));
+        tile.insert(Some(source), id.to_owned(), direction, self.person.tile_split_ratio);
+        self.focus_canvas_pane(id.to_owned(), window, cx);
+        true
     }
 
     pub(super) fn focus_canvas_pane(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {

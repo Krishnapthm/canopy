@@ -207,26 +207,24 @@ pub fn arrange(rects: &[Rect], parents: &[Option<usize>], links: &[(usize, usize
     out
 }
 
-pub fn free_spot(space: Rect, occupied: &[Rect], size: Point) -> Rect {
-    let columns = ((space[2] - 48.) / (size[0] + 48.)).floor().max(1.) as usize;
-    let rows = occupied
-        .iter()
-        .map(|r| ((r[1] + r[3] - space[1]).max(0.) / (size[1] + 48.)).ceil() as usize)
-        .max()
-        .unwrap_or(0)
-        + 2;
-    for i in 0..rows * columns {
-        let r = [
-            space[0] + 24. + (i % columns) as f32 * (size[0] + 48.),
-            space[1] + 24. + (i / columns) as f32 * (size[1] + 48.),
-            size[0],
-            size[1],
-        ];
-        if !occupied.iter().any(|other| intersects(r, *other)) {
-            return r;
+/// The top left nearest `at` where a box of `size` covers nothing in `occupied`. The closest free
+/// place has each coordinate either at `at` or flush against another box (the candidate-point rule
+/// of 2D bin packing), so only those are tried.
+pub fn nearest_spot(at: Point, size: Point, occupied: &[Rect]) -> Point {
+    let edges = |axis: usize| std::iter::once(at[axis])
+        .chain(occupied.iter().flat_map(move |r| [r[axis] - size[axis], r[axis] + r[axis + 2]]));
+    // The test box is a hair smaller, so float rounding never counts a flush edge as covered.
+    let free = |[x, y]: Point| !occupied.iter().any(|o| intersects([x + 0.01, y + 0.01, size[0] - 0.02, size[1] - 0.02], *o));
+    let (mut best, mut near) = (at, f32::INFINITY);
+    for x in edges(0) {
+        let dx = (x - at[0]).powi(2);
+        if dx >= near { continue; }
+        for y in edges(1) {
+            let d = dx + (y - at[1]).powi(2);
+            if d < near && free([x, y]) { (best, near) = ([x, y], d); }
         }
     }
-    unreachable!()
+    best
 }
 /// `order` regrouped so linked cells sit next to each other: each connected group
 /// breadth-first from its first cell, groups in `order`, then the unlinked cells.

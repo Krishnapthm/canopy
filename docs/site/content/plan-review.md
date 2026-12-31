@@ -11,7 +11,7 @@ When Claude Code or Codex proposes a plan, canopy opens it on the canvas beside 
 
 Start your agent from the toolbar's **Agent** menu. Claude Code plans appear when it asks for approval. For Codex, first trust the canopy Stop hook in `/hooks`.
 
-The session and its plan fill the space between the two sides as a [grid](canvas#tile-view). If you are working in something else, nothing moves. A **Plan ready** toast opens the grid when you are.
+The session and its plan fill the space between the two sides as a [grid](canvas#tile-view), the plan on the right (`plan.side`). If you are working in something else, nothing moves. A **Plan ready** toast opens the grid when you are.
 
 Then use the button at the top right of the plan. Its arrow opens the other choices:
 
@@ -32,7 +32,7 @@ Right-click the plan and choose **Edit plan**. It opens in a tab, where you chan
 
 ## revisions
 
-When the agent rewrites the plan, canopy marks what changed in blue and scrolls to it. The marks pulse when you first see them, then stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown.
+When the agent rewrites the plan, canopy marks the changed lines in blue and scrolls to the first. They pulse for three seconds when you first see them. **Changes** in the plan's header shows them once more, then goes away. The marks stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown.
 
 ## approve
 
@@ -44,6 +44,19 @@ plan_approve = "manual"   # ask before each edit; or "accept_edits" or "auto"
 ```
 
 Closing a plan under review hands the decision back to the agent's terminal. If you go back to the canvas instead, the review waits: four days for Claude, five minutes for Codex. Claude shows its own chooser in the terminal the whole time, and approving there ends the review here.
+
+## config
+
+`[plan]` in `config.toml`:
+
+<!-- settings: plan -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `side` | `"right"` | Which side of its session a plan opens on: right or left. |
+| `pulse_seconds` | `3` | Seconds the changed lines of a revised plan stand out, when first seen and on its Changes button (0..30; 0 keeps them in their resting color). |
+
+<!-- /settings -->
 
 ## how it works
 

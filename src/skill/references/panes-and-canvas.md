@@ -33,7 +33,7 @@ canopy pane close p1       # a note holding text refuses: only the user closes i
 `--place canvas` (the default for `canopy pane new`), `--place panel` (a tab in front of
 the canvas: browsers, sims and dockable mod panes such as `mod:changes`) or `--place pinned` (the screen's top right,
 fixed while the canvas moves). Later: `canvas.pane_pin {pane, pinned?}`,
-`canvas.pane_dock {pane, docked?}`. `canvas.pane_color {pane, color}` takes a
+`canvas.pane_dock {pane, docked?}` makes any pane but a file a tab, terminals and agents included. `canvas.pane_color {pane, color}` takes a
 palette name (`gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`,
 `purple`) or `#RRGGBB`; `null` inherits the space's hue.
 
@@ -85,9 +85,10 @@ canopy do agent.focus --terminal t7        # on the canvas: also enters that pan
 A terminal you start with `hc` shows in the window only with the label `herdr.space=<id>`
 (and optionally `herdr.tab=<id>`). Leave background workers unlabeled. Remote machines and mobile access are paused.
 
-`canvas.tile` toggles tile view: a grid of the selected panes (two or more), else of all; off restores
-the earlier positions. `pane.split|close|zoom|go|swap` take canvas pane IDs on the canvas;
+`canvas.tile` toggles tile view: a grid of the selected panes (two or more), else of all; off leaves the
+panes where the grid was, side by side. `pane.split|close|zoom|go|swap` take canvas pane IDs on the canvas;
 `canopy do pane.resize --direction right --px 40` resizes and `pane.equalize` evens the grid.
+The user's splits grid the two panes and their Left/Right `pane.go` leaves a grid; yours do neither.
 Zoom changes how large the user sees a pane; resize changes the space its content lays out in.
 `canvas.fit_all` zooms out of tile view and keeps the grid on the canvas as one block; `canvas.tile` with
 one of its panes selected opens it again, `canvas.ungroup {pane}` takes it apart.

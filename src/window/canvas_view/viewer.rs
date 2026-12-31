@@ -23,9 +23,22 @@ pub(super) struct FileFind {
     _input: Subscription,
 }
 
+/// Where a revised plan's changes stand with the user.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PlanChanges {
+    /// Nothing to show, or the user has looked.
+    #[default]
+    Idle,
+    /// Revised: the header offers Changes until the user takes it.
+    Updated,
+    /// Pulsing because the user pressed Changes.
+    Showing,
+}
+
 /// One open plan's text, and what of it the user has not seen.
 #[derive(Default)]
 pub(super) struct PlanText {
+    changes: PlanChanges,
     /// How far the marks' opening pulse is above their resting color (0..1), and its running task.
     glow: f32,
     pulse: Option<Task<()>>,
@@ -287,10 +300,11 @@ impl AppWindow {
         let own = crate::mod_files::take_own_write(Path::new(path), text);
         let before = std::mem::replace(&mut plan.current, text.to_owned());
         if own || setting == PlanRevision::Off {
-            (plan.base, plan.announce, plan.pulse, plan.glow) = (None, None, None, 0.);
+            (plan.base, plan.announce, plan.pulse, plan.glow, plan.changes) = (None, None, None, 0., PlanChanges::Idle);
         } else {
+            plan.changes = PlanChanges::Updated;
             if plan.base.is_none() || plan.seen { plan.base = Some(before); }
-            (plan.seen, plan.scroll, plan.pulse, plan.glow) = (false, false, None, if cx.reduce_motion() { 0. } else { 1. });
+            (plan.seen, plan.scroll, plan.pulse, plan.glow) = (false, false, None, if self.person.plan_pulse_seconds == 0 { 0. } else { 1. });
             let path = path.to_owned();
             plan.announce = Some(cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(REVISION_QUIET).await;
@@ -316,7 +330,7 @@ impl AppWindow {
         plan.announce = None;
         let Some(base) = &plan.base else { return };
         if crate::plan_review::changed_lines(base, &plan.current).is_none() {
-            plan.base = None;
+            (plan.base, plan.changes) = (None, PlanChanges::Idle);
             return self.repaint_previews(path, cx);
         }
         plan.scroll = true;
@@ -403,31 +417,73 @@ impl AppWindow {
             // Not while the window is in the background: nobody is looking.
             if self.window_active && !plan.seen {
                 plan.seen = true;
-                if !cx.reduce_motion() { plan.pulse = Some(Self::pulse_marks(path, cx)); }
+                let seconds = self.person.plan_pulse_seconds;
+                if seconds > 0 { plan.pulse = Some(Self::pulse_marks(path, seconds, cx)); }
             }
         }
     }
 
-    /// Blinks a plan's marks from full brightness, then leaves them in their resting color.
-    fn pulse_marks(path: String, cx: &mut Context<Self>) -> Task<()> {
-        const STEPS: u32 = 60;
+    /// Blinks a plan's changed lines for `seconds` from full brightness, then leaves them in their
+    /// resting color. With reduced motion they stand bright and still for as long.
+    fn pulse_marks(path: String, seconds: u32, cx: &mut Context<Self>) -> Task<()> {
+        const STEP_MS: u32 = 35;
+        let still = cx.reduce_motion();
+        let step_ms = if still { seconds * 1000 } else { STEP_MS };
+        let steps = (seconds * 1000).div_ceil(step_ms);
         cx.spawn(async move |this, cx| {
-            for step in 1..=STEPS {
-                cx.background_executor().timer(Duration::from_millis(35)).await;
+            for step in 1..=steps {
+                cx.background_executor().timer(Duration::from_millis(step_ms.into())).await;
                 let alive = this.update(cx, |this, cx| {
                     let Some(plan) = this.canvas_state.plan_texts.get_mut(&path) else { return };
-                    plan.glow = if step == STEPS { 0. } else { (std::f32::consts::PI * 2.5 * step as f32 / STEPS as f32).cos().powi(2) };
+                    // About one blink every 0.85 s.
+                    let phase = std::f32::consts::PI * 1.2 * (step * step_ms) as f32 / 1000.;
+                    plan.glow = if step == steps { 0. } else if still { 1. } else { phase.cos().powi(2) };
+                    if step == steps && plan.changes == PlanChanges::Showing { plan.changes = PlanChanges::Idle; }
                     this.repaint_previews(&path, cx);
                 });
                 if alive.is_err() { return; }
             }
         })
     }
+
+    /// `plan.changes`: the header's Changes button.
+    pub(in crate::window) fn plan_changes(&mut self, args: &Value, person: bool, cx: &mut Context<Self>) {
+        if !person { return self.fail("only the user can look at a plan's changes"); }
+        let path = args["path"].as_str().unwrap_or_default().to_owned();
+        let seconds = self.person.plan_pulse_seconds;
+        let Some(plan) = self.canvas_state.plan_texts.get_mut(&path).filter(|p| p.changes == PlanChanges::Updated) else {
+            return self.fail("this plan has no changes to show");
+        };
+        plan.scroll = true;
+        plan.changes = if seconds == 0 { PlanChanges::Idle } else { PlanChanges::Showing };
+        if seconds > 0 {
+            plan.glow = 1.;
+            plan.pulse = Some(Self::pulse_marks(path.clone(), seconds, cx));
+        }
+        self.repaint_previews(&path, cx);
+        cx.notify();
+    }
+
+    /// The Changes button of the plan at `path`, while its latest revision waits to be looked at.
+    /// A plan's tab and its pane both draw it.
+    pub(super) fn plan_changes_button(&self, path: &str, cx: &mut Context<Self>) -> Option<gpui::Stateful<Div>> {
+        self.canvas_state.plan_texts.get(path)
+            .filter(|p| p.changes == PlanChanges::Updated && p.base.is_some() && p.announce.is_none())?;
+        let args = json!({"path":path});
+        Some(div().id("plan-changes").debug_selector(|| "plan-changes".into()).flex().flex_none().items_center()
+            .h(wpx(24.)).px(wpx(8.)).rounded(wpx(ui::RADIUS_SM)).bg(c("hover")).cursor_pointer().hover(|s| s.bg(c("border")))
+            .role(gpui::Role::Button).aria_label("Changes").text_size(wpx(12.)).text_color(c("foreground"))
+            .tooltip(strip_tooltip("Show what the latest revision changed".into(), None))
+            // A press here is not the start of a pane drag.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| this.run("plan.changes", args.clone(), window, cx)))
+            .child("Changes"))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FileHost, FileMode, FileReload, Path, REVISION_QUIET, json};
+    use super::{PlanChanges, FileHost, FileMode, FileReload, Path, REVISION_QUIET, json};
     use crate::window::canvas_view::input_tests::panes;
     use crate::window::tests::{in_own_process, running_alone};
     use gpui::{TestAppContext, VisualTestContext};
@@ -582,6 +638,14 @@ mod tests {
         cx.executor().advance_clock(std::time::Duration::from_secs(5));
         cx.run_until_parked();
         view.read_with(cx, |this, _| assert_eq!(this.canvas_state.plan_texts[&plan].glow, 0., "the pulse ends"));
+        // Changes waits until the user takes it, pulses again, and is done.
+        let changes = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| (this.canvas_state.plan_texts[&plan].changes, this.canvas_state.plan_texts[&plan].glow));
+        assert_eq!(changes(cx), (PlanChanges::Updated, 0.));
+        view.update_in(cx, |this, _, cx| this.plan_changes(&json!({"path":plan}), true, cx));
+        assert_eq!(changes(cx), (PlanChanges::Showing, 1.));
+        cx.executor().advance_clock(std::time::Duration::from_secs(5));
+        cx.run_until_parked();
+        assert_eq!(changes(cx), (PlanChanges::Idle, 0.));
 
         // The user's own save is not a revision.
         std::fs::write(&plan, "one\ntwo\n").unwrap();

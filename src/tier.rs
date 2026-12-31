@@ -467,6 +467,7 @@ mod tests {
         "verify.report Anyone Creates",
         "canvas.pane_list Anyone Harmless",
         "plan.show User Harmless",
+        "plan.changes User Harmless",
         "plan.decide User Changes",
         "chat.toggle User Harmless",
         "chat.hello User Harmless",

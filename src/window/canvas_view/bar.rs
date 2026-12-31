@@ -2,6 +2,7 @@
 //! arrows beside it and the zoom.
 use super::*;
 use super::dock::file_name;
+use crate::settings::TileArrows;
 use ai_elements::{OnSurface as _, Button, ButtonSize, ChipNames, Icon, Logo, PaneCard, PaneChip, PaneList, PaneSwitcher, Tokens, Variant, u};
 
 /// Where the toolbar's left arrow was last drawn.
@@ -118,20 +119,26 @@ impl AppWindow {
         }
     }
 
-    /// Fits the pane `by` places on from the one in use, around the end.
-    fn step_pane(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+    /// The pane `by` places on from the one in use, around the end. In a grid that is the next
+    /// one outside it (`tile.arrows`); else, and with nothing outside, one of its cells.
+    pub(super) fn step_target(&self, by: isize) -> Option<String> {
         let mut order = self.canvas_order();
-        // The arrows stay inside the grid.
-        if let Some(tile) = &self.canvas_state.tile { order.retain(|id| tile.contains(id)); }
-        if order.is_empty() { return; }
         let current = self.fitted().or_else(|| self.canvas_state.selected.last().map(String::as_str));
-        let at = current.and_then(|id| order.iter().position(|p| *p == id));
-        let next = match at {
+        if let Some(tile) = &self.canvas_state.tile {
+            let leaves = self.person.tile_arrows == TileArrows::Leave && order.iter().any(|id| !tile.contains(id));
+            order.retain(|id| if leaves { !tile.contains(id) || current == Some(*id) } else { tile.contains(id) });
+        }
+        if order.is_empty() { return None; }
+        let next = match current.and_then(|id| order.iter().position(|p| *p == id)) {
             Some(at) => (at as isize + by).rem_euclid(order.len() as isize) as usize,
             None => if by > 0 { 0 } else { order.len() - 1 },
         };
-        let id = order[next].to_owned();
-        self.pick_pane(&id, window, cx);
+        Some(order[next].to_owned())
+    }
+
+    /// Fits the pane `by` places on (`step_target`).
+    fn step_pane(&mut self, by: isize, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.step_target(by) { self.pick_pane(&id, window, cx); }
     }
 
     /// Joins the first selected pane to each of the others.

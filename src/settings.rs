@@ -484,6 +484,10 @@ person_settings! {
     canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";
+    plan_side: Side = Side::Right, "plan" => "Which side of its session a plan opens on: right or left.";
+    plan_pulse_seconds: u32 = 3, "plan" => "Seconds the changed lines of a revised plan stand out, when first seen and on its Changes button (0..30; 0 keeps them in their resting color).";
+    canvas_new_pane_at: NewPaneAt = NewPaneAt::Cursor, "canvas" => "Where a new pane lands: cursor (under the mouse), focus (beside the pane in use) or view_center. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With canvas.push = off it may cover panes, else it takes the nearest free spot.";
+    canvas_split: CanvasSplit = CanvasSplit::Grid, "canvas" => "What splitting a pane on the canvas does (pane.split by the user): grid (the two fill the screen as a grid) or beside (the new one opens next to it).";
     canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
     canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
@@ -496,7 +500,8 @@ person_settings! {
     tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
-    tile_zoom_out: TileZoomOut = TileZoomOut::Keep, "tile" => "What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid, and its panes go back to their places).";
+    tile_arrows: TileArrows = TileArrows::Leave, "tile" => "What Left and Right (pane.go, the carousel's arrows) do in a grid: leave (go to the next pane outside it) or stay (walk its cells). With no pane outside, they walk the cells.";
+    tile_zoom_out: TileZoomOut = TileZoomOut::Keep, "tile" => "What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid).";
     tile_open_on: TileOpenOn = TileOpenOn::Click, "tile" => "What opens a grid that was left on the canvas: a click on any of its panes, or a double_click.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
@@ -1000,6 +1005,24 @@ pub enum TileZoomOut {
     Ungroup,
 }
 
+/// What Left and Right do in an open grid (`[tile] arrows`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileArrows {
+    #[default]
+    Leave,
+    Stay,
+}
+
+/// What the user's split of a canvas pane does (`[canvas] split`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasSplit {
+    #[default]
+    Grid,
+    Beside,
+}
+
 /// The press that opens a grid left on the canvas (`[tile] open_on`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1131,6 +1154,29 @@ impl TilePaneColor {
     pub fn tint(self) -> Option<ai_elements::Tint> {
         match self { Self::Off => None, Self::Border => Some(ai_elements::Tint::Border), Self::Haze => Some(ai_elements::Tint::Haze) }
     }
+}
+
+/// Where a new pane lands (`canvas.new_pane_at`). Each falls back to the next one down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewPaneAt {
+    /// Under the mouse.
+    #[default]
+    Cursor,
+    /// Beside the pane in use.
+    Focus,
+    /// The middle of the view.
+    ViewCenter,
+}
+
+/// Which side of its agent a plan stands on (`plan.side`); also the side one pane opens on
+/// beside another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    #[default]
+    Right,
+    Left,
 }
 
 /// Where a new browser or simulator opens.
@@ -1562,6 +1608,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (u64::from(person.orchestrator_ask_wait) <= crate::control::MAX_ASK_WAIT, "orchestrator.ask_wait must be in 0..600"),
         (person.orchestrator_relay_limit <= 50, "orchestrator.relay_limit must be in 0..50"),
         ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
+        (person.plan_pulse_seconds <= 30, "plan.pulse_seconds must be in 0..30"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),
         (person.voice_stop_after == 0 || (5..=3600).contains(&person.voice_stop_after), "voice.stop_after must be 0 or in 5..3600"),

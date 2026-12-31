@@ -837,6 +837,9 @@ successful reload.
 - `window.drag_strip`: in a layout with floating panels, holding anywhere along the top moves the window (default true). Off: only the bare parts of the panels do.
 - `bar.panes`: what the list at the bottom shows, `"agents"` (default) or `"all"` panes.
 - `canvas.color`: unset follows the theme; a hex color overrides the canvas background.
+- `plan.side`: which side of its session a plan opens on, `"right"` (default) or `"left"`.
+- `plan.pulse_seconds`: how long a revised plan's changed lines pulse (default 3, 0..30, 0 off), when first seen and on the header's Changes button.
+- `canvas.new_pane_at`: where a new pane lands, `"cursor"` (default, under the mouse), `"focus"` (beside the pane in use) or `"view_center"`. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With `canvas.push = "off"` it may cover panes, else it takes the nearest free spot. Panes you open land beside you or in view; a command's `point` is taken as given.
 - `canvas.new_browser`: "tab" (default) opens a new browser or simulator as a tab, "canvas" puts it on the canvas. A command that names a `place` wins.
 - `canvas.gap`: gap between cells and spaces in world pixels (default 24, 0..1024).
 - `canvas.dots`: the dot grid on the canvas (default true).
@@ -847,7 +850,9 @@ successful reload.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
-- `tile.zoom_out`: what zooming out of a grid does. `"keep"` (default) leaves it on the canvas as one block; `"ungroup"` locks zooming, so only the Grid button leaves it and its panes go back to their places.
+- `canvas.split`: what the user's split of a canvas pane does. `"grid"` (default) fills the screen with the two as a grid; `"beside"` opens the new one next to it.
+- `tile.arrows`: what Left and Right do in a grid. `"leave"` (default) goes to the next pane outside it; `"stay"` walks its cells. Up and Down always walk the cells.
+- `tile.zoom_out`: what zooming out of a grid does. `"keep"` (default) leaves it on the canvas as one block; `"ungroup"` locks zooming, so only the Grid button leaves it. The Grid button and Ungroup leave the panes where the grid was, side by side at their own sizes.
 - `tile.open_on`: what opens a grid left on the canvas, a `"click"` (default) or a `"double_click"` on any of its panes.
 - `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
 - `canvas.focus_border_color`: color of the selected or entered pane on the free canvas, a theme token or hex color (default unset: the pane's own color). Tile view has its own, `tile.focus_border_color`.
@@ -1114,8 +1119,8 @@ has 120 programs (agents, editors, runtimes, tools, databases, infra);
   menu (the panel header for a tab). `header` (true), `size` ([320, 240]) and `min`
   ([240, 120]) declare the pane's standard header, opening size and smallest resize, in
   world px at 100% zoom; an invalid size or min falls back to the defaults with a toast.
-  `"dock": true` opens the pane as a tab in front of the canvas and gives it
-  Move to canvas and Open as tab (`canvas.pane_dock`); its copy runs while it is the
+  `"dock": true` opens the pane as a tab in front of the canvas by default (every
+  pane has Open as tab and Move to canvas, `canvas.pane_dock`); its copy runs while it is the
   active tab. The note mod sets `"header": false`; `changes` sets `"dock": true`. Every mod pane is entered with a double-click, and its content then gets the presses and the wheel until Escape. See https://krishnapthm.github.io/canopy/docs/layouts-and-mods/.
 - `"focusable": true` in `mod.json` lets `pane.go` give a shown copy the keyboard.
   It gets `"focus"` from `nextCommand()`: focus your own handle then
@@ -1402,11 +1407,13 @@ Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
 Tile view (`canvas.tile`) shows the panes on the canvas (two or more selected ones, else all but pinned and popped out
 ones) as one grid between the sides, and locks the canvas camera and pane positions. Drag a split divider to resize
 its two sides, or use `pane.resize` and `pane.equalize`. Use `pane.split`, `pane.close`, `pane.zoom`,
-`pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown.
+`pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown. A split the user asks for on the free
+canvas opens the two panes as a grid, and their Left/Right `pane.go` leaves a grid for the next pane (`canvas.split`,
+`tile.arrows`); the same commands from an agent do neither.
 Zooming out (pinch, Cmd/Ctrl+wheel, Cmd+Esc or `canvas.fit_all`) leaves the grid on the canvas as one block: its panes
 keep their sizes and move together, and one pane of it cannot be resized alone. A click on any of them, or `canvas.tile`
-with one selected, opens it again; with panes of another grid selected too, they become one even grid. `canvas.tile` in the open grid, or `canvas.ungroup` with a `pane`, takes it apart and
-puts the panes back.
+with one selected, opens it again; with panes of another grid selected too, they become one even grid. `canvas.tile` in the open grid, or `canvas.ungroup` with a `pane`, takes it apart: the
+panes stay where the grid was, side by side at their own sizes.
 
 Canvas mouse (Figma style): click selects, drag moves the selection, a drag on empty canvas draws a
 selection box (Shift adds), double-click enters a cell (focuses its terminal; on a
@@ -1425,7 +1432,7 @@ Wheel or two-finger scroll pans over the canvas and unentered panes, while an en
 keeps plain scroll. Pinch and Cmd+scroll (Ctrl+scroll elsewhere) zoom the canvas. `canvas.expand {terminal?}` brings up
 the named or last selected terminal and enters it (a popped-out one comes back first);
 `panel.open {terminal}` does the same but raises a popped-out one's window. An agent's call moves nothing.
-A terminal keeps its size at every zoom; below 0.5 zoom it shows a flat stand-in instead of live text. Tabs hold files and docked panes, never terminals.
+A terminal keeps its size at every zoom; below 0.5 zoom it shows a flat stand-in instead of live text. Tabs hold files and docked panes, a terminal or agent among them (`canvas.pane_dock`); a tabbed terminal takes the size of the tab.
 
 Spaces are rooms. Home (`canvas.json` `room` null) shows each space as a fixed-size card plus the cells
 outside any space; double-click a card, or select it and press Enter, to go inside. Inside, only that
@@ -1711,6 +1718,7 @@ adds a note or opens the shared editor with empty text.
 full target set.
 
 `plan.show {plan, session}` opens a session's pane and its plan's pane as one grid, as the Plan ready toast does. Only the user can run it.
+`plan.changes {path}` pulses a revised plan's changed lines again, as its header's Changes button does. Only the user can run it.
 A plan under review is decided with `plan.decide {path, review, action}`: `accept`,
 `accept_with_comments` or `{"request_changes": null}`. `review` is the number of the
 review shown, so an old button cannot decide a newer plan. Only the user can run it: an

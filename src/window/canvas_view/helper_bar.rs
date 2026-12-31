@@ -32,9 +32,10 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
         let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
         actions.insert(at, BarAction { icon: "icons/external-link.svg".into(), label: "Open in Preview".into(), command: "preview.external".into(), args: json!({"path":path}) });
     }
-    // Browsers, sims and dockable mod panes move between the canvas and a tab from their header.
-    if matches!(pane.kind, canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Mod { .. }) && canophy::traits(&pane.kind).dockable {
-        let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
+    // Panes move between the canvas and a tab from their header.
+    let tabs = canophy::traits(&pane.kind).tabs;
+    let at = actions.iter().position(|a| a.command == "canvas.connect").unwrap_or(actions.len());
+    if matches!(pane.kind, canvas::Kind::Browser { .. } | canvas::Kind::Sim { .. } | canvas::Kind::Mod { .. }) && tabs == canophy::TabUse::Default {
         let extra = if docked { vec![dock_action(false)] } else {
             let (icon, label, pinned) = if pane.pinned.is_some() { ("icons/pin-off.svg", "Unpin", false) } else { ("icons/pin.svg", "Pin to screen", true) };
             vec![BarAction { icon: icon.into(), label: label.into(), command: "canvas.pane_pin".into(), args: json!({"pinned":pinned}) }, dock_action(true)]
@@ -43,11 +44,10 @@ pub(super) fn pane_actions(pane: &canvas::Pane, hint: Option<&mods::PaneHint>, d
         if docked {
             actions.retain(|a| !matches!(a.command.as_str(), "canvas.sim_zoom" | "canvas.close"));
         }
-    }
-    if matches!(pane.kind, canvas::Kind::Pdf { .. } | canvas::Kind::Image { .. }) {
-        actions.retain(|action| !docked || action.command != "canvas.close");
-        let at = actions.iter().position(|action| action.command == "canvas.connect").unwrap_or(actions.len());
+    } else if tabs != canophy::TabUse::File {
         actions.insert(at, dock_action(!docked));
+        // A tab closes from its own x, and is already entered.
+        actions.retain(|a| !docked || !matches!(a.command.as_str(), "canvas.close" | "canvas.enter"));
     }
     actions
 }
@@ -197,7 +197,8 @@ impl AppWindow {
 
     fn helper_actions(&self, pane: &canvas::Pane, cx: &App) -> Vec<BarAction> {
         let hint = pane.mod_name().and_then(|name| self.folders.get(name)).and_then(|f| f.hint.pane.as_ref());
-        let mut actions = pane_actions(pane, hint, false, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
+        let docked = self.canvas_state.doc.docked(&pane.id);
+        let mut actions = pane_actions(pane, hint, docked, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
         if self.paused_agent(pane).is_some() {
             actions.insert(0, BarAction {
                 icon: "icons/arrow-right.svg".into(),
@@ -271,7 +272,7 @@ impl AppWindow {
         self.tile_grip(id, cx).into_iter().chain(list.iter().enumerate().filter_map(|(index, button)| {
             let action: Option<(SharedString, SharedString, String, Value)> = match button {
                 HeaderButton::Color => return Some(self.pane_color_swatch(id, cx)),
-                HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || (a.command == "canvas.pane_dock" && a.args["docked"] == true)),
+                HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || a.command == "canvas.pane_dock"),
                 HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked),
                 // A terminal is a tab's pane; its close ends that pane.
                 HeaderButton::Close if terminal => own("mods/pane/close.svg", "Close", "pane.close", json!({"pane":id})),
@@ -304,6 +305,11 @@ impl AppWindow {
                     if command == "canvas.connect" { return this.wire_start(&id, e.position(), window, cx); }
                     // These name their pane, and leave the keyboard where it is.
                     if command.starts_with("pane.") { return this.run(&command, args.clone(), window, cx); }
+                    // From a tab, Fit takes the pane back to the canvas first.
+                    if command == "canvas.fit" && this.canvas_state.doc.docked(&id) {
+                        this.run("canvas.pane_dock", json!({"pane":id,"docked":false}), window, cx);
+                        return this.fit_pane(&id, window, cx);
+                    }
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![id.clone()];
                     this.run_key(&command, args.clone(), window, cx);
@@ -399,14 +405,14 @@ mod helper_bar_tests {
     fn actions_follow_the_pane_kind() {
         let mut pane = canvas::Pane { id: "t1".into(), kind: canvas::Kind::Terminal { size: canvas::MIGRATED_TERMINAL_SIZE, agent: None }, rect: [0., 0., 800., 500.].into(), z: 1, space: None, color: None, pinned: None };
         let commands = |pane: &canvas::Pane| pane_actions(pane, None, false, None).into_iter().map(|a| a.command).collect::<Vec<_>>();
-        assert_eq!(commands(&pane), ["canvas.enter", "canvas.connect"]);
+        assert_eq!(commands(&pane), ["canvas.enter", "canvas.pane_dock", "canvas.connect"]);
         pane.kind = canvas::Kind::File { path: "/tmp/a.md".into(), role: canvas::FileRole::Doc };
         assert_eq!(commands(&pane), ["file.mode", "file.find", "preview.open", "canvas.connect", "canvas.close"]);
         assert_eq!(pane_actions(&pane, None, false, None)[0].args, json!({"path":"/tmp/a.md","mode":"source","pane":pane.id}));
         pane.kind = canvas::Kind::Mod { kind: "mod:note".into(), props: Default::default() };
         let hint = crate::mods::PaneHint { label: "Note".into(), icon: "mods/note/sticky-note.svg".into(), actions: vec![crate::mods::PaneAction { icon: "icons/quote.svg".into(), label: "Clear".into(), command: "canvas.pane_set".into(), args: json!({"props":{"text":""}}) }], ..Default::default() };
-        assert_eq!(pane_actions(&pane, Some(&hint), false, None).into_iter().map(|a| a.command).collect::<Vec<_>>(), ["canvas.pane_set", "canvas.connect", "canvas.close"]);
-        assert_eq!(commands(&pane), ["canvas.connect", "canvas.close"]);
+        assert_eq!(pane_actions(&pane, Some(&hint), false, None).into_iter().map(|a| a.command).collect::<Vec<_>>(), ["canvas.pane_set", "canvas.pane_dock", "canvas.connect", "canvas.close"]);
+        assert_eq!(commands(&pane), ["canvas.pane_dock", "canvas.connect", "canvas.close"]);
         pane.kind = serde_json::from_value(json!({"kind":"browser","props":{"url":"http://localhost:3000","home":"http://localhost:3000"}})).unwrap();
         assert_eq!(commands(&pane), ["canvas.pane_pin", "canvas.pane_dock", "canvas.connect", "canvas.close"]);
         assert_eq!(pane_actions(&pane, None, true, None).into_iter().map(|a| a.command).collect::<Vec<_>>(), ["canvas.pane_dock", "canvas.connect"]);

@@ -198,6 +198,8 @@ impl AppWindow {
                     let file = pane.and_then(|p| p.file()).map(str::to_owned);
                     if terminal {
                         if !self.live.contains_key(&key) { return self.fail("no running terminal"); }
+                        // In a tab: entering it is showing the tab.
+                        if self.canvas_state.doc.docked(&key) { return self.select_panel_tab(crate::canvas::PanelTab::Pane(key), window, cx); }
                         if self.canvas_state.popped.contains_key(&key) {
                             self.pop_canvas(key.clone(), true, window, cx);
                         }

@@ -66,15 +66,15 @@ pub mod units;
 #[cfg(test)]
 mod tests;
 
-pub use camera::{Camera, focus_fit, reveal, visible, widen, zoom_range};
+pub use camera::{Camera, focus_fit, keep_in_view, reveal, visible, widen, zoom_range};
 pub use input::{Placement, Owner, escape_leaves, pinch_owner, press_owner, wheel_owner};
 pub use layout::{Layout, body_world, layout, pane_camera};
 pub use open::{Natural, fit_row, open_size};
-pub use rules::{arrange, free_spot, solve, tile_cards};
+pub use rules::{arrange, nearest_spot, solve, tile_cards};
 #[cfg(test)]
 pub use rules::tile;
 pub use split::{Arrangement, Direction, Divider, Split, drop_zone};
 pub use motion::{Motion, picture};
 pub use step::{Effects, Intent, Viewport, derive_pinned, step};
-pub use traits::{Enter, traits};
+pub use traits::{Enter, TabUse, traits};
 pub use units::{Point, Rect, WorldRect, WorldSize, intersects, union};

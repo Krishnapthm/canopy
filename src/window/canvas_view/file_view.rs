@@ -285,10 +285,10 @@ impl AppWindow {
                             pane.kind = browser;
                         }
                     } else {
-                        let point = self.view_center(window);
                         let space = self.canvas_state.active_dock_space().map(str::to_owned);
                         // Allocate a regular browser pane and keep the file's position in the tab strip.
-                        let id = self.add_browser_pane(url, point, space, Some(path.into()), cx);
+                        let id = self.add_browser_pane(url, Default::default(), space, Some(path.into()), cx);
+                        self.seat_new(&id, &Spawn::User { cursor: None });
                         let state = &mut self.canvas_state;
                         let tab = canvas::PanelTab::Pane(id);
                         if state.remove_active_panel_file_owner(path) {
