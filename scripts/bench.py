@@ -315,6 +315,12 @@ def dirty_mb(pid):
     return round(mb(total[3]) + mb(total[4])) if total else None
 
 
+def activate(pid):
+    """macOS: brings the app in front, since a covered window isn't drawn."""
+    js = f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({pid}).activateWithOptions($.NSApplicationActivateAllWindows)"
+    subprocess.run(["osascript", "-l", "JavaScript", "-e", js], capture_output=True)
+
+
 def display():
     """macOS: the main display in pixels. A window's buffers follow it, so only
     runs on the same display compare."""
@@ -685,8 +691,7 @@ def main():
         else:
             sys.exit("bench: the app didn't come up; see " + ROOT + "/app.log")
         if sys.platform == "darwin":  # launched on its own, it opens behind the active app and isn't drawn
-            js = f"ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier({app.pid}).activateWithOptions($.NSApplicationActivateAllWindows)"
-            subprocess.run(["osascript", "-l", "JavaScript", "-e", js], capture_output=True)
+            activate(app.pid)
 
         if a.set == "spinners":
             for i in range(10):
@@ -761,6 +766,8 @@ def main():
             for name, drawing in (("warm-up", "cutting-mat"), ("none", "none"), ("cutting-mat", "cutting-mat"), ("curve", {"layers": [curve]}),
                                   ("picture", {"layers": [{"kind": "image", "file": "noise.png"}]}), ("none-again", "none")):
                 do(bin, "canvas.draw", {"drawing": drawing})
+                if sys.platform == "darwin":
+                    activate(app.pid)
                 rows.append(measure(f"drawing-{name}", app.pid, 2 if name == "warm-up" else a.seconds, a.sample))
             return
         if a.set == "memory-long":
