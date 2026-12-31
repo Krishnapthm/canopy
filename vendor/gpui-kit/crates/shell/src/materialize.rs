@@ -2080,6 +2080,10 @@ fn with_aria<E: StatefulInteractiveElement>(element: E, behavior: &Behavior) -> 
     if let Some(role) = behavior.role {
         element = element.role(role);
     }
+    // HERDR: a plain element's name, which was dropped.
+    if let Some(label) = behavior.accessibility_label.clone() {
+        element = element.aria_label(label);
+    }
     if let Some(selected) = behavior.aria_selected {
         element = element.aria_selected(selected);
     }

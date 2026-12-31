@@ -213,6 +213,14 @@ impl A11y {
         self.active_this_frame = self.is_enabled() && self.active_flag.load(Ordering::SeqCst);
     }
 
+    pub(crate) fn activate(&self) {
+        self.active_flag.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn tree(&self) -> Option<&TreeUpdate> {
+        self.debug.tree()
+    }
+
     pub(crate) fn is_enabled(&self) -> bool {
         !self.force_disabled
     }

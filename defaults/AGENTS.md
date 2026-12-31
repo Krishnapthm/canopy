@@ -9,8 +9,10 @@ window follows within a second. Shipped layouts and mods are Canopy's:
 change settings for look, or clone before editing structure/code (see Layouts).
 When someone asks for something ("a sidebar
 of my PRs", "give ctrl+1 back to the shell", "make it warmer", "move the
-agents list to the right"), you do it by editing these files or writing a
-mod. Nothing in the default interface is special: the toolbar, the status
+agents list to the right"), propose it with `canopy do app.propose {title, why,
+changes}`: the user sees each old and new value or diff, applies all or nothing
+and can undo (`app.propose_undo`). Edit the files yourself only when
+`agents.propose` is false and they ask you to. Nothing in the default interface is special: the toolbar, the status
 strip, the file tree, menus, dialogs and notifications are built from the
 same parts you have.
 
@@ -619,7 +621,7 @@ The main ones:
   With no `argv`, the target core chooses that machine's default shell (PowerShell 7 when available on Windows).
 - Device leases and reports (see `docs/site/content/verification.md`): `canvas.pane_lease {pane}` and
   `canvas.pane_release {pane}` (a simulator or browser pane has at most one agent holder, kept in memory; while it
-  is held, every other agent is refused `canvas.sim_input`, `canvas.sim_home`, `canvas.sim_shutdown`, `canvas.pane_open`
+  is held, every other agent is refused `canvas.sim_input`, `canvas.sim_home`, `canvas.sim_point`, `canvas.browser_wake`, `canvas.sim_shutdown`, `canvas.pane_open`
   and the browser tab_new/select/close, back, forward, reload, home and viewport commands, with an error naming the holder; `read` and
   `shot` never need it; the person and the orchestrator are never refused and may release any lease; a lease ends on
   release, when the holder's terminal exits, or after `verify.lease_timeout` seconds without it driving the pane) and
@@ -636,14 +638,25 @@ The main ones:
   agents you spawned and wired panes, or any as the orchestrator; CLI `canopy changes <terminal>`), `config.get {key}` and
   `config.set {key, value}` (the orchestrator only; `section.name` keys, validated like the file), `agent.stop
   {terminal}` (the orchestrator, or the agent that spawned it) and `agent.check {terminal, verb}` (whether you
-  may send, wait or read). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`) and is
-  checked by tier: user (no caller) > orchestrator > spawner (yourself and agents you spawned, transitively) >
-  peer (panes wired to you) > observer (list panes). A refusal names the rule and the fix. Tiers guard agents
-  from mistakes; they are not a security boundary, since any process can use the socket and raw `hc` skips them.
-  Only the orchestrator or the person may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
-  `canvas.browser_clear`, `canvas.browser_cookies` and `canvas.pdf_clear`. `canvas.browser_tab_close` and
-  `canvas.sim_shutdown` need the pane wired to you; name it with `pane`. A command that asks the person names
-  its target in the question, so `canvas.close` with no target is refused then.
+  may send, wait or read), `agent.send {terminal, text}` (types the text and presses Enter; same rule as send),
+  `agent.ask {question, options?, context?}` (any agent, about itself: a small question it is stuck on; the command
+  waits and returns `{answer, from: "orchestrator"|"user"}`, or an error when declined; one open question per agent,
+  asking the same again joins it; an answer is advice, never an approval; CLI: a `{"do":"ask",...}` step of `canopy
+  run`), `agent.answer {ask, answer}` (what the question's dialog runs; only the user) and
+  `canvas.expect {pane, loaded?, status?, title?, url?, text?, within?}` (waits until the pane is as described,
+  up to `within` seconds, default 10, at most 120), and in a window on a test home only (`canopy test`,
+  `scripts/ui-test`; only the user) `ui.look {role?, label?}` (the accessibility tree as `nodes`) and
+  `ui.press {id?, role?, label?}` (clicks one control). A request from a Canopy terminal carries `caller` (your `$HC_TERMINAL_ID`). The orchestrator
+  may run every command but the user's own. Every other agent runs at once what acts on its own panes and terminals (itself, what
+  it opened or spawned) and on panes wired to it, what only opens something, and what only changes the view. Anything else asks
+  the user first (the command waits for the answer; questions show one at a time, and one agent may have 3 waiting): another's pane or terminal, reading it included, closing a wired terminal you
+  did not spawn, wiring anything that is not your own (never remembered by Always allow, since a wire gives rights), sending text to a
+  plain shell, even one you opened (it would run it), a mod's own command such as `quick-commands.run`, and changes that name no pane (layout, files, spaces, branches, updates). A command that would fall back to the
+  focused pane is refused: name it. `agents.confirm` and `agents.allow` tune this. These rules guard agents from mistakes; they
+  are not a security boundary, since any process can use the socket and raw `hc` skips them.
+  Only the orchestrator or the user may run `tab.close`, `space.close`, `layout.reset`, `file.trash`,
+  `canvas.browser_clear`, `canvas.browser_cookies` and `canvas.pdf_clear`.
+  A command that asks names its target in the question, so `canvas.close` with no target is refused.
   CLI: `canopy pane list [--group g] [--lines n]`, `canopy group set|tile`, `canopy orchestrator set|clear`,
   `canopy agent stop`, `canopy config get|set`, `canopy send|wait|read <terminal>` (checked wrappers of
   `hc send|wait|read`).
@@ -670,6 +683,15 @@ The main ones:
   `file.move {from, to | into}`, `file.mkdir {path}`, `file.new {path}`,
   `file.trash {path}`, `file.reveal {path}`, `file.open {path}` (the system default app).
   Pass `into` to copy or move into a folder using the first available name.
+- What a click or drag does: `canvas.select {panes}`, `canvas.pane_move {pane, x, y}` and
+  `canvas.pane_resize {pane, width, height}` (canvas px, a pane wired to you or yours), `canvas.space_move
+  {space, x, y}` (the orchestrator), `canvas.enter {pane?}`, `canvas.pane_go {pane}` (bring it up wherever it is),
+  `canvas.visual_live {pane}`, `canvas.browser_wake {pane}`, `canvas.sim_point {pane, udid}`,
+  `changes.reveal {path}`, `pane.move {pane, target, edge?}` (layouts with tabs),
+  `panel.resize {side: "files"|"chat", px}`, `panel.spaces {open?}`, `panel.segment {name}` and
+  `panel.close_tab {pane}`. Only the person may run `chat.draft {text}`, `canvas.comments_send_all {to?}`,
+  `canvas.pane_comment_edit {target, id, text}`, `canvas.pane_comment_delete {target, id}`,
+  `canvas.annotate_delete {pane, index}`, `panel.move_tab {from, to}` and `window.fullscreen {on?}`.
 - Tabs: `tab.new {name?, space?, folder?, argv?, task?}` (argv: an
   agent to run, task: its first message). Agents run in your interactive
   shell (including fish), which stays open after the agent exits. A terminal
@@ -742,7 +764,7 @@ The main ones:
   `app.theme {name}`, `app.zoom_in`, `app.zoom_out`, `app.zoom_reset`.
   Remote machines and mobile access are paused. Local Simulator panes remain available.
 - Files: the branch button below the tree shows another local branch in the tree only, read-only. `files.branch_open {root, branch, path}` opens one file as it is on that branch without switching the checkout. `files.branch_switch {root, branch}` still switches the local checkout. Save Canopy editor drafts before switching.
-- Window: `window.minimize`, `window.maximize` (or back), `window.close`.
+- Window: `window.minimize`, `window.maximize` (or back), `window.close`, `window.shot {path}` (a PNG of the whole window, as `canopy shot` does; asks the user first).
 - `app.update_check` toasts whether a newer release exists. `app.update {version?}` installs it for a copy install.sh made (any other copy opens the release page); only the person can run it, so agents never install Canopy.
 - `app.quit` exits Canopy while the core keeps terminals and agents running.
 - macOS also has `app.hide`, `app.hide_others`, and `app.show_all`.
@@ -788,6 +810,9 @@ values and raise an error toast; TOML and JSON errors include file:line:column. 
 unknown config.toml key is a warning toast (with a close spelling when there is one);
 the rest of the file still applies. The corresponding `.error` file remains until a
 successful reload.
+
+- `agents.propose`: true (default) lets agents propose changes to settings, keys, themes, layouts and mods with
+  `app.propose`, applied only on the user's yes; false refuses them.
 
 - `changes.view`: how the Changes tab draws a diff, `"unified"` (default) or `"split"`. The tab's own switch writes it.
 
@@ -866,7 +891,12 @@ successful reload.
 - `agents.plan_revision`: what happens when an agent rewrites an open plan: `show` (default) brings its tab forward at the first change and marks the changes, `toast` only toasts with a jump, `off` only reloads the text. The user's own saves never count.
 - `agents.integration`: "auto" (default) gives agents in Canopy terminals Canopy's skill, hooks and `VISUAL=canopy edit`, however they are started. "off" gives them none and removes the installed skill files.
 - `agents.integration_off_for`: programs.json keys, such as `["codex"]`, left out while integration is "auto" (default `[]`).
-- `agents.missing_integration_toast`: true (default) warns once per agent when it starts without reporting through Canopy's hooks.
+- `agents.missing_integration_toast`: true (default) warns once per agent program when a session is not linked to Canopy, such as `codex` typed without `--no-daemon`: its commands run in a server all its windows share, so Canopy cannot tell which one asks and refuses them. The notice offers **Open linked**, a new linked session beside it; the conversation does not move.
+- `agents.unknown_callers`: what a `canopy` command gets when it comes from a process outside Canopy's
+  terminals, or detached from them (a daemon, a session started elsewhere). "refuse" (default) answers only
+  `ping`, `status` and `commands`; "ask" puts each command to the user.
+- `agents.confirm`: when an agent's command asks the user first. `"outside"` (default): anything past its own and wired panes and terminals. `"destructive"`: that, and closing or ending anything, its own too. `"always"`: every change. The orchestrator follows `orchestrator.confirm`.
+- `agents.allow`: what agents do without asking, added by Always allow. One entry is one agent (program@folder), one command and its target: `["claude@/work/app: canvas.pane_read p4"]`. Only the user can change it; agents cannot.
 - `agents.hook_trust`: "review" (default) lets the agent ask the user to trust Canopy's hooks (Codex: `/hooks`). "bypass" passes the agent's trust-bypass flag to sessions Canopy starts; for Codex that is `--dangerously-bypass-hook-trust`, so Codex runs Canopy's hooks without asking.
 - `brain.active`: the brain the orchestrator chat starts with (default `"claude"`): a `[brains.<name>]` profile, or a programs.json key that has a `headless` entry (`claude`, `codex`). A change applies on the next turn, no restart.
 - `brain.fallback`: brains offered in order when the active one fails or hits its limit (default `["codex"]`). The active brain is skipped if the list names it, so `brain.active = "codex"` alone is valid.
@@ -911,7 +941,8 @@ sounds = { enabled = true }
 - `orchestrator.confirm`: `"destructive"` (default: the orchestrator's close, stop and exit ask the person first), `"always"` (every change it makes asks) or `"never"`. Changing a guarded setting (under `orchestrator`, `agents`, `brain`, `memory`, `updates`, `trace`, `voice`, and `browser.keep_cookies`) and writing rules, instructions or memory always ask. After a dictated message, anything destructive and a message to 3 or more agents asks too, whatever was allowed.
 - `voice.provider` (`"apple"`, `"openai"`, `"elevenlabs"` or `"local"`; unset is apple on macOS 26 or later, else off), `voice.model` ("": the provider's live model), `voice.base_url` (local only; plain http only for this machine), `voice.language` ("": the system's for apple, else detected), `voice.microphone` (a device id that Settings writes; "" is the system default), `voice.delay` (openai: `"minimal"` to `"xhigh"`, default `"low"`; higher is slower and more accurate), `voice.hints` (true sends the names of open panes, spaces and agents along), `voice.stop_after` (seconds without a new word, default 60, 0 never; it stops like a press, so `voice.send` applies), `voice.key_mode` (`"toggle"` or `"hold"`), `voice.sounds` (true plays a short sound when dictation starts and stops listening), `voice.button` (false hides the microphone button) and `voice.send` (`"review"` keeps a dictated message in the box, `"auto"` sends it when dictation stops).
 - `orchestrator.allow` (default `[]`): kinds of thing that no longer ask, added one at a time by "Always allow": command names (`"agent.stop"`), chat actions (`"stop"`) or one setting's changes (`"config.set:canvas.gap"`, a card's `"set:canvas.gap"`). Remove an entry to be asked again.
-- `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal.
+- `orchestrator.ask_wait` (default 90, 0..600): seconds an agent's command waits for the user's yes or no; after that the answer is typed into its terminal. Also how long the orchestrator has to answer an agent's question before the user is asked.
+- `orchestrator.relay` (`"running"` default, or `"off"`): who is first asked a question an agent sends with `agent.ask`. `running`: the orchestrator chat, only when its agent already runs, is idle and `inherit` is `none`; it answers what the user already settled, else the user is asked. `off`: always the user. `orchestrator.relay_limit` (default 5, 0..50): most questions it is given between two of the user's messages.
 - `orchestrator.recent_lines` (default 20, 0..200): lines of recent output `canopy pane list` shows per terminal.
 - `orchestrator.max_helpers` (default 4, 1..32): most helpers the chat's orchestrator keeps running at once; `delegate` is refused past it.
 - `orchestrator.instructions` (default `true`): load the person's own orchestrator instructions from the app home: `orchestrator/rules.md` (in full, first 2 KB) and `orchestrator/instructions/<name>.md` (a `description:` line between `---` lines; listed by name, read when needed, at most 20 files of 4 KB). Never read from a repository. Guarded.
@@ -956,6 +987,13 @@ sounds = { enabled = true }
   (default 15, 1..50) is the note limit and `notify.min_interval` (default 30, seconds, 0..3600) spaces a pane's
   finished notifications and notes; something that needs the person is never held back.
   Banners still need `app.desktop_notifications` (macOS, and Linux through `notify-send`).
+- `run.enabled` (default `true`), `run.timeout` (default 60, 1..600: seconds a run may work, not
+  counting your answers) and `run.activity` (`"pill"`, the default: your terminal pane shows how your last run ended, and a click lists its
+  steps; `"toast"`: one toast when the person is not looking at your pane; `"off"`): `canopy run`
+  takes a JSON array of at most 50 steps (`{"do": <command or short name>, ...args}`), checks them all, then
+  runs them one at a time, each permission checked as if alone; `$n` as a whole value is what step n made.
+  `canopy find <words>` lists commands. `run.js` (default `true`) allows `canopy run --js`, a script making the
+  same steps.
 - `app.core`: the herdr-core binary to use, when it isn't where Canopy looks
   (PATH, the login shell's PATH, `~/.local/bin`, Homebrew, mise, Nix,
   cargo). Read at start.
@@ -1562,7 +1600,8 @@ Simulator panes show a device live: an iOS Simulator (a Mac with Xcode) or an An
 both, on the device wired to you: `list`, `tools` (what you may use now, and why the rest is off), `see`,
 `apps`, `logs`, `tap`, `swipe`, `type`, `press`, `open`, `launch`, `stop` and `install`. The switch in the
 pane's header is the user's alone: Look allows seeing, Act allows the rest, and cut off stops everything.
-Only the user picks, pairs and wires a phone. Never go around the switch with `adb` or `xcrun simctl`.
+`canopy pane new phone` shows the QR code that pairs a phone; only the user can scan it, and only they pick or
+wire a phone that is already connected. Never go around the switch with `adb`, `scrcpy` or `xcrun simctl`.
 An iOS pane shows its frames, and the person's taps, swipes, typing and hardware buttons. A shut down or
 unreachable simulator shows a screenshot instead.
 `canopy pane devices` (every available simulator: udid, name, runtime, booted or shutdown),

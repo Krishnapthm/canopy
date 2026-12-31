@@ -44,15 +44,30 @@ pub(crate) fn hc<S: AsRef<str>>(args: &[S], limit: Duration) -> Result<(i32, Str
     hc_at(crate::caller::socket(), args, limit)
 }
 
+/// `hc` run as if typed in terminal `from` (none: in no terminal), for the window to act for a caller.
+pub(crate) fn hc_as<S: AsRef<str>>(from: Option<&str>, args: &[S], limit: Duration) -> Result<(i32, String, String), String> {
+    let (mut cmd, program) = hc_command(crate::caller::socket(), args);
+    match from {
+        Some(id) => cmd.env("HC_TERMINAL_ID", id),
+        None => cmd.env_remove("HC_TERMINAL_ID"),
+    };
+    crate::mods::run_command(cmd, &program, limit)
+}
+
 /// `hc` against the core at `socket`; None keeps the inherited environment's core.
 pub(crate) fn hc_at<S: AsRef<str>>(socket: Option<&std::ffi::OsStr>, args: &[S], limit: Duration) -> Result<(i32, String, String), String> {
+    let (cmd, program) = hc_command(socket, args);
+    crate::mods::run_command(cmd, &program, limit)
+}
+
+fn hc_command<S: AsRef<str>>(socket: Option<&std::ffi::OsStr>, args: &[S]) -> (std::process::Command, String) {
     let program = crate::core_bin::path().to_string_lossy().into_owned();
     let mut cmd = crate::spawn::command(&program);
     cmd.args(args.iter().map(AsRef::as_ref)).current_dir(crate::mods::home());
     if let Some(socket) = socket {
         cmd.env("HC_SOCKET", socket);
     }
-    crate::mods::run_command(cmd, &program, limit)
+    (cmd, program)
 }
 
 /// The message in an `hc` error (`{"error":{"message":...}}` on stderr), else the text.
@@ -329,7 +344,7 @@ fn spawn(args: &[String]) -> Result<String, Failed> {
         let shared = crate::settings::load_person().is_ok_and(|p| p.verify_devices == crate::lease::Devices::Shared);
         let opened = crate::control::call(&serde_json::json!({"do": "canvas.pane_new", "args": spec.pane_args(&me.rec.addr, &name, shared)}))
             .map_err(|e| (2, e))
-            .and_then(|reply| match reply["error"].as_str() {
+            .and_then(|reply| match reply["error"].as_str().or_else(|| reply["asked"].as_str()) {
                 Some(error) => Err((1, error.to_owned())),
                 None => reply["pane"].as_str().map(str::to_owned).ok_or_else(|| (2, "the window opened no device pane".to_owned())),
             });
@@ -499,7 +514,7 @@ pub fn hook(program: Option<&str>) {
     if fresh { let _ = crate::programs::load(); }
     // The orchestrator's memory (L0) rides along once, at session start. Other terminals get nothing.
     let memory_note = if fresh { crate::memory::boot_note(&terminal, None) } else { None };
-    let session_note = fresh.then(|| crate::programs::session_note(folder.as_deref())).map(|note| match memory_note { Some(m) => format!("{note}\n\n{m}"), None => note });
+    let session_note = fresh.then(|| crate::programs::session_note(program, folder.as_deref())).map(|note| match memory_note { Some(m) => format!("{note}\n\n{m}"), None => note });
     let Ok(doc) = load_doc() else {
         if let Some(note) = session_note {
             println!("{}", serde_json::json!({"hookSpecificOutput": {"hookEventName": event, "additionalContext": note}}));

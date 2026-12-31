@@ -53,6 +53,7 @@ Each section is explained on the page of the feature it changes.
 | `[memory]` | [memory](memory#config) |
 | `[thread]` | [models](models#config) |
 | `[notify]` | [notifications](notifications#config) |
+| `[run]` | [cli](cli#config) |
 | `[theme]` | [settings](settings#config) |
 | `[brain]` | [models](models#config) |
 | `[voice]` | [voice](voice#config) |

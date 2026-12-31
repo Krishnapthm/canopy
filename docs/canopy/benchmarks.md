@@ -49,6 +49,30 @@ Run `scripts/bench.py --bin <isolated-build> --set panes --seconds 20` with the 
 
 CPU for this scenario is not measured yet: the runs so far drew no frames. Take it with the command above in a session where the window draws, on the base commit and on the change; the issue's profile was 95% CPU for ten terminals with one spinner, 31% of it in `ScaledPane::paint`.
 
+## Agent calls
+
+How long an agent waits for Canopy. Use a release build, and run the build before the change and the build after on the same Mac:
+
+```sh
+scripts/bench.py --bin <isolated-build> --set run
+```
+
+It opens one, then 6, then 12 idle shells and prints p50 and p95 in milliseconds (also in `results.json`). The `canopy run` rows are skipped when the binary has no `canopy run`. The 25-step run repeats one rename.
+
+| Call | p50 ms | p95 ms |
+|---|---|---|
+| Raw socket `status` | not measured yet | not measured yet |
+| One `canopy status` process | not measured yet | not measured yet |
+| 25 `canopy status` processes in a row | not measured yet | not measured yet |
+| `canopy pane list`, 1 terminal | not measured yet | not measured yet |
+| `canopy pane list --lines 0`, 1 terminal | not measured yet | not measured yet |
+| `canopy pane list`, 6 terminals | not measured yet | not measured yet |
+| `canopy pane list --lines 0`, 6 terminals | not measured yet | not measured yet |
+| `canopy pane list`, 12 terminals | not measured yet | not measured yet |
+| `canopy pane list --lines 0`, 12 terminals | not measured yet | not measured yet |
+| Empty `canopy run` | not measured yet | not measured yet |
+| 25-step `canopy run` | not measured yet | not measured yet |
+
 ## Memory scene
 
 The memory scene answers one question: how much memory does Canopy hold while you work? It counts everything Canopy owns, not only the app process, because a helper that Canopy starts costs the same memory as the app itself.

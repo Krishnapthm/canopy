@@ -13,7 +13,7 @@ canopy pane release p4    # give it back when you are done
   browser's page changes. `read` and `shot` are never refused.
 - A pane nobody holds is free for anyone. Take a lease before a long run on a shared device.
 - If you are refused, the error names the holder. Wait, open your own device
-  (`canopy pane new sim --fresh`), or ask the orchestrator or the person to release it. Do not retry in a loop.
+  (`canopy pane new sim --fresh`), or ask the orchestrator or the user to release it. Do not retry in a loop.
 - A lease ends when you release it, when your terminal exits, or after `verify.lease_timeout`
   (default 300 s) without you driving the pane.
 

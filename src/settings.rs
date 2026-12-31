@@ -153,6 +153,9 @@ fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     parse_theme_file(name, &text)
 }
 
+/// What is wrong with `text` as `themes/<name>.json`, if anything.
+pub(crate) fn check_theme(name: &str, text: &str) -> Result<(), String> { parse_theme_file(name, text).map(drop) }
+
 fn parse_theme_file(name: &str, text: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let f: ThemeFile = serde_json::from_str(text).map_err(|e| format!("themes/{name}.json: {e}"))?;
     let c = |k: &str, v: &str| {
@@ -556,8 +559,12 @@ person_settings! {
     agents_plan_revision: PlanRevision = PlanRevision::Show, "agents" => "When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text).";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
-    agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
+    agents_missing_integration_toast: bool = true, "agents" => "Tell you when an agent started in a Canopy terminal is not linked to Canopy, such as codex typed without --no-daemon, and offer to open a linked one beside it.";
+    agents_propose: bool = true, "agents" => "Agents may propose changes to settings, keys, themes, layouts and mods (app.propose). Each is shown to you and applied only when you say so: true or false.";
+    agents_unknown_callers: UnknownCallers = UnknownCallers::Refuse, "agents" => "A canopy command from a process outside Canopy's terminals, or detached from them: refuse (only ping, status and commands answer) or ask (you approve each one).";
     agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
+    agents_confirm: crate::tier::AgentConfirm = crate::tier::AgentConfirm::Outside, "agents" as "confirm" => "When an agent's canopy command asks you first: outside (anything past its own and wired panes and terminals), destructive (that, and closing or ending anything, its own too) or always (every change). The orchestrator follows orchestrator.confirm instead.";
+    agents_allow: Vec<crate::tier::AgentAllowed> = Vec::new(), "agents" as "allow" => "What agents do without asking, added by Always allow: one agent (program@folder), one command and what it acts on, such as \"claude@/work/app: canvas.pane_read p4\". Only you can change it here. Remove an entry to be asked again.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
     terminal_size: [u16; 2] = [100, 30], "terminal" => "New terminal pane columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
@@ -568,10 +575,12 @@ person_settings! {
     quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the spaces strip's button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
-    orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set.";
+    orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role and pane list. Off: the role cannot be set, and every agent keeps to the rules in agents.confirm.";
     orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask.";
     orchestrator_allow: Vec<crate::tier::Allowed> = Vec::new(), "orchestrator" as "allow" => "Kinds of thing the orchestrator does without asking, added by Always allow: command names such as \"agent.stop\", chat actions such as \"stop\", or one setting's changes such as \"config.set:canvas.gap\". Remove an entry to be asked again.";
-    orchestrator_ask_wait: u32 = 90, "orchestrator" as "ask_wait" => "Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout.";
+    orchestrator_ask_wait: u32 = 90, "orchestrator" as "ask_wait" => "Seconds the command of an agent that asked for your approval waits for the answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. Also how long the orchestrator has to answer an agent's question (agent.ask) before you are asked instead.";
+    orchestrator_relay: RelayWhen = RelayWhen::Running, "orchestrator" as "relay" => "Who is first asked an agent's question (agent.ask): running (the orchestrator chat, when its agent already runs and is idle, and inherit is none) or off (always you).";
+    orchestrator_relay_limit: u32 = 5, "orchestrator" as "relay_limit" => "Most agent questions the orchestrator is given between two of your messages (0..50).";
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
     orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32).";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
@@ -605,6 +614,10 @@ person_settings! {
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
     verify_memory_warning: bool = true, "verify" as "memory_warning" => "Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
+    run_enabled: bool = true, "run" => "Let `canopy run` run a list of steps. Each step is permission checked as if run alone.";
+    run_timeout: u32 = 60, "run" => "Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count.";
+    run_js: bool = true, "run" => "Let `canopy run --js` run a script that makes steps. Each step is permission checked as if run alone.";
+    run_activity: RunActivity = RunActivity::Pill, "run" => "What shows when an agent's run ends: pill (on its pane, a click lists the steps), toast (only while you are not looking at that pane) or off.";
     memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
     memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
     memory_boot: MemoryBoot = MemoryBoot::Index, "memory" => "What the orchestrator reads of its memory at session start: index (the profile and one line per note; it looks up the rest when needed) or full (the project card and the latest journal too).";
@@ -705,6 +718,16 @@ pub enum VoiceDelay {
     Xhigh,
 }
 
+/// How a running `canopy run` shows (`[run] activity`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunActivity {
+    #[default]
+    Pill,
+    Toast,
+    Off,
+}
+
 /// What the dictation shortcut does (`[voice] key_mode`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -740,6 +763,15 @@ pub enum AfterAction {
     #[default]
     Quiet,
     Reply,
+}
+
+/// Whether the orchestrator is first asked an agent's question (`[orchestrator] relay`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelayWhen {
+    Off,
+    #[default]
+    Running,
 }
 
 /// When the orchestrator's agent process runs (`[orchestrator] warm`).
@@ -798,6 +830,16 @@ pub enum Integration {
     #[default]
     Auto,
     Off,
+}
+
+/// What a command from a process Canopy cannot place gets (`[agents] unknown_callers`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnknownCallers {
+    #[default]
+    Refuse,
+    /// The user approves each command.
+    Ask,
 }
 
 /// How an agent that reviews hooks before running them treats Canopy's (`[agents] hook_trust`).
@@ -1516,7 +1558,7 @@ pub fn load_person() -> Result<Person, String> {
     parse_person(&text)
 }
 
-fn parse_person(text: &str) -> Result<Person, String> {
+pub(crate) fn parse_person(text: &str) -> Result<Person, String> {
     let root = crate::config::parse(text)?;
     let mut person = person_from(crate::config::settings(&root))?;
     crate::brain::profile::Profiles::from_root(&root)?.check(&person)?;
@@ -1564,6 +1606,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0..=200).contains(&person.orchestrator_recent_lines), "orchestrator.recent_lines must be in 0..200"),
         ((320.0..=900.0).contains(&person.orchestrator_width), "orchestrator.width must be in 320..900"),
         (u64::from(person.orchestrator_ask_wait) <= crate::control::MAX_ASK_WAIT, "orchestrator.ask_wait must be in 0..600"),
+        (person.orchestrator_relay_limit <= 50, "orchestrator.relay_limit must be in 0..50"),
         ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
         (person.plan_pulse_seconds <= 30, "plan.pulse_seconds must be in 0..30"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
@@ -1576,6 +1619,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ([&person.simulator_android_adb, &person.simulator_android_scrcpy].iter().all(|s| s.is_empty() || std::path::Path::new(s).is_absolute() && !s.contains('\0')), "simulator.android.adb and simulator.android.scrcpy must be full paths"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
+        ((1..=600).contains(&person.run_timeout), "run.timeout must be in 1..600"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
     ] {
@@ -1678,7 +1722,7 @@ fn with_checked(text: &str, key: &str, value: &serde_json::Value) -> Result<Stri
 }
 
 /// A setting by its `section.name` or its field name, else an error that lists the sections.
-fn find_spec(key: &str) -> Result<&'static Spec, String> {
+pub(crate) fn find_spec(key: &str) -> Result<&'static Spec, String> {
     SPECS.iter().find(|s| s.dotted() == key || s.key == key)
         .ok_or_else(|| format!("no setting {key:?}: use section.name as in config.toml (canopy config lists them), for example orchestrator.confirm"))
 }

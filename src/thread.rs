@@ -128,6 +128,9 @@ pub enum Entry {
     Act { id: String, line: String, #[serde(default, skip_serializing_if = "std::ops::Not::not")] failed: bool, #[serde(default, skip_serializing_if = "String::is_empty")] detail: String },
     /// A helper's report, shown as one line.
     Report { line: String },
+    /// A turn that answered an agent's `agent.ask`, apart from what the user said. No `answer`:
+    /// it went to the user, and `note` says why.
+    Asked { agent: String, question: String, #[serde(default, skip_serializing_if = "Option::is_none")] answer: Option<String>, #[serde(default, skip_serializing_if = "String::is_empty")] note: String },
     /// A finished piece of the brain's reasoning and how long it took. Shown in the turn's
     /// trace; never sent back to a model.
     Reasoning { text: String, seconds: u64 },
@@ -149,6 +152,7 @@ impl Entry {
             Entry::Helper { task, .. } => cap(task),
             Entry::Act { line, detail, .. } => { cap(line); cap(detail); }
             Entry::Report { line } => cap(line),
+            Entry::Asked { question, answer, note, .. } => { cap(question); cap(note); if let Some(a) = answer { cap(a); } }
             Entry::Switched { .. } | Entry::Unverified { .. } => {}
         }
         self
@@ -267,7 +271,7 @@ pub fn transcript_text(entries: &[Stamped], max: usize) -> String {
         Entry::Unverified { helper } => format!("[unverified: {helper} finished without evidence]"),
         Entry::Act { line, .. } => format!("[did: {line}]"),
         Entry::Report { line } => format!("[helper: {line}]"),
-        Entry::Switched { .. } | Entry::Reasoning { .. } => return None,
+        Entry::Switched { .. } | Entry::Reasoning { .. } | Entry::Asked { .. } => return None,
     })).collect();
     let text = lines.join("\n");
     let skip = text.len().saturating_sub(max);

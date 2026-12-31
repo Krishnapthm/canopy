@@ -21,7 +21,7 @@ export const ui = {
       .rounded(ui.size.radius).border_1().border_color(edge).bg(bg).text_color(fg)
       .text_size(ui.size.text).font_medium().cursor_pointer()
       .hover((s) => (variant === "ghost" || variant === "secondary" ? s.bg(t.hover) : s.opacity(0.88)))
-      .child(label);
+      .role("button").accessibility_label(label).child(label);
   },
 
   /** A square icon-only button; `icon` is an svg path. */
@@ -40,7 +40,7 @@ export const ui = {
       .when(checked, (el) => el.child(svg("frame/settings/check.svg").size(12).text_color(t.solid_foreground)));
     return Checkbox.new(id).checked(checked).accessibility_label(label).flex().gap(8).items_center()
       .text_size(ui.size.text).text_color(t.foreground).cursor_pointer().on_change(onChange)
-      .child(box).child(label);
+      .child(box).child(div().flex_1().min_w(0).child(label));
   },
 
   /** A text field for an InputState; `focused` draws the ring. */

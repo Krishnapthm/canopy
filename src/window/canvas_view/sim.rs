@@ -71,7 +71,7 @@ pub(super) enum Screen {
 pub(super) struct SimView {
     /// The connected phone, when the pane shows one.
     pub(super) session: Option<android::Session>,
-    pairing: Option<phone::Pairing>,
+    pub(super) pairing: Option<phone::Pairing>,
     pub screen: Screen,
     pub device: Option<Device>,
     /// Every available simulator as of the last refresh, for the picker menu.

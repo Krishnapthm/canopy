@@ -15,6 +15,17 @@ Read ~/.config/canopy/AGENTS.md, then move the toolbar to the top.
 
 That file is the guide to layouts and mods, installed with the app.
 
+## proposals
+
+An agent proposes its change to settings, shortcuts, themes, layouts or mods, and you see it first: each old and new value, or a diff of each file.
+
+- **Apply** writes exactly what you saw, all of it or nothing. If something changed since, nothing is written.
+- A toast offers **Undo**. The last 20 can be undone, while what they wrote is unchanged.
+- A mod is code that runs in canopy, so a proposal with one asks every time. Undo puts its files back, not what it already did.
+- **Always allow** covers only the exact settings, shortcuts, themes and layouts it names, for that agent.
+
+Set `agents.propose = false` to refuse proposals.
+
 ## layouts
 
 canopy ships two. **Docked** sets the panels edge to edge around the canvas. **Islands** floats the same panels over it as rounded cards. On the left, islands has one card: the window buttons, the space's name, the spaces and the files. Pick a layout under **Look** in Settings, or in `config.toml`:

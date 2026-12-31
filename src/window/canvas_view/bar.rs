@@ -243,7 +243,7 @@ impl AppWindow {
         };
         let ids: Vec<String> = panes.iter().map(|p| p.id.clone()).collect();
         let pick = self.act(cx, move |this, index: usize, window, cx| {
-            if let Some(id) = ids.get(index).cloned() { this.pick_pane(&id, window, cx); }
+            if let Some(id) = ids.get(index) { this.run("canvas.pane_go", json!({"pane": id}), window, cx); }
         });
         let chips = panes.into_iter().map(|p| PaneChip { number: p.number, name: p.name, status: p.status, current: p.current }).collect();
         Some(PaneList::new(chips).compact(floats).names(names).working(self.pulse.clone()).on_pick(move |i, window, cx| pick(i, window, cx)).into_any_element())

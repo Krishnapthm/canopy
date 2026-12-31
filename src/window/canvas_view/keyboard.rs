@@ -123,6 +123,11 @@ impl AppWindow {
     /// `person` is false for agents and scripts on the control socket (see `create_canvas`).
     pub(in crate::window) fn canvas_keyboard(&mut self, name: &str, args: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.has_canvas() { return self.fail("canvas is not shown"); }
+        // `canvas.enter {pane}` enters that pane, wherever the selection is.
+        if name == "canvas.enter" && let Some(pane) = args["pane"].as_str() {
+            if !self.canvas_state.doc.panes.iter().any(|p| p.id == pane) { return self.fail(format!("no pane {pane}")); }
+            self.keyboard_select(pane.to_owned(), window, cx);
+        }
         let selected = self.canvas_state.selected.last().cloned();
         match name {
             "canvas.mode" => {
@@ -175,6 +180,8 @@ impl AppWindow {
             }
             "canvas.enter" => {
                 if let Some(from) = self.canvas_state.connecting.clone() {
+                    // It would wire whatever the user started from: an agent wires with wire.connect.
+                    if !person { return self.fail("only the user can finish a wire started on the canvas; use wire.connect"); }
                     let Some(to) = selected else { return self.fail("select the other pane first"); };
                     let result = self.run_as("wire.connect", json!({"a":from,"b":to}), true, window, cx);
                     if let Some(error) = result["error"].as_str() { return self.fail(error); }

@@ -16,6 +16,66 @@ pub struct Caller {
     pub socket: Option<OsString>,
 }
 
+/// Who sent a request over the window's socket. The window works it out from the calling process,
+/// as the system reports it, never from what the request says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The user: a shell they opened here (its terminal), or any process in a test home.
+    User(Option<String>),
+    /// An agent, by its terminal. A shell or process it started counts as the agent.
+    Agent(String),
+    /// A process Canopy cannot place: outside its terminals, or detached from them.
+    Unknown,
+}
+
+impl Source {
+    pub fn terminal(&self) -> Option<&str> {
+        match self {
+            Source::User(terminal) => terminal.as_deref(),
+            Source::Agent(terminal) => Some(terminal),
+            Source::Unknown => None,
+        }
+    }
+}
+
+/// The process at the other end of `stream` and its parents, nearest first; empty when the system
+/// does not say. `None`: this platform cannot tell, and the request's own word is used.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn peer(stream: &std::os::unix::net::UnixStream) -> Option<Vec<u32>> {
+    Some(peer_pid(stream).map_or_else(Vec::new, |pid| lineage(pid, parent)))
+}
+
+/// shortcut: Windows trusts the request's `caller`; ask its socket once Canopy ships there.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn peer<S>(_: &S) -> Option<Vec<u32>> { None }
+
+#[cfg(target_os = "macos")]
+fn peer_pid(stream: &std::os::unix::net::UnixStream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut pid: libc::pid_t = 0;
+    let mut size = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // The kernel writes one pid_t into `pid`, which outlives the call.
+    let ok = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &mut size) } == 0;
+    u32::try_from(pid).ok().filter(|pid| ok && *pid > 1)
+}
+
+#[cfg(target_os = "linux")]
+fn peer_pid(stream: &std::os::unix::net::UnixStream) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    let mut peer = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // The kernel writes one ucred into `peer`, which outlives the call.
+    let ok = unsafe { libc::getsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut peer).cast(), &mut size) } == 0;
+    u32::try_from(peer.pid).ok().filter(|pid| ok && *pid > 1)
+}
+
+/// Whether this window's home is a scratch one a script made (scripts/dev, sandbox, bench), where
+/// any process may drive it. Read from the window's own environment, which no caller can change.
+pub fn test_home() -> bool {
+    static TEST: OnceLock<bool> = OnceLock::new();
+    *TEST.get_or_init(|| std::env::var_os("CANOPY_TEST_HOME").is_some_and(|v| v == "1") && std::env::var_os("CANOPY_HOME").is_some_and(|h| !h.is_empty()))
+}
+
 static CALLER: OnceLock<Result<Caller, String>> = OnceLock::new();
 
 /// This process's terminal, resolved once. The error is a sentence for the user.
@@ -88,17 +148,13 @@ fn prove(_: &str, _: Option<&OsStr>) -> Result<(), String> {
 }
 
 /// Whether `ancestor` is `pid` or one of its parents, within 64 steps and above init.
-fn descends_from(mut pid: u32, ancestor: u32, parent: impl Fn(u32) -> Option<u32>) -> bool {
-    for _ in 0..64 {
-        if pid == ancestor {
-            return true;
-        }
-        match parent(pid) {
-            Some(next) if next > 1 && next != pid => pid = next,
-            _ => return false,
-        }
-    }
-    false
+fn descends_from(pid: u32, ancestor: u32, parent: impl Fn(u32) -> Option<u32>) -> bool {
+    lineage(pid, parent).contains(&ancestor)
+}
+
+/// `pid` and its parents, nearest first.
+fn lineage(pid: u32, parent: impl Fn(u32) -> Option<u32>) -> Vec<u32> {
+    std::iter::successors(Some(pid), |&pid| parent(pid).filter(|&next| next > 1 && next != pid)).take(64).collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -143,5 +199,12 @@ mod tests {
         assert!(!descends_from(me, kid, parent));
         let _ = child.kill();
         let _ = child.wait();
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn the_system_names_the_process_on_the_socket() {
+        let (here, _there) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert_eq!(peer(&here).unwrap().first(), Some(&std::process::id()));
     }
 }
