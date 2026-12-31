@@ -96,6 +96,7 @@ impl AppWindow {
             "hand": self.canvas_state.hand,
             "tiled": self.canvas_state.locked(),
             "keys": self.canvas_state.actions.is_some(),
+            "drawing": self.drawing_json(),
         })
     }
 

@@ -22,7 +22,9 @@ mod tile;
 pub(in crate::window) use tile::Tuck;
 use tile::rounded;
 mod fit;
+pub(crate) mod art;
 mod dots;
+mod drawings;
 mod bar;
 mod terminal_header;
 mod helper_bar;
@@ -117,6 +119,8 @@ pub(super) struct State {
     /// canvas rule reads this one value.
     pub(super) viewport: canophy::Viewport,
     pub(super) mode: bool,
+    /// The drawing under the panes.
+    drawing: Option<drawings::Shown>,
     connecting: Option<String>,
     /// The camera before a focus fit and the camera that fit produced.
     previous_camera: Option<(canophy::Camera, canophy::Camera)>,
@@ -452,6 +456,7 @@ impl State {
             viewport: canophy::Viewport::whole([1200., 800.]),
             // The canvas has the keyboard until a cell is entered (double-click or Enter).
             mode: true,
+            drawing: None,
             connecting: None,
             previous_camera: None,
             rest: None,
@@ -4166,7 +4171,7 @@ impl AppWindow {
             canvas::remember_folder(&mut self.canvas_state.doc.recent_folders, &folder);
             let color = canvas::new_space_color(&self.canvas_state.doc.spaces, self.person.canvas_random_pane_colors);
             // A new space is a card on Home; you go straight inside it.
-            self.canvas_state.doc.spaces.push(canvas::Space { space: id.clone(), rect: [point[0], point[1], canvas::SPACE_CARD[0], canvas::SPACE_CARD[1]], color, frame: true });
+            self.canvas_state.doc.spaces.push(canvas::Space { space: id.clone(), rect: [point[0], point[1], canvas::SPACE_CARD[0], canvas::SPACE_CARD[1]], color, frame: true, drawing: None });
             self.go_room(Some(id), window, cx);
             self.flush_documents(false, window, cx);
             cx.notify();
@@ -4621,6 +4626,7 @@ impl AppWindow {
                     rect,
                     color: canvas::new_space_color(&state.doc.spaces, self.person.canvas_random_pane_colors),
                     frame: true,
+                    drawing: None,
                 });
                 changed = true;
             }
@@ -5528,7 +5534,7 @@ impl AppWindow {
             .unwrap_or([1200., 800.]);
         let maps = self.bounds.clone();
         let fitted = self.fitted().is_some();
-        let bg = self.person.canvas_color.as_deref().unwrap_or("canvas");
+        let bg = self.canvas_color(cx);
         let panning = matches!(state.drag, Some((None, _)));
         // A locked canvas shows the not-allowed cursor while a pane is held to be moved.
         let (locked, pane_pressed) = (state.locked(), state.move_pointer_held());
@@ -5540,8 +5546,8 @@ impl AppWindow {
             .flex_1()
             .h_full()
             .overflow_hidden()
-            .bg(c(bg))
-            .children(self.person.canvas_dots.then(|| dots::layer(camera, Tokens::of(cx).foreground)))
+            .bg(c(bg.as_deref().unwrap_or("canvas")))
+            .children(self.backdrop(camera, cx))
             .map(|d| match (&state.drag, state.space_down || state.hand) {
                 (None | Some((Some(_), _)), true) => d.cursor(if state.locked() { CursorStyle::OperationNotAllowed } else { CursorStyle::OpenHand }),
                 _ => d,
@@ -5710,7 +5716,7 @@ impl AppWindow {
                 .absolute()
                 .size_full(),
             )
-            .child(self.wire_layer(viewport, false, &edges))
+            .child(self.wire_layer(viewport, false, &edges, cx))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 let origin = this
                     .bounds
@@ -6223,7 +6229,7 @@ impl AppWindow {
         {
             area = area.children(self.empty_hints(cx));
         }
-        area = area.child(self.wire_layer(viewport, true, &edges));
+        area = area.child(self.wire_layer(viewport, true, &edges, cx));
         if let Some(Marquee { area: [x, y, w, h], .. }) = &state.marquee {
             area = area.child(div().absolute().left(px(*x)).top(px(*y)).w(px(*w)).h(px(*h))
                 .border_1().border_color(c("ring")).bg(c("ring").opacity(0.08)));

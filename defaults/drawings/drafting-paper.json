@@ -1,0 +1,9 @@
+{
+  "title": "Drafting paper",
+  "color": "#f1ede4",
+  "wires": "#77716a",
+  "layers": [
+    { "kind": "grid", "every": 32, "color": "#5d564c", "opacity": 0.08 },
+    { "kind": "grid", "every": 160, "width": 1.4, "color": "#5d564c", "opacity": 0.17 }
+  ]
+}

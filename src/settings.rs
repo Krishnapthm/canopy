@@ -484,7 +484,9 @@ person_settings! {
     terminal_trim_trailing_spaces: bool = true, "terminal" => "Trim trailing spaces from copied terminal text.";
     changes_view: DiffView = DiffView::Unified, "changes" => "How the Changes tab draws a diff: unified (one column) or split (old left, new right). The tab's own Unified and Split write it.";
     canvas_color: Option<String> = None, "canvas" => "Canvas background; unset follows the theme.";
-    canvas_dots: bool = true, "canvas" => "Show the dot grid on the canvas.";
+    canvas_dots: bool = true, "canvas" => "Show the dot grid on the canvas. A drawing takes its place.";
+    canvas_drawing: Option<crate::drawing::Name> = None, "canvas" => "The drawing under the panes: crosses, graph, charcoal-mat, cutting-mat, blueprint, drafting-paper or one of your own in drawings/. Unset is the plain canvas. A space can have its own.";
+    canvas_drawing_opacity: f32 = 1.0, "canvas" => "How strongly a drawing's lines and shapes show (0.1..1). Its background color stays.";
     canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";
@@ -1546,6 +1548,9 @@ pub fn color(name: &str) -> Hsla {
     theme().get(name).and_then(|v| parse_hex(v)).unwrap_or(gpui::hsla(0.83, 1.0, 0.5, 1.0))
 }
 
+/// Whether [`color_or_literal`] knows it.
+pub fn is_color(v: &str) -> bool { if v.starts_with('#') { parse_hex(v).is_some() } else { theme().contains_key(v) } }
+
 /// A theme color name, or a literal `#rrggbb[aa]`.
 pub fn color_or_literal(v: &str) -> Hsla {
     parse_hex(v).unwrap_or_else(|| color(v))
@@ -1586,6 +1591,7 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         (crate::mods::valid_name(&person.layout), "app.layout must be docked, islands or the name of a layout in layouts/"),
         ((0.0..=256.0).contains(&person.canvas_fit_padding), "canvas.fit_padding must be in 0..256"),
         ((0.0..=1024.0).contains(&person.canvas_gap), "canvas.gap must be in 0..1024"),
+        ((0.1..=1.0).contains(&person.canvas_drawing_opacity), "canvas.drawing_opacity must be in 0.1..1"),
         ((20.0..=48.0).contains(&person.pane_header_height), "pane.header.height must be in 20..48"),
         (person.canvas_corner_radius.is_none_or(|radius| (0.0..=32.0).contains(&radius)), "canvas.corner_radius must be in 0..32"),
         ((0.0..=32.0).contains(&person.tile_divider_width), "tile.divider_width must be in 0..32"),

@@ -859,3 +859,57 @@ fn an_agents_question_headless(cx: &mut TestAppContext) {
         assert!(got(&gone).unwrap()["error"].is_string() && dialog(this).is_none());
     });
 }
+
+const DRAW: &str = "window::chat_pane::window_tests::draw_and_undo_headless";
+
+#[test]
+fn a_drawing_shows_at_once_and_undo_takes_it_back() { in_own_process(DRAW); }
+
+#[gpui::test]
+fn draw_and_undo_headless(cx: &mut TestAppContext) {
+    if !running_alone(DRAW) { return; }
+    let (view, cx, home) = chat_window(cx, "chat-draw");
+    let file = |name: &str| crate::mods::app_dir().join(format!("drawings/{name}.json"));
+    let art = |color: &str| json!({"color": color, "layers": [{"kind": "grid", "every": 40, "color": "foreground"}]});
+    let color = |view: &Entity<AppWindow>, cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        view.read_with(cx, |this, cx| this.canvas_color(cx))
+    };
+    view.update_in(cx, |this, window, cx| {
+        assert_eq!(this.run_as("canvas.draw", json!({"drawing": art("#112233"), "name": "mine"}), true, window, cx)["drawing"], "mine");
+    });
+    assert_eq!(color(&view, cx).as_deref(), Some("#112233"));
+    let before = std::fs::read_to_string(file("mine")).unwrap();
+
+    // The orchestrator changes it: its file and the canvas follow, and Undo puts both back.
+    view.update_in(cx, |this, window, cx| {
+        say(this, "greener", window, cx);
+        act(this, json!([{"do": "draw", "drawing": art("#1d6350"), "name": "mine", "replace": true}]), window, cx);
+        done(this, window, cx);
+    });
+    assert_eq!(color(&view, cx).as_deref(), Some("#1d6350"), "{:?}", thread(&home.old));
+    view.update_in(cx, |this, window, cx| this.chat_command("chat.undo", &json!({}), window, cx));
+    assert_eq!(color(&view, cx).as_deref(), Some("#112233"));
+    assert_eq!(std::fs::read_to_string(file("mine")).unwrap(), before);
+
+    // A space's own choice wins, follows a rename, and goes with the drawing.
+    let space = home.old_space.clone();
+    let run = |view: &Entity<AppWindow>, cx: &mut VisualTestContext, name: &str, args: Value| view.update_in(cx, |this, window, cx| this.run_as(name, args, true, window, cx));
+    run(&view, cx, "canvas.draw", json!({"drawing": "none"}));
+    assert_eq!(color(&view, cx), None);
+    run(&view, cx, "canvas.draw", json!({"drawing": "mine", "space": space}));
+    assert_eq!(color(&view, cx).as_deref(), Some("#112233"));
+    assert_eq!(run(&view, cx, "canvas.drawing_rename", json!({"name": "mine", "to": "my mat"}))["drawing"], "my-mat");
+    assert_eq!(color(&view, cx).as_deref(), Some("#112233"));
+    run(&view, cx, "canvas.drawing_remove", json!({"name": "my-mat"}));
+    assert_eq!(color(&view, cx), None);
+    assert!(!file("my-mat").exists() && !file("mine").exists());
+
+    // Refused, with nothing written: Canopy's own names, a taken one, and a shape that is wrong.
+    run(&view, cx, "canvas.draw", json!({"drawing": art("#445566"), "name": "kept"}));
+    for args in [json!({"drawing": art("#000000"), "name": "graph"}), json!({"drawing": art("#000000"), "name": "kept"}), json!({"drawing": {"layers": [{"kind": "blob"}]}, "name": "bad"}), json!({"drawing": "nowhere"})] {
+        assert!(run(&view, cx, "canvas.draw", args.clone())["error"].is_string(), "{args}");
+    }
+    assert_eq!(color(&view, cx).as_deref(), Some("#445566"));
+    assert!(!file("bad").exists() && !file("graph").exists());
+}

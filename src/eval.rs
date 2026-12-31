@@ -282,6 +282,12 @@ impl Canvas for World {
             }
         }, false))
     }
+    fn draw(&mut self, args: Value) -> Result<crate::drawing::Undo, String> {
+        self.check("draw")?;
+        let shows = args["drawing"].as_str().or(args["name"].as_str()).unwrap_or("quiet-harbor").to_owned();
+        Ok(crate::drawing::Undo { space: args["space"].as_str().map(str::to_owned), before: None, shows, file: None })
+    }
+    fn undo_draw(&mut self, _: &crate::drawing::Undo) -> Result<(), String> { Ok(()) }
     fn close(&mut self, pane: &PaneId) -> Result<Option<Open>, String> {
         self.check("close")?;
         let p = self.pane(&pane.0)?;
