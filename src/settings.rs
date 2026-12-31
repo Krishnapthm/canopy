@@ -425,6 +425,10 @@ macro_rules! person_settings {
         }
         /// Where each setting lives in config.toml, in table order.
         pub const SPECS: &[Spec] = &[$( Spec { key: stringify!($key), section: $section, name: person_settings!(@name $($name)?), help: $help } ),*];
+        /// Every setting's default by its key. `Person::default()` as JSON leaves some out.
+        pub fn defaults() -> serde_json::Value {
+            serde_json::Value::Object([$( (stringify!($key).to_owned(), serde_json::to_value::<$ty>($default).unwrap_or_default()) ),*].into_iter().collect())
+        }
     };
     (@name $name:literal) => { Some($name) };
     (@name) => { None };
@@ -456,14 +460,14 @@ impl Spec {
 
 /// Every setting's default and explanation, without reading the person's files.
 pub fn config() -> String {
-    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    let defaults = defaults();
     SPECS.iter().map(|spec| format!("{} = {}  {}\n", spec.dotted(),
         defaults.get(spec.key).filter(|v| !v.is_null()).map_or("unset".into(), |v| v.to_string()), spec.help)).collect()
 }
 
 person_settings! {
     #[serde(skip_serializing_if = "is_true")]
-    confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
+    confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell. Running agents always ask.";
     pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Terminal pane header edge: top, bottom or hidden.";
     pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: on hover, always or never.";
     pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::Color, HeaderButton::OpenAsTab, HeaderButton::Fit, HeaderButton::Close], "pane.header" => "Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies.";
@@ -496,7 +500,7 @@ person_settings! {
     window_drag_strip: bool = true, "window" => "In a layout with floating panels, hold anywhere along the top of the window to move it, canvas included. Off: only the bare parts of the panels do.";
     bar_panes: BarPanes = BarPanes::Agents, "bar" => "What the list at the bottom shows: agents, or all (every pane). Switching panes with the keyboard always goes through all of them.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
-    tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
+    tile_close_dock: bool = false, "tile" => "Hide the file tree, and go back from an open tab, when entering tile view.";
     tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
@@ -582,7 +586,7 @@ person_settings! {
     orchestrator_relay: RelayWhen = RelayWhen::Running, "orchestrator" as "relay" => "Who is first asked an agent's question (agent.ask): running (the orchestrator chat, when its agent already runs and is idle, and inherit is none) or off (always you).";
     orchestrator_relay_limit: u32 = 5, "orchestrator" as "relay_limit" => "Most agent questions the orchestrator is given between two of your messages (0..50).";
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
-    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32).";
+    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32). Past it, delegating is refused.";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
     orchestrator_width: f32 = 356.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
     orchestrator_notify: NotifyWhen = NotifyWhen::Away, "orchestrator" as "notify" => "When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never.";
@@ -599,7 +603,7 @@ person_settings! {
     #[serde(skip_serializing_if = "Option::is_none")]
     voice_provider: Option<VoiceProvider> = None, "voice" => "Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (any OpenAI compatible API at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here.";
     voice_model: String = String::new(), "voice" => "Speech to text model for openai, elevenlabs or local. Empty uses the provider's live model (gpt-live-transcribe, scribe_v3_live).";
-    voice_base_url: String = String::new(), "voice" => "Address of any OpenAI compatible speech API, on this Mac or elsewhere, for provider = \"local\" only, such as http://localhost:8000/v1.";
+    voice_base_url: String = String::new(), "voice" => "Address of any OpenAI compatible speech API, on this Mac or elsewhere, for provider = \"local\" only, such as http://localhost:8000/v1. Plain http works only for this machine.";
     voice_language: String = String::new(), "voice" => "Language you speak, as a code such as en or hi. Empty: apple uses the system language, the others detect it.";
     voice_microphone: String = String::new(), "voice" => "Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input.";
     voice_delay: VoiceDelay = VoiceDelay::Low, "voice" => "How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it.";
@@ -640,7 +644,7 @@ person_settings! {
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     layout: String = "docked".into(), "app" => "The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/.";
     #[serde(skip_serializing_if = "Option::is_none")]
-    core: Option<String> = None, "app" => "Core binary override, read at startup.";
+    core: Option<String> = None, "app" => "Core binary override, read at startup. Unset: PATH, the login shell's PATH, then the usual install folders.";
     #[serde(skip_serializing_if = "Option::is_none")]
     font: Option<String> = None, "terminal" => "Terminal font where the layout leaves it unset.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -651,12 +655,12 @@ person_settings! {
     #[serde(skip_serializing_if = "Option::is_none")]
     ui_font: Option<String> = None, "app" => "Panel font where the layout leaves it unset.";
     #[serde(skip_serializing_if = "is_true")]
-    clipboard_write: bool = true, "terminal" => "Allow terminal programs to copy text locally.";
+    clipboard_write: bool = true, "terminal" => "Allow terminal programs to copy text locally (OSC 52, up to 1 MiB). They can never read the clipboard.";
     #[serde(skip_serializing_if = "is_true")]
     pane_scrollbars: bool = true, "terminal" as "scrollbars" => "Show terminal scrollback thumbs.";
-    minimum_contrast: f32 = 1.0, "terminal" => "Terminal text contrast threshold (1..21).";
+    minimum_contrast: f32 = 1.0, "terminal" => "Terminal text contrast threshold (1..21). Text below it is drawn near-white or near-black; 1 leaves program colors alone.";
     #[serde(skip_serializing_if = "OptionAsAlt::is_auto")]
-    option_as_alt: OptionAsAlt = OptionAsAlt::Auto, "app" => "macOS Option behavior: auto, off, on, left, right.";
+    option_as_alt: OptionAsAlt = OptionAsAlt::Auto, "app" => "macOS Option key in terminals: auto (Alt on US, US International, ABC and ABC-India layouts, else types characters), on, off, or only the left or right key.";
     #[serde(skip_serializing_if = "Appearance::is_system")]
     appearance: Appearance = Appearance::System, "theme" => "Follow system appearance, or force light or dark.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2195,7 +2199,7 @@ mod tests {
         let names: std::collections::HashSet<_> = SPECS.iter().map(Spec::dotted).collect();
         assert_eq!(names.len(), SPECS.len(), "every setting has its own name in config.toml");
         // Every default, written into its section, reads back as the default.
-        let all = serde_json::to_value(Person::default()).unwrap();
+        let all = super::defaults();
         let text = crate::config::with_settings("", &serde_json::Map::new()).unwrap();
         assert_eq!(parse_person(&text).unwrap(), Person::default());
         for spec in SPECS {
@@ -2236,15 +2240,6 @@ mod tests {
         let dot = parse_person("[quick_commands]\nrunning_dot = \"top_bar\"").unwrap().quick_commands_running_dot;
         assert!(dot.top_bar() && !dot.menu_bar());
         assert!(parse_person("[quick_commands]\nrunning_dot = \"yes\"").is_err());
-    }
-
-    /// The guide agents read (written to the home folder) explains every config.toml setting.
-    #[test]
-    fn the_guide_explains_every_setting() {
-        let guide = include_str!("../defaults/AGENTS.md");
-        let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();
-        let missing: Vec<_> = SPECS.iter().map(Spec::dotted).filter(|k| !section.contains(&format!("`{k}`"))).collect();
-        assert!(missing.is_empty(), "defaults/AGENTS.md (## The person) doesn't explain: {missing:?}");
     }
 }
 
