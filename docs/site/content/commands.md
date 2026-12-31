@@ -1510,6 +1510,16 @@ End a terminal. The core also ends the helpers it started, unless they were star
 |---|---|
 | `terminal` | yes |
 
+## `pane.notify`
+
+Raise a notification for a pane; clicking it shows the pane. Canopy writes the heading from the kind; text is a short body (a question: notify.question_max_words, else notify.max_words; a note needs it). Nothing shows while the user is looking at the pane. A mod passes its own: props().pane.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `kind` | yes |
+| `text` | no |
+
 ## `space.select`
 
 Show a space (by position or id). On the canvas this enters the space, like opening its card on Home.

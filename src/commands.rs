@@ -323,6 +323,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("terminal.park", Anyone, Changes, &[req("terminal", Terminal)], "Take a terminal's pane away. Core keep goes off and it keeps running (a helper shows under its parent again)."),
     cmd("terminal.pin", Anyone, Changes, &[req("terminal", Terminal), req("pinned", Flag)], "Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pins are kept with the terminal, so every Canopy client shows them, and end with it."),
     cmd("terminal.kill", Spawner, Destroys, &[req("terminal", Terminal)], "End a terminal. The core also ends the helpers it started, unless they were started with --outlive-parent."),
+    cmd("pane.notify", Anyone, Harmless, &[req("pane", Pane), req("kind", OneOf(crate::notice::SENDABLE)), opt("text", Text)], "Raise a notification for a pane; clicking it shows the pane. Canopy writes the heading from the kind; text is a short body (a question: notify.question_max_words, else notify.max_words; a note needs it). Nothing shows while the user is looking at the pane. A mod passes its own: props().pane."),
     // What you see.
     cmd("space.select", Anyone, Harmless, &[opt("index", Whole), opt("id", Space)], "Show a space (by position or id). On the canvas this enters the space, like opening its card on Home."),
     cmd("space.next", Anyone, Harmless, &[], "Show the next space."),
