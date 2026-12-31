@@ -392,15 +392,18 @@ fn settings_by_keyboard_headless() {
     // The page list has a Keyboard row on macOS only.
     let pages = if cfg!(target_os = "macos") { 8 } else { 7 };
 
+    // The gallery comes first: None and Canopy's drawings, Add picture, the strength's - and +.
+    let gallery = crate::drawing::SHIPPED.len() + 4;
+
     // A segment (Pane numbers, Hidden), by Enter.
-    press(&mut cx, &format!("{} enter", tabs(pages + 2)));
+    press(&mut cx, &format!("{} enter", tabs(pages + gallery + 2)));
     assert!(config().contains("show_number = false"), "{}", config());
     // A button (Fit padding, +), by Space. Focus stayed on the segment, and Tab still moves
     // after the write rebinds the app's keys.
     press(&mut cx, &format!("{} space", tabs(6)));
     assert!(config().contains("fit_padding = 72"), "{}", config());
     // A row (General in the page list): back to the top of the list, by Enter.
-    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages + 4].join(" ")));
+    press(&mut cx, &format!("{} enter", vec!["shift-tab"; pages + gallery + 4].join(" ")));
     press(&mut cx, &format!("{} enter", tabs(pages - 4 + 2)));
     assert!(config().contains("view = \"split\""), "General's Diff view: {}", config());
     // A card (Look, the Islands layout), by Space.
