@@ -17,6 +17,8 @@ pub(in crate::window) struct Art {
     /// Every path layer's fill and stroke, cut for this many px per canvas px.
     cut: (f32, HashMap<usize, [Option<Path<Pixels>>; 2]>),
     pictures: HashMap<usize, Picture>,
+    /// The view each space was first seen in, which a scene or picture that moves covers.
+    first: HashMap<String, (canophy::Camera, [f32; 2])>,
     _loads: Vec<Task<()>>,
 }
 
@@ -38,12 +40,22 @@ impl Art {
                 }).ok();
             }))
         }).collect();
-        Self { drawing, cut: (0., HashMap::new()), pictures: HashMap::new(), _loads: loads }
+        Self { drawing, cut: (0., HashMap::new()), pictures: HashMap::new(), first: HashMap::new(), _loads: loads }
     }
 
     pub(in crate::window) fn drawing(&self) -> &Drawing { &self.drawing }
 
-    fn paint(&mut self, bounds: Bounds<Pixels>, camera: canophy::Camera, opacity: f32, window: &mut Window, cx: &mut App) {
+    /// Where a scene or a picture goes, `[x, y, w, h]` in screen px: the canvas as it is, or as it
+    /// was first seen in space `moves`, wherever that part of it is now.
+    fn area(&mut self, camera: canophy::Camera, size: [f32; 2], moves: Option<String>) -> [f32; 4] {
+        // Still for now: moving again starts from the view it has then.
+        let Some(space) = moves else { self.first.clear(); return [0., 0., size[0], size[1]] };
+        moved(self.first.entry(space).or_insert((camera, size)), camera, size)
+    }
+
+    fn paint(&mut self, bounds: Bounds<Pixels>, camera: canophy::Camera, moves: Option<String>, opacity: f32, window: &mut Window, cx: &mut App) {
+        let area = self.area(camera, [f32::from(bounds.size.width), f32::from(bounds.size.height)], moves);
+        let camera = self.drawing.camera(camera, area);
         let (scale, zoom) = (window.scale_factor(), camera.zoom());
         // Cut for the next power of two over the px a canvas px has, then shown smaller.
         let fine = 2f32.powf((zoom * scale).log2().ceil());
@@ -80,7 +92,7 @@ impl Art {
             Mark::Image { layer, fit } => {
                 let Some(picture) = pictures.get(&layer) else { return };
                 window.with_element_opacity(Some(alpha * opacity), |window| {
-                    for [x, y, w, h] in places(fit, picture.size, camera, size) {
+                    for [x, y, w, h] in places(fit, picture.size, camera, area, size) {
                         let place = Bounds::new(origin + point(px(x), px(y)), gpui::size(px(w), px(h)));
                         if let Err(e) = window.paint_image(place, place, gpui::Corners::default(), picture.image.clone(), 0, false) { tracing::warn!("canvas drawing: {e}"); break; }
                     }
@@ -90,13 +102,21 @@ impl Art {
     }
 }
 
-/// Where a picture goes on a canvas `size` big, in screen px.
-fn places(fit: Fit, [w, h]: [f32; 2], camera: canophy::Camera, size: [f32; 2]) -> Vec<[f32; 4]> {
-    let ratio = [size[0] / w, size[1] / h];
-    let still = |by: f32| vec![[(size[0] - w * by) / 2., (size[1] - h * by) / 2., w * by, h * by]];
+/// Where the part of the canvas first seen is now, `[x, y, w, h]` in screen px.
+fn moved((from, seen): &mut (canophy::Camera, [f32; 2]), camera: canophy::Camera, size: [f32; 2]) -> [f32; 4] {
+    // A window that grew is covered too.
+    *seen = [seen[0].max(size[0]), seen[1].max(size[1])];
+    let ([x, y], [w, h]) = (camera.to_screen(from.origin()), from.size_to_world(*seen));
+    [x, y, w * camera.zoom(), h * camera.zoom()]
+}
+
+/// Where a picture goes in screen px: in `area`, or repeated over a canvas `size` big.
+fn places(fit: Fit, [w, h]: [f32; 2], camera: canophy::Camera, [x, y, width, height]: [f32; 4], size: [f32; 2]) -> Vec<[f32; 4]> {
+    let ratio = [width / w, height / h];
+    let once = |by: f32| vec![[x + (width - w * by) / 2., y + (height - h * by) / 2., w * by, h * by]];
     match fit {
-        Fit::Fill => still(ratio[0].max(ratio[1])),
-        Fit::Contain => still(ratio[0].min(ratio[1])),
+        Fit::Fill => once(ratio[0].max(ratio[1])),
+        Fit::Contain => once(ratio[0].min(ratio[1])),
         Fit::Tile => {
             let (at, step) = (camera.to_screen([0., 0.]), [w * camera.zoom(), h * camera.zoom()]);
             let steps = |axis: usize| {
@@ -182,9 +202,10 @@ pub(in crate::window) fn check(drawing: &Drawing) -> Result<(), String> {
     Ok(())
 }
 
-/// The layer under the panes, or a small picture of one in the gallery.
-pub(in crate::window) fn layer(art: Entity<Art>, camera: canophy::Camera, opacity: f32) -> impl IntoElement {
-    let paint = gpui::canvas(|_, _, _| {}, move |bounds, _, window, cx| art.update(cx, |art, cx| art.paint(bounds, camera, opacity, window, cx))).size_full();
+/// The layer under the panes, or a small picture of one in the gallery. `moves`: the space whose
+/// panes a scene or a picture moves with; without one it stays still.
+pub(in crate::window) fn layer(art: Entity<Art>, camera: canophy::Camera, moves: Option<String>, opacity: f32) -> impl IntoElement {
+    let paint = gpui::canvas(|_, _, _| {}, move |bounds, _, window, cx| art.update(cx, |art, cx| art.paint(bounds, camera, moves, opacity, window, cx))).size_full();
     div().debug_selector(|| "canvas-drawing".into()).absolute().top_0().left_0().size_full().child(paint)
 }
 
@@ -198,12 +219,12 @@ pub(crate) fn tile(id: SharedString, name: &str, window: &mut Window, cx: &mut A
     let art = window.use_keyed_state(SharedString::from(format!("{id} {name} {saved:?}")), cx, |_, cx| crate::drawing::read(&name).ok().map(|d| cx.new(|cx| Art::new(d, 640. * 400., cx)))).read(cx).clone();
     let Some(art) = art else { return tile.bg(c("canvas")) };
     let color = art.read(cx).drawing().color.as_ref().map_or_else(|| c("canvas"), |color| c(color.as_str()));
-    tile.bg(color).child(layer(art, canophy::Camera::new(-40., -40., 0.5), 1.))
+    tile.bg(color).child(layer(art, canophy::Camera::new(-40., -40., 0.5), None, 1.))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Drawing, Fit, Kind, canophy, check, cut_outline, json, places};
+    use super::{Drawing, Fit, Kind, canophy, check, cut_outline, json, moved, places};
 
     fn outline(d: &str) -> Drawing { crate::drawing::from_value(json!({"layers": [{"kind": "path", "d": d, "stroke": "foreground", "fill": "foreground", "dash": [4]}]})).unwrap() }
 
@@ -219,9 +240,18 @@ mod tests {
     #[test]
     fn a_picture_fills_fits_or_repeats() {
         let camera = canophy::Camera::new(50., 0., 0.5);
-        assert_eq!(places(Fit::Fill, [100., 100.], camera, [400., 200.]), [[0., -100., 400., 400.]]);
-        assert_eq!(places(Fit::Contain, [100., 100.], camera, [400., 200.]), [[100., 0., 200., 200.]]);
-        let tiles = places(Fit::Tile, [100., 100.], camera, [400., 200.]);
+        assert_eq!(places(Fit::Fill, [100., 100.], camera, [0., 0., 400., 200.], [400., 200.]), [[0., -100., 400., 400.]]);
+        assert_eq!(places(Fit::Contain, [100., 100.], camera, [0., 0., 400., 200.], [400., 200.]), [[100., 0., 200., 200.]]);
+        let tiles = places(Fit::Tile, [100., 100.], camera, [0., 0., 400., 200.], [400., 200.]);
         assert!(tiles.contains(&[-25., 0., 50., 50.]) && tiles.contains(&[375., 150., 50., 50.]), "{tiles:?}");
+    }
+
+    #[test]
+    fn what_moves_fills_the_view_it_was_first_seen_in_and_then_follows_the_canvas() {
+        let first = canophy::Camera::new(100., 50., 0.5);
+        let mut seen = (first, [800., 600.]);
+        assert_eq!(moved(&mut seen, first, [800., 600.]), [0., 0., 800., 600.]);
+        assert_eq!(moved(&mut seen, canophy::Camera::new(200., 50., 0.25), [800., 600.]), [-25., 0., 400., 300.]);
+        assert_eq!(moved(&mut seen, first, [1000., 600.]), [0., 0., 1000., 600.], "a wider window");
     }
 }

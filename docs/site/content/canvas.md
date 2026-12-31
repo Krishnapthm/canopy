@@ -97,6 +97,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `dots` | `true` | Show the dot grid on the canvas. A drawing takes its place. |
 | `drawing` | unset | The drawing under the panes: crosses, graph, charcoal-mat, cutting-mat, blueprint, drafting-paper or one of your own in drawings/. Unset is the plain canvas. A space can have its own. |
 | `drawing_opacity` | `1.0` | How strongly a drawing's lines and shapes show (0.1..1). Its background color stays. |
+| `drawing_moves` | `true` | A scene or picture fills the view, then pans and zooms with the panes. Off: it stays still and always fills the canvas. Patterns always move. |
 | `fit_padding` | `64.0` | Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
 | `pane_color` | `"auto"` | How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light). |

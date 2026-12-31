@@ -594,7 +594,7 @@ export default class Settings extends View {
       .child(v_flex().px(4).pb(2).child(this.text(t.foreground, title).truncate()).when(Boolean(detail), (el) => el.child(this.text(t.dim, detail).truncate())));
     const tiles = (list) => h_flex().w_full().flex_none().flex_wrap().gap(12).children(list);
     const about = (d) => (d.error ? "Cannot be shown" : d.title ? d.name : null);
-    return v_flex().w_full().flex_none().gap(12).pb(24)
+    return v_flex().w_full().flex_none().gap(12)
       .child(h_flex().w_full().items_center().justify_between()
         .child(v_flex().gap(2)
           .child(this.text(t.foreground, "Drawing").font_medium())
@@ -611,8 +611,12 @@ export default class Settings extends View {
       .child(own.length ? tiles(own.map((d) => tile(d.name, d.title ?? d.name, about(d))))
         : this.text(t.dim, "Pictures you add and drawings the orchestrator makes show up here."))
       .when(Boolean(chosen), (el) => el.child(this.drawingActions(chosen)))
-      .child(Card().w_full().child(this.row(t, "Strength", "How strongly its lines and shapes show.",
-        this.number(t, "canvas_drawing_opacity", 1, 0.1, 0.1, 1, (v) => `${Math.round(v * 100)}%`))));
+      .child(this.group(t, null, [
+        this.row(t, "Scenes and pictures", "Pan and zoom with your panes, or stay still and always fill the canvas.",
+          this.choice("canvas_drawing_moves", [[true, "Move"], [false, "Stay still"]])),
+        this.row(t, "Strength", "How strongly its lines and shapes show.",
+          this.number(t, "canvas_drawing_opacity", 1, 0.1, 0.1, 1, (v) => `${Math.round(v * 100)}%`)),
+      ]));
   }
 
   // What can be done with the person's own drawing that is chosen.

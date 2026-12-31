@@ -812,7 +812,7 @@ fn each_agreed_setting_has_its_control(cx: &mut TestAppContext) {
     let staged = Staged::new();
     for (section, ids) in [
         ("look", &["st-l-docked", "st-l-islands", "st-canvas_dots"][..]),
-        ("canvas", &["st-d-none", "st-d-cutting-mat", "st-d-quiet-harbor", "st-draw-add", "st-canvas_drawing_opacity-plus", "st-pane_header_show_number", "st-canvas_new_browser", "st-canvas_fit_padding-plus", "st-tile_toolbar"]),
+        ("canvas", &["st-d-none", "st-d-cutting-mat", "st-d-quiet-harbor", "st-draw-add", "st-canvas_drawing_moves", "st-canvas_drawing_opacity-plus", "st-pane_header_show_number", "st-canvas_new_browser", "st-canvas_fit_padding-plus", "st-tile_toolbar"]),
         ("general", &["st-changes_view"]),
     ] {
         let mut p = props();

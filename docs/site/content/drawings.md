@@ -3,7 +3,7 @@ title: drawings
 description: Put artwork under your panes, from a cutting mat to anything the orchestrator can draw.
 ---
 
-A drawing is artwork on the canvas, under your panes. It pans and zooms with them and stays sharp at every zoom. canopy comes with six, and the [orchestrator](orchestrator) can draw you more.
+A drawing is artwork on the canvas, under your panes, sharp at every zoom. A pattern repeats without end, and a scene fills the whole canvas. canopy comes with six, and the [orchestrator](orchestrator) can draw you more.
 
 ```text
 Make the canvas look like a green cutting mat.
@@ -18,6 +18,7 @@ Open **Settings** and go to **Canvas**. Click a drawing to use it.
 - **Everywhere** or **This space:** give one space its own look and leave the rest.
 - **Add picture:** copies an image of yours into canopy and shows it. Choose **Fill**, **Fit** or **Tile** under the gallery.
 - **Yours:** the pictures you added and everything the orchestrator drew. Each can be renamed, edited or deleted.
+- **Scenes and pictures:** **Move** pans and zooms them with your panes. **Stay still** keeps them filling the canvas like a wallpaper.
 - **Strength:** turn the artwork down until your terminals are easy to read.
 
 A new drawing gets a short name such as `quiet-harbor`, unless you or the orchestrator pick one. While a drawing shows, it takes the place of the dot grid, and its color takes the place of the canvas color.
@@ -40,7 +41,9 @@ Each drawing of yours is one file, `drawings/<name>.json` in the [app home](file
 
 `color` is the canvas and `wires` colors the wires that have none of their own. Layers draw in order, the first at the back. A color is `#rrggbb`, `#rrggbbaa`, or a theme color such as `foreground`, which follows light and dark.
 
-Lengths are canvas pixels, and `*` marks what a layer needs:
+For a scene, add `size`, such as `[1600, 1000]`. That sheet is scaled to cover the whole canvas in any window, so draw from `0, 0` to its far corner. Its edges may be cropped, and `color` carries on past them. Without `size`, layers sit on the canvas itself and move with it.
+
+Lengths are canvas pixels, or the sheet's with `size`, and `*` marks what a layer needs:
 
 | Layer | Fields |
 | --- | --- |
@@ -59,4 +62,4 @@ A file holds up to 256 KB and 200 layers. For an intricate pattern, have a scrip
 
 ## config
 
-`canvas.drawing` names the drawing shown everywhere, and `canvas.drawing_opacity` is its strength. Both are in the [canvas settings](canvas#config). Agents other than the orchestrator [propose a drawing](layouts-and-mods) and you approve it first.
+`canvas.drawing` names the drawing shown everywhere, `canvas.drawing_moves` lets scenes move with your panes, and `canvas.drawing_opacity` is the strength. They are in the [canvas settings](canvas#config). Agents other than the orchestrator [propose a drawing](layouts-and-mods) and you approve it first.

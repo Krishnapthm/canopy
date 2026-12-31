@@ -487,6 +487,7 @@ person_settings! {
     canvas_dots: bool = true, "canvas" => "Show the dot grid on the canvas. A drawing takes its place.";
     canvas_drawing: Option<crate::drawing::Name> = None, "canvas" => "The drawing under the panes: crosses, graph, charcoal-mat, cutting-mat, blueprint, drafting-paper or one of your own in drawings/. Unset is the plain canvas. A space can have its own.";
     canvas_drawing_opacity: f32 = 1.0, "canvas" => "How strongly a drawing's lines and shapes show (0.1..1). Its background color stays.";
+    canvas_drawing_moves: bool = true, "canvas" => "A scene or picture fills the view, then pans and zooms with the panes. Off: it stays still and always fills the canvas. Patterns always move.";
     canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";

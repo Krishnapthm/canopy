@@ -187,10 +187,10 @@ pub enum Align { #[default] Start, Center, End }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fit {
-    /// Covers the canvas and stays still.
+    /// Covers the canvas.
     #[default]
     Fill,
-    /// All of it, centered, still.
+    /// All of it, centered.
     Contain,
     /// Repeated at its own size, moving with the canvas.
     Tile,
@@ -204,6 +204,9 @@ pub struct Drawing {
     pub color: Option<Color>,
     /// Wires without a color of their own, where the theme's would not show.
     pub wires: Option<Color>,
+    /// A scene's sheet, from 0, 0: it is scaled to cover the canvas. Without one the layers are
+    /// in canvas px.
+    pub size: Option<P>,
     pub layers: Vec<Layer>,
 }
 
@@ -250,9 +253,10 @@ pub fn parse(text: &str) -> Result<Drawing, Vec<String>> {
 pub fn from_value(value: Value) -> Result<Drawing, Vec<String>> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
-    struct File { title: Option<String>, color: Option<Color>, wires: Option<Color>, #[serde(default)] layers: Vec<Value> }
+    struct File { title: Option<String>, color: Option<Color>, wires: Option<Color>, size: Option<P>, #[serde(default)] layers: Vec<Value> }
     let file: File = serde_json::from_value(value).map_err(|e| vec![e.to_string()])?;
     if file.layers.len() > MAX_LAYERS { return Err(vec![format!("{} layers: a drawing has at most {MAX_LAYERS}", file.layers.len())]); }
+    if file.size.is_some_and(|s| s.iter().any(|v| !(500. ..=20_000.).contains(v))) { return Err(vec!["size is [width, height], each in 500..20000".into()]); }
     let (mut layers, mut problems, mut points) = (vec![], vec![], 0);
     for (i, value) in file.layers.into_iter().enumerate() {
         match layer(value) {
@@ -264,7 +268,7 @@ pub fn from_value(value: Value) -> Result<Drawing, Vec<String>> {
         }
     }
     if points > MAX_POINTS { problems.push(format!("{points} path points: a drawing has at most {MAX_POINTS}")); }
-    if problems.is_empty() { Ok(Drawing { title: file.title, color: file.color, wires: file.wires, layers }) } else { Err(problems) }
+    if problems.is_empty() { Ok(Drawing { title: file.title, color: file.color, wires: file.wires, size: file.size, layers }) } else { Err(problems) }
 }
 
 fn layer(value: Value) -> Result<Layer, String> {
@@ -448,6 +452,13 @@ impl Drawing {
         self.layers.iter().filter_map(|l| if let Kind::Image { file, .. } = &l.kind { Some(file.clone()) } else { None }).collect()
     }
 
+    /// The camera it is drawn by: a scene's covers `area`, `[x, y, w, h]` in screen px, with its sheet.
+    pub fn camera(&self, canvas: Camera, [x, y, width, height]: [f32; 4]) -> Camera {
+        let Some([w, h]) = self.size else { return canvas };
+        let zoom = (width / w).max(height / h).max(0.01);
+        Camera::new((w - width / zoom) / 2. - x / zoom, (h - height / zoom) / 2. - y / zoom, zoom)
+    }
+
     /// Calls `paint` with each mark `view` shows, back to front, and its strength.
     pub fn frame<'a>(&'a self, view: View, mut paint: impl FnMut(Mark<'a>, f32)) {
         for (index, layer) in self.layers.iter().enumerate() { layer.marks(index, view, &mut paint); }
@@ -625,5 +636,17 @@ mod tests {
         let c = Name::from_seed(7, |n| n.split('-').count() == 2);
         assert_eq!(c.as_str(), format!("{a}-2"));
         for bad in ["none", "default", "", "a b", "../x", "a.json"] { assert!(Name::try_from(bad.to_owned()).is_err(), "{bad}"); }
+    }
+
+    #[test]
+    fn a_scene_covers_the_canvas_wherever_it_is() {
+        let scene = from_value(serde_json::json!({"size": [1600, 1000], "layers": [{"kind": "rect", "at": [0, 0], "size": [1600, 1000], "fill": "#000000"}]})).unwrap();
+        for size in [[900., 900.], [2560., 700.], [400., 1600.]] {
+            let camera = scene.camera(Camera::new(5000., -300., 0.3), [0., 0., size[0], size[1]]);
+            let mut covers = false;
+            scene.frame(View { camera, size, scale: 2. }, |mark, _| if let Mark::Box { rect: [x, y, w, h], .. } = mark { covers = x <= 0. && y <= 0. && x + w >= size[0] && y + h >= size[1]; });
+            assert!(covers, "{size:?}");
+        }
+        assert!(from_value(serde_json::json!({"size": [10, 10]})).is_err());
     }
 }

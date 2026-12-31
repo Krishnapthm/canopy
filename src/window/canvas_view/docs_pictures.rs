@@ -392,8 +392,9 @@ fn settings_by_keyboard_headless() {
     // The page list has a Keyboard row on macOS only.
     let pages = if cfg!(target_os = "macos") { 8 } else { 7 };
 
-    // The gallery comes first: None and Canopy's drawings, Add picture, the strength's - and +.
-    let gallery = crate::drawing::SHIPPED.len() + 4;
+    // The gallery comes first: None and Canopy's drawings, Add picture, Move and Stay still, the
+    // strength's - and +.
+    let gallery = crate::drawing::SHIPPED.len() + 6;
 
     // A segment (Pane numbers, Hidden), by Enter.
     press(&mut cx, &format!("{} enter", tabs(pages + gallery + 2)));

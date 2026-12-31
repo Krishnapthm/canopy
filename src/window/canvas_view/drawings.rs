@@ -88,7 +88,10 @@ impl AppWindow {
 
     /// What lies between the canvas's color and its panes.
     pub(super) fn backdrop(&self, camera: canophy::Camera, cx: &App) -> Option<AnyElement> {
-        if let Some(art) = self.canvas_state.drawing.as_ref().and_then(|s| s.art.clone()) { return Some(art::layer(art, camera, self.person.canvas_drawing_opacity).into_any_element()); }
+        if let Some(art) = self.canvas_state.drawing.as_ref().and_then(|s| s.art.clone()) {
+            let moves = self.person.canvas_drawing_moves.then(|| self.canvas_state.doc.room.clone().unwrap_or_default());
+            return Some(art::layer(art, camera, moves, self.person.canvas_drawing_opacity).into_any_element());
+        }
         self.person.canvas_dots.then(|| dots::layer(camera, Tokens::of(cx).foreground).into_any_element())
     }
 

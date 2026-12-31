@@ -94,6 +94,8 @@ canopy do app.propose '{"title":"Cutting mat","why":"You asked for one.","change
 
 The orchestrator runs `canvas.draw {drawing, name?, space?, replace?}` instead, which checks, saves and shows it.
 
+- A scene or picture always takes `size`, such as `[1600, 1000]`: the sheet is scaled to cover the whole canvas
+  (`canvas.drawing_moves`: it then moves with the panes, or stays still). Compose it edge to edge from `0, 0`; the rim may crop. A pattern takes no `size` and `every` on each layer, and moves with the canvas.
 - Layers: `grid {every, color, width}`, `dots {every, color, radius}`, `line {from, to, color, width, dash}`,
   `rect {at, size, radius, fill, stroke, width}`, `ellipse {at: center, radius, fill, stroke, width}`,
   `path {d: SVG path data, at, scale, fill, stroke, width, dash}`, `text {at, text, color, size, align, bold}`,
