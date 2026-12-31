@@ -99,7 +99,8 @@ impl AppWindow {
         })
     }
 
-    /// Makes a node move the window when dragged and maximize it on a double-click.
+    /// Makes a node move the window when dragged and maximize it on a double-click. macOS takes
+    /// the press itself (`performDrag(with:)`); elsewhere the window goes once the pointer moved.
     pub(super) fn window_drag(&self, el: Div, cx: &mut Context<Self>) -> Div {
         el.on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, _| {
             if ev.click_count == 2 {
@@ -112,6 +113,8 @@ impl AppWindow {
                 if window.window_controls().maximize {
                     window.zoom_window();
                 }
+            } else if cfg!(target_os = "macos") {
+                this.move_window(window);
             } else {
                 this.drag_from = Some(ev.position);
             }
@@ -124,8 +127,17 @@ impl AppWindow {
         }))
     }
 
-    /// The root's pointer moves: a press on a drag node that moved far enough moves the window.
-    pub(super) fn drag_window(&mut self, ev: &MouseMoveEvent, window: &mut Window) {
+    /// Follows a press on a drag node. It listens to the window, not to an element: a drag node
+    /// blocks the mouse for what is behind it, the root included.
+    pub(super) fn drag_tracker(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.entity();
+        canvas(|_, _, _| {}, move |_, _, window, _| window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture { view.update(cx, |this, _| this.drag_window(ev, window)); }
+        })).absolute().size_0()
+    }
+
+    /// A press on a drag node that moved far enough moves the window.
+    fn drag_window(&mut self, ev: &MouseMoveEvent, window: &mut Window) {
         let Some(from) = self.drag_from else { return };
         if ev.pressed_button != Some(MouseButton::Left) {
             self.drag_from = None;
@@ -133,12 +145,19 @@ impl AppWindow {
         }
         let d = ev.position - from;
         if d.x.abs() > px(DRAG_START) || d.y.abs() > px(DRAG_START) {
-            self.drag_from = None;
-            #[cfg(windows)]
-            win::start_move(window);
-            #[cfg(not(windows))]
-            window.start_window_move();
+            self.move_window(window);
         }
+    }
+
+    /// Hands the press to the system, which moves the window until it is let go.
+    fn move_window(&mut self, window: &mut Window) {
+        self.drag_from = None;
+        #[cfg(test)]
+        { let _ = window; self.moves += 1; }
+        #[cfg(all(windows, not(test)))]
+        win::start_move(window);
+        #[cfg(not(any(windows, test)))]
+        window.start_window_move();
     }
 
     /// Wraps the layout in what the window itself needs: on macOS a strip for the
@@ -348,7 +367,9 @@ pub(crate) mod linux {
                 .children(menu)
                 .children(right);
             div().size_full().flex().flex_col()
-                .on_mouse_move(move |event, window, cx| {
+                // The window's own events: what is under the header may block the mouse for this element.
+                .child(canvas(|_, _, _| {}, move |_, _, window, _| window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture { return; }
                     let press = press.read(cx);
                     if event.pressed_button != Some(MouseButton::Left) {
                         press.set(None);
@@ -359,7 +380,7 @@ pub(crate) mod linux {
                             window.start_window_move();
                         }
                     }
-                })
+                })).absolute().size_0())
                 .child(header)
                 .child(div().flex_1().min_h_0().flex().child(tree))
                 .into_any_element()
