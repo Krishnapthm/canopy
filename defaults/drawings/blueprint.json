@@ -1,0 +1,9 @@
+{
+  "title": "Blueprint",
+  "color": "#1d3a5f",
+  "wires": "#b9d0ea",
+  "layers": [
+    { "kind": "grid", "every": 32, "color": "#dbe8f7", "opacity": 0.09 },
+    { "kind": "grid", "every": 160, "width": 1.6, "color": "#dbe8f7", "opacity": 0.2 }
+  ]
+}

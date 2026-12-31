@@ -248,6 +248,9 @@ pub struct Space {
     /// Kept so older files load; spaces have no frame since they became rooms.
     #[serde(default)]
     pub frame: bool,
+    /// Its own drawing; `None` shows `canvas.drawing`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<crate::drawing::Choice>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Card {
@@ -1550,7 +1553,7 @@ mod tests {
     fn paused_remote_room_survives_a_local_canvas_save() {
         let mut doc = Document::default();
         let room = "host/s1".to_owned();
-        doc.spaces.push(Space { space: room.clone(), rect: [0., 0., 60., 50.], color: Hue::Blue, frame: true });
+        doc.spaces.push(Space { space: room.clone(), rect: [0., 0., 60., 50.], color: Hue::Blue, frame: true, drawing: None });
         doc.place("host/t1", [0., 0.], [220., 36.]);
         doc.panes[0].space = Some(room.clone());
         let mut note = doc.panes[0].clone();
@@ -1856,7 +1859,7 @@ mod tests {
     fn undo_restores_geometry_without_resurrecting_deleted_cells() {
         let mut doc = Document::default();
         doc.place("a",[0.,0.],[100.,50.]);
-        doc.spaces.push(Space { space:"s".into(),rect:[0.,0.,200.,200.],color:Hue::Blue,frame:true });
+        doc.spaces.push(Space { space:"s".into(),rect:[0.,0.,200.,200.],color:Hue::Blue,frame:true,drawing:None });
         doc.panes.push(Pane { id: "p1".into(), kind: Kind::File { path: "/tmp/plan.md".into(), role: FileRole::Doc }, rect: [24.,24.,100.,80.].into(), z: 2, space: None, color: None, pinned: None });
         let rest = Rest::capture(&doc);
         doc.spaces[0].rect = [500.,500.,900.,900.];
@@ -1904,7 +1907,7 @@ mod tests {
 
     #[test]
     fn space_at_picks_the_topmost_space_holding_the_point() {
-        let space = |id: &str, rect| Space { space: id.into(), rect, color: Hue::Red, frame: true };
+        let space = |id: &str, rect| Space { space: id.into(), rect, color: Hue::Red, frame: true, drawing: None };
         let spaces = [space("a", [0., 0., 100., 100.]), space("b", [50., 50., 100., 100.])];
         assert_eq!(space_at(&spaces, [10., 10.]).unwrap().space, "a");
         assert_eq!(space_at(&spaces, [60., 60.]).unwrap().space, "b");
@@ -1946,6 +1949,7 @@ mod tests {
             rect: [x, 0., 960., 640.],
             color: Hue::Blue,
             frame: true,
+            drawing: None,
         };
         assert_eq!(new_space_rect(&[])[0], 0.);
         // After deleting the first of two, a count-based x would reuse 1056.
@@ -1963,6 +1967,7 @@ mod tests {
                 rect: [0., 0., 960., 640.],
                 color: *c,
                 frame: true,
+                drawing: None,
             })
             .collect();
         for seed in 0..32 {

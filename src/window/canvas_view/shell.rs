@@ -425,7 +425,7 @@ impl AppWindow {
         let floats = surfaces.panel.gap > 0.;
         // Behind an open tab a floating canvas stays, dimmed.
         let behind = self.canvas_behind();
-        let canvas_color = c(self.person.canvas_color.as_deref().unwrap_or("canvas"));
+        let canvas_color = c(self.canvas_color(cx).as_deref().unwrap_or("canvas"));
         let page = if self.canvas_state.file.is_some() { Some(self.file_page(cx)) } else { self.expanded_browser(canvas_color) };
         let behind = behind && page.is_some();
         // Floating, the whole top of the window moves it: this lies over the canvas and under the

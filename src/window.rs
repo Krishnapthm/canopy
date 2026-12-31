@@ -10,6 +10,7 @@ use crate::{canvas, caller::Source, hc::Core, notice};
 mod floats;
 mod chat_pane;
 mod chat_previews;
+pub(crate) use canvas_view::art::tile as drawing_tile;
 mod chat_view;
 mod canvas_view;
 pub(crate) use canvas_view::browser::available as browser_available;
@@ -3763,6 +3764,7 @@ impl AppWindow {
                 if person { self.agent_answer(a, window, cx) } else { self.fail("only the user can answer an agent's question") }
             }
             "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.send" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
+            "canvas.draw" | "canvas.drawing_image" | "canvas.drawing_rename" | "canvas.drawing_remove" => self.drawing_command(name, a, window, cx),
             "app.propose" | "app.propose_undo" => self.propose_command(name, a, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
@@ -5304,6 +5306,9 @@ impl AppWindow {
         if changed.iter().any(|p| top(p) == "themes") {
             self.apply_look(window, cx);
         }
+        if changed.iter().any(|p| top(p) == "drawings") {
+            self.drawings_changed(window, cx);
+        }
         if changed.iter().any(|p| top(p) == "layouts") {
             self.check_layout_file(window, cx);
         }
@@ -5431,7 +5436,8 @@ impl AppWindow {
         let bounds_map = self.bounds.clone();
         let id = n.id.clone();
         el = el.child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
-        let canvas_color = self.person.canvas_color.as_deref().filter(|_| n.overlay);
+        let canvas_color = self.canvas_color(cx).filter(|_| n.overlay);
+        let canvas_color = canvas_color.as_deref();
         el = apply_look(el, n, focused.contains(&n.id), canvas_color);
         // A layout's own bottom strip must not let tiles show through it.
         if n.overlay && n.id == "status" && self.has_canvas() && self.canvas_state.locked() {
@@ -6260,6 +6266,7 @@ impl Render for AppWindow {
         self.move_sides(window, cx);
         self.sync_fields(window, cx);
         self.sync_viewport(window, cx);
+        self.sync_drawing(window, cx);
         // Window size and toolbar or status coverage determine the area the split tree fills.
         if self.tile_geometry_changed(window) { cx.defer_in(window, |this, window, cx| this.tile_canvas(false, window, cx)); }
         self.sync_pdf_visibility(window, cx);

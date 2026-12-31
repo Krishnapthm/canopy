@@ -384,6 +384,9 @@ export function window(): {
   tiled: boolean;
   /** The person holds Cmd (Ctrl off macOS): surfaces show their keys. */
   keys: boolean;
+  /** The space in front, null on Home. Its `drawing` is a name, "none", or "default" for the
+   *  one everywhere (`canvas.drawing`). */
+  drawing: { space: { id: string; name: string; drawing: string } | null };
 };
 
 /** For a floating mod: where it sits now. `vertical` on the left/right edges, horizontal on
@@ -411,6 +414,11 @@ export function theme(): Record<string, string>;
 /** Every theme `app.theme` can use (presets, then `themes/*.json`), each with its colors and
  *  whether it's light. */
 export function themes(): { name: string; light: boolean; colors: Record<string, string> }[];
+
+/** Every drawing `canvas.draw` can show: Canopy's, then the person's own (`drawings/*.json`). `title`
+ *  is null without one, `picture` is true when it shows an image file, and `error` says why one
+ *  cannot be shown. */
+export function drawings(): { name: string; title: string | null; own: boolean; picture: boolean; error: string | null }[];
 
 /** The font families on this machine, by name. */
 export function fonts(): string[];

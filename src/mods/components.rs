@@ -11,7 +11,7 @@ use gpui_shell::{
 };
 
 #[derive(Clone, Copy)]
-enum Part { Name, Button, Segments, ListRow, ChoiceCard, Card, Field, ScrollFade, Diff }
+enum Part { Name, Button, Segments, ListRow, ChoiceCard, Card, Field, ScrollFade, Diff, Drawing }
 
 struct Args(Vec<Arg>);
 
@@ -123,6 +123,11 @@ impl gpui_shell::ComponentMaterializer for Part {
                     scroll.extend(children);
                     scroll.into_any_element()
                 }
+                Part::Drawing => {
+                    let mut tile = crate::window::drawing_tile(own.clone().unwrap_or_default(), &label(), window, cx);
+                    tile.style().refine(&style);
+                    tile.into_any_element()
+                }
                 Part::Diff => {
                     let color = crate::settings::color_or_literal;
                     let colors = DiffColors { added: color("added"), removed: color("removed"), added_line: color("diff-added"), removed_line: color("diff-removed") };
@@ -142,7 +147,7 @@ pub(crate) fn components() -> gpui_shell::FrozenComponentRegistry {
     use ArgumentSchema as S;
     let opt = |schema| S::Optional(Box::new(schema));
     let a = ArgumentDescriptor::new;
-    let parts: [(&str, Part, Vec<ArgumentDescriptor>, &str); 9] = [
+    let parts: [(&str, Part, Vec<ArgumentDescriptor>, &str); 10] = [
         ("Name", Part::Name, vec![a("text", S::String), a("selected", opt(S::Boolean))],
             "A name on the panel's color that fades where it is cut off and slides under the pointer."),
         ("Button", Part::Button, vec![a("id", S::String), a("label", S::String), a("variant", opt(S::Enum(&["outline", "solid", "ghost"])))],
@@ -157,6 +162,7 @@ pub(crate) fn components() -> gpui_shell::FrozenComponentRegistry {
         ("Field", Part::Field, vec![], "The filled box an Input sits in."),
         ("ScrollFade", Part::ScrollFade, vec![a("id", S::String)], "A scroll area for a dialog or menu that fades where there is more."),
         ("Diff", Part::Diff, vec![a("id", S::String), a("unified", S::String)], "A unified diff's lines, with their numbers and colors."),
+        ("Drawing", Part::Drawing, vec![a("id", S::String), a("name", S::String)], "A canvas drawing by name, drawn small."),
     ];
     let mut registry = ComponentRegistry::new(gpui_shell::COMPONENT_REGISTRY_API_VERSION, "canopy-ui").expect("the module name is free");
     for (name, part, args, about) in parts {

@@ -87,6 +87,7 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 | File | What it decides | Applied |
 |---|---|---|
 | `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`docked`, `islands`, any you add) | live |
+| `drawings/<name>.json` | artwork on the canvas under the panes, shown by `canvas.drawing` or a space's own choice | live |
 | `config.toml` | preferences and shortcut overrides | live (except `app.core`) |
 | `mods/<name>/` | panels: small JavaScript programs | live (hot reload) |
 | `programs.json` | how programs show (name, icon, tile), on top of the built-in table | live |

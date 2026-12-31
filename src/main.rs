@@ -35,6 +35,7 @@ mod secret;
 mod android;
 mod device;
 mod device_cli;
+mod drawing;
 mod sim;
 #[cfg(target_os = "macos")]
 mod sim_live;

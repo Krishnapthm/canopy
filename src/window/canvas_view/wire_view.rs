@@ -364,8 +364,8 @@ impl AppWindow {
 
     /// Resting edges paint under panes. A selected wire, a wire with both panes selected,
     /// and a wire being drawn paint above them. Only an active glow requests animation frames.
-    pub(super) fn wire_layer(&self, viewport: canophy::Point, above: bool, edges: &[Edge]) -> AnyElement {
-        let state = &self.canvas_state;
+    pub(super) fn wire_layer(&self, viewport: canophy::Point, above: bool, edges: &[Edge], cx: &App) -> AnyElement {
+        let (state, muted) = (&self.canvas_state, self.wire_color(cx));
         let camera = state.doc.camera;
         let mut paint = vec![];
         for edge in edges {
@@ -374,7 +374,6 @@ impl AppWindow {
             if above != (selected || both_ends_selected) || !canvas::edge_visible(camera, &edge.path, viewport) { continue; }
             let pulse = state.wire.pulses.get(&edge.key).copied().filter(|t| t.elapsed() < PULSE);
             let tint = state.doc.effective_color(&edge.key.0).map(|hue| c(&hue.tint_token()).opacity(if selected { 1. } else { 0.6 }));
-            let muted = c("muted-foreground");
             let color = tint.unwrap_or_else(|| if selected { c("foreground").opacity(0.7) } else { muted.opacity(if edge.born { 0.5 } else { 0.7 }) });
             paint.push((edge.path.clone(), edge.born, color, tint.unwrap_or(muted), pulse));
         }

@@ -178,10 +178,10 @@ mod tests {
 
     #[test]
     fn the_prompt_and_tools_stay_small() {
-        // About 4 bytes a token: about 2K tokens, leaving room for memory and the canvas below 5K.
+        // About 4 bytes a token: about 2.4K tokens (`draw` is 270 of them), leaving room for memory and the canvas below 5K.
         let bytes = fixed_bytes();
         eprintln!("fixed prompt and tools: {bytes} bytes");
-        assert!(bytes < 8450, "{bytes} bytes");
+        assert!(bytes < 9550, "{bytes} bytes");
     }
 
     #[test]

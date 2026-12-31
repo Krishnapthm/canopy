@@ -1,0 +1,7 @@
+{
+  "title": "Crosses",
+  "layers": [
+    { "kind": "line", "every": 120, "from": [-5, 0], "to": [5, 0], "color": "foreground", "opacity": 0.22 },
+    { "kind": "line", "every": 120, "from": [0, -5], "to": [0, 5], "color": "foreground", "opacity": 0.22 }
+  ]
+}

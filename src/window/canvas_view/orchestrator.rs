@@ -1644,6 +1644,10 @@ impl Canvas for Hands<'_, '_> {
         Ok(old)
     }
 
+    fn draw(&mut self, args: Value) -> Result<crate::drawing::Undo, String> { self.app.draw(&args, self.window, self.cx) }
+
+    fn undo_draw(&mut self, drawn: &crate::drawing::Undo) -> Result<(), String> { self.app.undo_draw(drawn, self.window, self.cx) }
+
     fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String> {
         let argv = crate::programs::helper_argv(agent, self.app.person.orchestrator_helper_mode, model)?;
         let mut args = json!({"name": name, "argv": argv});

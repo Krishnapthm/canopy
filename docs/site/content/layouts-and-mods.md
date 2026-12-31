@@ -17,7 +17,7 @@ That file is the guide to layouts and mods, installed with the app.
 
 ## proposals
 
-An agent proposes its change to settings, shortcuts, themes, layouts or mods, and you see it first: each old and new value, or a diff of each file.
+An agent proposes its change to settings, shortcuts, themes, layouts, [drawings](drawings) or mods, and you see it first: each old and new value, or a diff of each file.
 
 - **Apply** writes exactly what you saw, all of it or nothing. If something changed since, nothing is written.
 - A toast offers **Undo**. The last 20 can be undone, while what they wrote is unchanged.

@@ -1331,6 +1331,16 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             let list: Vec<Value> = crate::settings::themes().into_iter().map(|(name, colors)| json!({ "light": crate::settings::theme_is_light(&name), "name": name, "colors": colors })).collect();
             Ok(to_host(&Value::Array(list)))
         })
+        .function("drawings", |_| {
+            use crate::drawing::{self, Name};
+            let item = |name: &str, own: bool| {
+                let read = Name::try_from(name.to_owned()).and_then(|n| drawing::read(&n));
+                let (title, picture) = read.as_ref().map(|d| (d.title.clone(), !d.pictures().is_empty())).unwrap_or_default();
+                json!({ "name": name, "title": title, "own": own, "picture": picture, "error": read.err() })
+            };
+            let list: Vec<Value> = drawing::SHIPPED.iter().map(|(name, _)| item(name, false)).chain(drawing::own().iter().map(|name| item(name.as_str(), true))).collect();
+            Ok(to_host(&Value::Array(list)))
+        })
         .function("playSound", |a| {
             barred().map_err(HostError::new)?;
             crate::sound::play(a.string(0)?);

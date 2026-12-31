@@ -1,0 +1,9 @@
+{
+  "title": "Charcoal mat",
+  "color": "#1c1d1f",
+  "wires": "#a9abb0",
+  "layers": [
+    { "kind": "grid", "every": 40, "color": "#e8eaee", "opacity": 0.05 },
+    { "kind": "grid", "every": 200, "width": 1.6, "color": "#e8eaee", "opacity": 0.12 }
+  ]
+}

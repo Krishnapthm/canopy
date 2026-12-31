@@ -3,8 +3,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, Popup } from "gpui-base";
-import { Button, Card, ChoiceCard, Field, ListRow, ScrollFade, Segments } from "canopy-ui";
-import { commands, keys, nextCommand, openOverlay, setShared, notify, run, theme, themes, fonts, settings, exec, layouts, shared, appHome, readTextFile, writeTextFile, configSettings, withSettings, configKeys, withKeys, playSound, props, closeOverlay, window } from "canopy";
+import { Button, Card, ChoiceCard, Field, ListRow, ScrollFade, Segments, Drawing } from "canopy-ui";
+import { commands, keys, nextCommand, openOverlay, setShared, notify, run, theme, themes, drawings, fonts, settings, exec, layouts, shared, appHome, readTextFile, writeTextFile, configSettings, withSettings, configKeys, withKeys, playSound, props, closeOverlay, window } from "canopy";
 
 const I = (name) => `frame/settings/${name}.svg`;
 
@@ -26,6 +26,8 @@ const ENGINES = [
   { id: "elevenlabs", name: "ElevenLabs", about: "About $0.22 an hour. Needs an API key.", keys: "https://elevenlabs.io/app/settings/api-keys", models: "https://elevenlabs.io/docs/overview/models" },
   { id: "local", name: "Local server", about: "Your own OpenAI compatible API URL." },
 ];
+
+const FITS = [["fill", "Fill"], ["contain", "Fit"], ["tile", "Tile"]];
 
 // Tools agents may use on a device, in the order Settings shows them.
 const DEVICE_TOOLS = [
@@ -207,6 +209,8 @@ export default class Settings extends View {
     this.problem = null; // why the app did not apply config.toml
     this.previews = {}; // layout name -> its "preview" picture
     this.previewsOf = "";
+    this.drawIn = null; // whether the gallery sets this space's drawing; null follows what it has
+    this.fits = {}; // the shown picture's file and fit
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.cancelShortcut();
@@ -262,6 +266,7 @@ export default class Settings extends View {
     }
     // The app writes why it kept the old settings; the file may no longer match this page.
     this.problem = ((await readTextFile(`${appHome()}/settings.error`)) ?? "").trim() || null;
+    await this.readFit();
   }
 
   // Changes config.toml the way an agent would: read, change, write back
@@ -557,7 +562,7 @@ export default class Settings extends View {
         this.row(t, "Canvas color", "Hex color or theme default.", h_flex().gap(8).items_center()
           .child(Field().w(120).child(Input.new(this.canvasColorInput).w_full()))
           .child(this.button("canvas-color-default", "Default", (_e, cx) => this.change((q) => { q.canvas_color = null; }, cx)))),
-        this.row(t, "Canvas dots", "A dot grid on the canvas.", this.onOff("canvas_dots", true)),
+        this.row(t, "Canvas dots", "A dot grid on the canvas. A drawing takes its place.", this.onOff("canvas_dots", true)),
       ], "Each layout keeps its own light and dark theme: these are for the one you're in."))
       .child(this.group(t, "Size and fonts", [
         this.row(t, "Zoom", "Everything: terminals, panels, text.", h_flex().gap(8).items_center()
@@ -572,8 +577,88 @@ export default class Settings extends View {
 
   // Canvas ---------------------------------------------------------------
 
+  // The gallery: Canopy's drawings, then the person's own, each drawn by the canvas's own painter.
+  drawingPicker(t) {
+    const here = window()?.drawing?.space ?? null;
+    const inSpace = Boolean(here) && (this.drawIn ?? here.drawing !== "default");
+    const everywhere = this.person.canvas_drawing ?? "none";
+    const current = inSpace ? here.drawing : everywhere;
+    const space = inSpace ? { space: here.id } : {};
+    const all = drawings();
+    const own = all.filter((d) => d.own);
+    const chosen = own.find((d) => d.name === current);
+    const tile = (name, title, detail) => ChoiceCard(`st-d-${name}`, title, name === current)
+      .w(146)
+      .on_click(() => run("canvas.draw", { drawing: name, ...space }))
+      .child(Drawing(`st-d-${name}-art`, name === "default" ? everywhere : name).h(88).w_full().rounded(8).border_1().border_color(t.border))
+      .child(v_flex().px(4).pb(2).child(this.text(t.foreground, title).truncate()).when(Boolean(detail), (el) => el.child(this.text(t.dim, detail).truncate())));
+    const tiles = (list) => h_flex().w_full().flex_none().flex_wrap().gap(12).children(list);
+    const about = (d) => (d.error ? "Cannot be shown" : d.title ? d.name : null);
+    return v_flex().w_full().flex_none().gap(12)
+      .child(h_flex().w_full().items_center().justify_between()
+        .child(v_flex().gap(2)
+          .child(this.text(t.foreground, "Drawing").font_medium())
+          .child(this.text(t.dim, "Artwork under the panes. The orchestrator can draw one for you.")))
+        .when(Boolean(here), (el) => el.child(Segments("st-draw-in", inSpace ? 1 : 0, ["Everywhere", "This space"], (i, cx) => { this.drawIn = i === 1; cx.notify(); }))))
+      .child(tiles([
+        ...(inSpace ? [tile("default", "Same as everywhere")] : []),
+        tile("none", "None"),
+        ...all.filter((d) => !d.own).map((d) => tile(d.name, d.title ?? d.name)),
+      ]))
+      .child(h_flex().w_full().pt(4).items_center().justify_between()
+        .child(this.text(t.foreground, "Yours").font_medium())
+        .child(this.button("st-draw-add", "Add picture", () => run("canvas.drawing_image", space))))
+      .child(own.length ? tiles(own.map((d) => tile(d.name, d.title ?? d.name, about(d))))
+        : this.text(t.dim, "Pictures you add and drawings the orchestrator makes show up here."))
+      .when(Boolean(chosen), (el) => el.child(this.drawingActions(chosen)))
+      .child(this.group(t, null, [
+        this.row(t, "Scenes and pictures", "Pan and zoom with your panes, or stay still and always fill the canvas.",
+          this.choice("canvas_drawing_moves", [[true, "Move"], [false, "Stay still"]])),
+        this.row(t, "Strength", "How strongly its lines and shapes show.",
+          this.number(t, "canvas_drawing_opacity", 1, 0.1, 0.1, 1, (v) => `${Math.round(v * 100)}%`)),
+      ]));
+  }
+
+  // What can be done with the person's own drawing that is chosen.
+  drawingActions({ name, title }) {
+    const fit = this.fits.name === name ? FITS.findIndex(([id]) => id === this.fits.fit) : -1;
+    const edit = () => run("canvas.pane_new", { kind: "file", path: `${appHome()}/drawings/${name}.json` });
+    const remove = () => openOverlay({ mod: "confirm", kind: "dialog", width: 400, props: {
+      title: `Delete ${title ?? name}?`, detail: "Its file goes too. Spaces that show it follow the one everywhere.",
+      accept: "Delete", destructive: true, command: { name: "canvas.drawing_remove", args: { name } },
+    } });
+    return h_flex().w_full().gap(8).items_center().justify_between()
+      .child(fit < 0 ? div() : Segments("st-draw-fit", fit, FITS.map(([, label]) => label), (i, cx) => this.setFit(name, FITS[i][0], cx)))
+      .child(h_flex().gap(8)
+        .child(this.button("st-draw-rename", "Rename", () => run("canvas.drawing_rename", { name })))
+        .child(this.button("st-draw-edit", "Edit file", edit))
+        .child(this.button("st-draw-delete", "Delete", remove)));
+  }
+
+  // How the shown picture sits, read from its file. Only a drawing that is one picture has this choice.
+  async readFit() {
+    const space = window()?.drawing?.space;
+    const name = space && space.drawing !== "default" ? space.drawing : this.person.canvas_drawing;
+    this.fits = {};
+    if (!drawings().some((d) => d.name === name && d.own && d.picture)) return;
+    try {
+      const file = JSON.parse(await readTextFile(`${appHome()}/drawings/${name}.json`));
+      if (file.layers.length === 1) this.fits = { name, file, fit: file.layers[0].fit ?? "fill" };
+    } catch {}
+  }
+
+  setFit(name, fit, cx) {
+    const { file } = this.fits;
+    const space = window()?.drawing?.space;
+    const drawing = { ...file, layers: [{ ...file.layers[0], fit }] };
+    run("canvas.draw", { drawing, name, replace: true, ...(space?.drawing === name ? { space: space.id } : {}) });
+    this.fits = { name, file: drawing, fit };
+    cx.notify();
+  }
+
   canvasPage(t) {
     return v_flex().w_full()
+      .child(this.drawingPicker(t))
       .child(this.group(t, "Panes", [
         this.row(t, "Pane numbers", "Each pane's number at the start of its header.", this.choice("pane_header_show_number", [[true, "Shown"], [false, "Hidden"]])),
         this.row(t, "Bottom list", "What the numbered list at the bottom shows.", this.choice("bar_panes", [["agents", "Agents"], ["all", "All panes"]])),
