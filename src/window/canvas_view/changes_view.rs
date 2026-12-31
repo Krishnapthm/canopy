@@ -735,11 +735,11 @@ impl AppWindow {
         let absolute = format!("{}/{}", read.root, file.path);
         let on = self.changes_column.selected.as_ref() == Some(&absolute);
         let local = self.changes_column.repo.borrow().as_ref().is_some_and(|h| h.0.on.is_none());
-        let (open, path, relative, gone) = (absolute.clone(), file.path.clone(), file.path.clone(), file.state == State::Deleted);
+        let (path, relative, gone) = (file.path.clone(), file.path.clone(), file.state == State::Deleted);
         let row = ai_elements::change_row(("change", ix), &file.path, file_icon(&file.path), file.add, file.del, file.state.mark(),
             Paint::now().diff(), on, cx)
             .debug_selector(move || format!("change-{ix}"))
-            .on_click(cx.listener(move |this, _, window, cx| this.open_change(path.clone(), open.clone(), window, cx)))
+            .on_click(cx.listener(move |this, _, window, cx| this.run("changes.reveal", json!({"path": path}), window, cx)))
             .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 let items = this.file_items(&absolute, &relative, local && !gone);
@@ -766,7 +766,7 @@ impl AppWindow {
     }
 
     /// The Changes tab at `path`: the open one that reads the column's folder, else a new one.
-    fn open_change(&mut self, path: String, absolute: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_change(&mut self, path: String, absolute: String, window: &mut Window, cx: &mut Context<Self>) {
         self.changes_column.selected = Some(absolute);
         self.changes_reveal = Some(path);
         let state = &self.canvas_state;

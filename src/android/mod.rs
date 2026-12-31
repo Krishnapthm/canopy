@@ -6,7 +6,7 @@ pub mod adb;
 #[cfg(target_os = "macos")]
 pub mod stream;
 
-use crate::device::{Kill, Operation, Rotation, Spot};
+use crate::device::{Id, Kill, Operation, Rotation, Spot};
 use crate::settings::Person;
 pub use adb::{Adb, Cancel};
 use serde::{Deserialize, Serialize};
@@ -265,9 +265,34 @@ pub fn reconnect(adb: &Adb, serial: &str, cancel: &Cancel) -> Result<Phone, Stri
     connect(adb, &format!("{}.{CONNECT}", near.instance), cancel)
 }
 
-/// `adb pair --qr`: adb makes the one-time secret, finds the phone and pairs. `show` gets the
-/// code as a picture. Returns the paired phone's serial.
-pub fn pair_qr(adb: &Adb, show: impl FnOnce(image::RgbaImage) + Send + 'static, cancel: &Cancel) -> Result<Option<String>, String> {
+/// The phones Canopy may show now, for the orchestrator.
+pub fn ready_phones(p: &Person) -> Result<Vec<crate::orchestrator::ReadyPhone>, String> {
+    let adb = Tools::adb(p)?;
+    Ok(phones(&adb, &Cancel::default())?.into_iter()
+        .filter(|phone| phone.state == State::Ready && (phone.link == Link::Usb || p.simulator_android_wireless))
+        .map(|phone| crate::orchestrator::ReadyPhone { id: Id::android(&phone.serial), name: phone.name }).collect())
+}
+
+/// How long one code is shown, and how long a new one replaces it while nobody scans.
+const CODE: Duration = Duration::from_secs(120);
+const CODES: Duration = Duration::from_secs(15 * 60);
+const EXPIRED: &str = "The code expired. Try again.";
+
+/// Shows a code to scan, and a fresh one each time it runs out, for up to 15 minutes. `show` gets
+/// each as a picture. Returns the paired phone's serial.
+pub fn pair_qr(adb: &Adb, show: impl Fn(image::RgbaImage) + Clone + Send + 'static, cancel: &Cancel) -> Result<Option<String>, String> {
+    let until = Instant::now() + CODES;
+    loop {
+        let started = Instant::now();
+        let paired = one_code(adb, show.clone(), cancel);
+        // One that ended early failed for another reason: a new one would too.
+        let ran_out = paired.as_ref().is_err_and(|e| e == EXPIRED) && started.elapsed() >= CODE;
+        if !ran_out || Instant::now() > until { return paired; }
+    }
+}
+
+/// `adb pair --qr`: adb makes the one-time secret, finds the phone and pairs.
+fn one_code(adb: &Adb, show: impl FnOnce(image::RgbaImage) + Send + 'static, cancel: &Cancel) -> Result<Option<String>, String> {
     let mut child = adb.command().args(["pair", "--qr"]).spawn().map_err(|e| e.to_string())?;
     let out = child.stdout.take().ok_or("adb has no output")?;
     let reader = std::thread::spawn(move || {
@@ -283,14 +308,14 @@ pub fn pair_qr(adb: &Adb, show: impl FnOnce(image::RgbaImage) + Send + 'static, 
         }
         text
     });
-    let until = Instant::now() + Duration::from_secs(120);
+    let until = Instant::now() + CODE;
     loop {
         match child.try_wait().map_err(|e| e.to_string())? {
-            Some(_) => return paired(&reader.join().unwrap_or_default()).ok_or_else(|| "The code expired. Try again.".into()),
+            Some(_) => return paired(&reader.join().unwrap_or_default()).ok_or_else(|| EXPIRED.into()),
             None if cancel.cancelled() || Instant::now() > until => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(if cancel.cancelled() { adb::STOPPED } else { "The code expired. Try again." }.into());
+                return Err(if cancel.cancelled() { adb::STOPPED } else { EXPIRED }.into());
             }
             None => std::thread::sleep(Duration::from_millis(100)),
         }

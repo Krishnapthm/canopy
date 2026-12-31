@@ -50,6 +50,43 @@ canopy do canvas.arrange --layout row
 | `canopy agent stop <terminal>` | Ends an agent you started. |
 | `canopy edit <file>` | The editor agents open. Markdown opens in canopy. |
 
+## run
+
+`canopy run` does a list of commands in one go, from stdin or a file.
+
+```sh
+canopy run <<'EOF'
+[{"do":"open","kind":"browser","url":"localhost:3000"},
+ {"do":"expect","pane":"$1","loaded":true}]
+EOF
+```
+
+`$1` is the pane step 1 made. Each step is checked for permission like `canopy do`, and the whole list is checked before any of it runs.
+
+It stops at the first error, and finished steps stay done. `canopy run --show r7` prints an earlier run again, and `canopy find <words>` names the commands a step can use.
+
+When an agent's run ends, its terminal pane shows a small pill, `3 steps` or `stopped at step 2`. Click it to list the steps. It goes once opened, or when the next run starts. `run.activity` can make it a toast or turn it off.
+
+The short names are `open`, `close`, `rename`, `read`, `shot`, `list`, `arrange`, `group`, `wire`, `unwire`, `send`, `set`, `go`, `tap`, `swipe`, `type`, `press`, `expect` and `ask`, which [asks a question](orchestrator#questions-from-agents). Terminals and spaces can be renamed, browser and file panes cannot.
+
+For loops and conditions, `canopy run --js script.js` (or the script on stdin) runs JavaScript instead of a list.
+
+```sh
+canopy run --js <<'EOF'
+for (const port of [3000, 5173]) {
+  const page = open({kind: "browser", url: `localhost:${port}`})
+  expect({pane: page.pane, loaded: true})
+  print(port, "is up")
+}
+EOF
+```
+
+Every short name is a function, `step(name, args)` runs any command, and `return value` gives the result. The script cannot reach files, the network or other programs. Each step is checked as it happens, all of them land in one run, and the first failed step ends the script. `run.timeout` covers the whole script and `run.js` turns it off.
+
+## how it works
+
+An agent spends a turn on every command it runs. A list takes one turn, and `expect` waits for the page or agent so nobody has to guess a delay.
+
 ## orchestrator
 
 | Command | What it does |
@@ -81,3 +118,16 @@ canopy do canvas.arrange --layout row
 | `canopy skill remove` | Removes the skill canopy installed. |
 | `canopy --version` | Prints the version. |
 | `canopy --help` | Prints help. |
+
+## config
+
+<!-- settings: run -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `enabled` | `true` | Let `canopy run` run a list of steps. Each step is permission checked as if run alone. |
+| `timeout` | `60` | Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count. |
+| `js` | `true` | Let `canopy run --js` run a script that makes steps. Each step is permission checked as if run alone. |
+| `activity` | `"pill"` | What shows when an agent's run ends: pill (on its pane, a click lists the steps), toast (only while you are not looking at that pane) or off. |
+
+<!-- /settings -->

@@ -142,3 +142,15 @@ before a `canopy pane` or `canopy verify` command. Checked against `--help` only
 `codex --help` documents `-m, --model <MODEL>`. `programs.json` gives codex the `model` entry
 `--model {model}`, which `delegate` and `canopy spawn` add to a helper's command line. Checked
 against `--help` only; no session was started.
+
+## Which window a command came from, 2026-12-30 (codex-cli 0.180.0)
+
+Tried live with short turns on gpt-6-luna: two windows in one folder, each running one shell command.
+
+- `codex` typed plainly joins the shared app-server daemon. Both windows' commands ran as children of the
+  daemon, with no window in their process tree, and both carried the same old `HC_TERMINAL_ID`, the one the
+  daemon was started with. Neither the process nor its environment says which window asked.
+- `codex --no-daemon` runs commands under its own window, with the right `HC_TERMINAL_ID`. So did a start
+  with `-c` overrides and no `--no-daemon`.
+- Each session has its own `CODEX_THREAD_ID` in both modes. The window prints no session id on exit, so a
+  terminal cannot be matched to a session for sure.

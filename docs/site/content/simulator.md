@@ -16,7 +16,7 @@ Double-click the device to enter it. Click to tap, drag to swipe, scroll with tw
 Turn on Developer options on the phone, then connect one of two ways:
 
 - **USB.** Turn on **USB debugging**, plug the phone in and tap **Allow** on it.
-- **Wi-Fi.** Turn on **Wireless debugging**. In the pane click **Pair over Wi-Fi** and type the six digits the phone shows, or scan the QR code.
+- **Wi-Fi.** Turn on **Wireless debugging**. In the pane click **Pair over Wi-Fi** and type the six digits the phone shows, or scan the QR code. You can also ask the orchestrator or an agent to connect your phone: it opens the pane with the code showing, and a new code replaces an old one for 15 minutes. Nothing connects until you scan it.
 
 canopy remembers your phones. One that is nearby connects again with a click.
 

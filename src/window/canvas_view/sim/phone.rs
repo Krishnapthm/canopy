@@ -23,7 +23,13 @@ pub(in crate::window::canvas_view) struct Pairing {
 }
 impl Drop for Pairing { fn drop(&mut self) { self.cancel.cancel(); } }
 
-enum Step { Form, Waiting, Scan(Arc<RenderImage>) }
+enum Step {
+    Form,
+    /// The code is to be shown as soon as adb is found ([`AppWindow::show_pairing_code`]).
+    Asked,
+    Waiting,
+    Scan(Arc<RenderImage>),
+}
 
 /// Where shared.json keeps the phones used before, and how many.
 const KNOWN: &str = "phones";
@@ -79,7 +85,14 @@ impl AppWindow {
         let task = cx.spawn_in(window, async move |this, cx| {
             let tools = cx.background_executor().spawn(async move { Tools::find(&person) }).await;
             let adb = tools.adb.clone();
-            if this.update(cx, |this, cx| { this.canvas_state.phones.tools = Some(tools); cx.notify(); }).is_err() { return; }
+            let found = this.update_in(cx, |this, window, cx| {
+                this.canvas_state.phones.tools = Some(tools);
+                let asked: Vec<String> = this.canvas_state.sims.iter()
+                    .filter(|(_, v)| v.pairing.as_ref().is_some_and(|f| matches!(f.step, Step::Asked))).map(|(id, _)| id.clone()).collect();
+                for pane in asked { this.pair_scan(&pane, window, cx); }
+                cx.notify();
+            });
+            if found.is_err() { return; }
             let Ok(adb) = adb else { return };
             let (tx, rx) = async_channel::unbounded();
             android::watch(adb, tx, watching);
@@ -252,6 +265,16 @@ impl AppWindow {
         cx.notify();
     }
 
+    /// Opens a pane's pairing form at the QR code, for a command. The scan stays the user's, so it
+    /// connects nothing by itself.
+    pub(in crate::window::canvas_view) fn show_pairing_code(&mut self, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.canvas_state.sims.get(pane).is_some_and(|v| v.pairing.is_some()) { return; }
+        self.open_pairing(pane, window, cx);
+        let Some(form) = self.pairing(pane) else { return };
+        form.step = Step::Asked;
+        self.pair_scan(pane, window, cx);
+    }
+
     fn pair_code(&mut self, pane: &str, window: &mut Window, cx: &mut Context<Self>) {
         let waiting = self.waiting_phone();
         let Some(form) = self.canvas_state.sims.get(pane).and_then(|v| v.pairing.as_ref()) else { return };
@@ -276,7 +299,7 @@ impl AppWindow {
     /// Runs one way of pairing, then shows the phone.
     fn pair_with(&mut self, pane: &str, window: &mut Window, cx: &mut Context<Self>, how: impl FnOnce(&android::Adb, async_channel::Sender<image::RgbaImage>, &Cancel) -> Result<Option<String>, String> + Send + 'static) {
         let Some(Ok(adb)) = self.canvas_state.phones.tools.as_ref().map(|t| t.adb.clone()) else { return };
-        let Some(form) = self.canvas_state.sims.get_mut(pane).and_then(|v| v.pairing.as_mut()).filter(|f| matches!(f.step, Step::Form)) else { return };
+        let Some(form) = self.canvas_state.sims.get_mut(pane).and_then(|v| v.pairing.as_mut()).filter(|f| matches!(f.step, Step::Form | Step::Asked)) else { return };
         form.step = Step::Waiting;
         form.cancel = Cancel::default();
         let (cancel, pane) = (form.cancel.clone(), pane.to_owned());
@@ -286,10 +309,11 @@ impl AppWindow {
                 let serial = how(&adb, show, &cancel)?;
                 android::after_pairing(&adb, serial.as_deref(), &cancel)
             });
-            // The channel closes unsent when there is no code to scan.
-            if let Ok(picture) = shown.recv().await {
+            // One picture for each code; the channel closes when there are no more.
+            while let Ok(picture) = shown.recv().await {
                 let _ = this.update(cx, |this, cx| if let Some(form) = this.pairing(&pane) {
-                    form.step = Step::Scan(Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(picture)])));
+                    let next = Step::Scan(Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(picture)])));
+                    if let Step::Scan(old) = std::mem::replace(&mut form.step, next) { drop_shot(old, cx); }
                     cx.notify();
                 });
             }
@@ -335,11 +359,14 @@ impl AppWindow {
                 .child(div().text_size(px(12.)).text_color(muted()).child(say))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .when(ready, |d| d.cursor_pointer().hover(|s| s.bg(c("hover"))).on_click(cx.listener(move |this, _, window, cx| {
-                    if let Err(e) = this.point_sim(&pane, Some(Target::Udid(udid.clone())), window, cx) { this.command_error("Choose device", &e, window, cx); }
+                    this.run("canvas.sim_point", json!({"pane": pane, "udid": udid}), window, cx);
                 })))
         };
         let mut list = div().id(SharedString::from(format!("sim-{pane}-list"))).size_full().overflow_y_scroll().p(px(4.)).bg(c("canvas"));
-        if sim::available() {
+        // While pairing, the code is what matters: a long list of simulators would push it out of sight.
+        let pairing = self.canvas_state.sims.get(pane).is_some_and(|v| v.pairing.is_some());
+        if pairing {
+        } else if sim::available() {
             list = list.child(heading("iOS simulators", ""));
             if devices.is_empty() { list = list.child(note("None yet. Add one in Xcode's Device Hub.".into())); }
             for d in devices {
@@ -356,7 +383,7 @@ impl AppWindow {
         let wireless = self.person.simulator_android_wireless;
         let rows = phone_rows(&hub.phones, &known(), &hub.nearby, wireless);
         if let Err(missing) = &tools.scrcpy { list = list.child(note(missing.clone())); }
-        else if rows.is_empty() {
+        else if rows.is_empty() && !pairing {
             list = list.child(note("On the phone, open Developer options, turn on USB debugging and plug it in.".into()));
         }
         for (serial, name, say, ready) in rows { list = list.child(row(Id::android(&serial), name, say, ready && tools.scrcpy.is_ok(), cx)); }
@@ -374,9 +401,12 @@ impl AppWindow {
         let field = |label: &'static str, input: &Entity<InputState>| div().flex().flex_col().gap(px(4.)).child(note(label))
             .child(div().px(px(8.)).py(px(5.)).rounded(px(ui::RADIUS_SM)).border_1().border_color(c("border")).child(gpui_base::Input::new(input)));
         let body = div().flex().flex_col().gap(px(10.)).p(px(8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        // Said before the scan: that is when the user lets the phone in.
+        let agents: Vec<String> = crate::wire::neighbors(&self.canvas_state.doc.wires, pane).iter().filter(|w| self.live.contains_key(*w)).map(|w| self.terminal_name(w)).collect();
+        let body = body.children((!agents.is_empty()).then(|| note(&format!("Wired to {}, which will be able to see the phone's screen.", agents.join(", ")))));
         let cancel = |cx: &mut Context<Self>| phone_button(pane, "Cancel", cx, |this, pane, _, cx| { this.close_pairing(pane, cx); cx.notify(); });
         match &form.step {
-            Step::Waiting => body.child(note("Waiting for the phone…")).child(div().flex().child(cancel(cx))),
+            Step::Asked | Step::Waiting => body.child(note("Waiting for the phone…")).child(div().flex().child(cancel(cx))),
             Step::Scan(qr) => body.child(note("On the phone, open Wireless debugging and tap Pair device with QR code."))
                 .child(img(qr.clone()).w_full().h(px(220.)).object_fit(ObjectFit::Contain)).child(div().flex().child(cancel(cx))),
             Step::Form => {

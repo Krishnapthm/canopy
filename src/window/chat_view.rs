@@ -68,6 +68,8 @@ pub(in crate::window) enum Entry {
     Act { id: String, line: String, #[serde(default)] failed: bool, #[serde(default)] detail: String },
     /// A helper's report, in one line.
     Report { line: String },
+    /// An agent's question the orchestrator was given: one line, the question and answer under it.
+    Asked { line: String, detail: String },
     /// The brain's choices. `answers` is `None` while it waits, one list per question once
     /// answered, and empty when the turn went on without one.
     Question { id: String, questions: Vec<Asked>, answers: Option<Vec<Vec<String>>> },
@@ -1078,6 +1080,7 @@ impl ChatPane {
             Entry::Tool { .. } | Entry::Reasoning { .. } => div().into_any_element(),
             Entry::Trace(trace) => Self::part(ix, self.trace(ix, &trace, cx)),
             Entry::Report { line } => Self::part(ix, ai::Activity::new(("chat-report", ix), "bot", line).into_any_element()),
+            Entry::Asked { line, detail } => Self::part(ix, ai::Activity::new(("chat-asked", ix), "bot", line).detail(detail).into_any_element()),
             Entry::Question { id, questions, answers } => Self::part(ix, self.question(ix, &id, &questions, answers.as_deref(), cx)),
             Entry::Helper { terminal, name } => Self::part(ix, self.helper(ix, &terminal, &name, cx)),
             Entry::Approval { id, tool, detail, state } => Self::part(ix, self.approval(ix, &id, &tool, &detail, state, cx)),

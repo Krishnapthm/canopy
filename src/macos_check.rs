@@ -74,6 +74,9 @@ pub fn startup(args: &[String]) {
     if args.get(1).is_none_or(|arg| arg != "check") {
         return;
     }
+    // A mod the user has not applied is checked in this process, inside the sandbox it was started
+    // in: a launchd job would leave it (mods::check_unapproved).
+    if std::env::var_os(crate::mods::UNAPPROVED).is_some() { return; }
     // Only the job's immediate child may bypass submission, never a descendant.
     let direct = std::env::var(DIRECT).ok().and_then(|s| s.parse::<libc::pid_t>().ok())
         == Some(unsafe { libc::getppid() });

@@ -669,9 +669,14 @@ fn env_value(value: &str, plugin: &str) -> String {
     out.split(':').filter(|part| !part.is_empty()).collect::<Vec<_>>().join(":")
 }
 
-/// What an agent hears when its session starts in `folder`.
-pub fn session_note(folder: Option<&std::path::Path>) -> String {
-    let mut note = "Use the canopy skill for panes, wiring, quotes and peers. Check that Canopy is reachable before using its panes.".to_owned();
+/// What `program` hears when its session starts in `folder`: the note, unless its launch flags
+/// already carry it (`{note_json}`).
+pub fn session_note(program: Option<&str>, folder: Option<&std::path::Path>) -> String {
+    let mut note = TABLE.with(|t| {
+        let t = t.borrow();
+        let launched_with_it = program.and_then(|p| t.programs.get(p)).is_some_and(|e| e.flags.iter().any(|f| f.contains("{note")));
+        if launched_with_it { String::new() } else { t.note.clone().unwrap_or_default() }
+    });
     if folder.is_some_and(|f| TABLE.with(|t| t.borrow().mobile.found(f))) {
         note.push_str(" This is a mobile project, and Canopy has device tools for it: `canopy device list` shows the iOS simulators and Android phones, `canopy device tools` what you may use now, and `canopy device see`, `tap`, `type`, `launch`, `install` and `logs` run and test the app. Use them to check your work instead of calling adb or simctl.");
     }
@@ -1284,6 +1289,7 @@ mod tests {
         assert!(["pane", "verify"].iter().all(|verb| table.programs["claude"].device_flags.join(" ").contains(&format!("Bash(canopy {verb}:*)"))));
         assert!(!hooks.to_string().contains("hook idle"), "children report with canopy send, not a Stop hook");
         assert!(note.contains("canopy send") && !note.contains("hc send") && note.contains("hc wait --children any") && note.contains("use `canopy spawn`"));
+        assert!(note.len() <= 2200, "it is added to every session: {} bytes", note.len());
         let codex = &table.programs["codex"];
         assert_eq!(codex.hook_format, Some(HookFormat::CodexConfig));
         assert!(codex.flags.join(" ").contains("developer_instructions={note_json}"));

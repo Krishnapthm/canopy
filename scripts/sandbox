@@ -33,6 +33,8 @@ export HC_SESSION=canopy-$name CANOPY_HOME=$root/home HERDR_APP_HOME=$root/home
 export XDG_STATE_HOME=$root/state
 # Sounds would play on the real speakers.
 export CANOPY_NO_SOUND=1 HERDR_APP_NO_SOUND=1
+# A scratch home: this script, outside its terminals, may drive the window.
+export CANOPY_TEST_HOME=1
 
 # The private X display, once started (Weston picks the number).
 if [[ -f $root/display ]]; then export DISPLAY=$(cat "$root/display"); fi

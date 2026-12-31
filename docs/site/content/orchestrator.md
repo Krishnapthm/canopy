@@ -67,6 +67,20 @@ You can switch spaces while it works. The turn goes on in the same chat, with it
 
 A project picked in the header during a turn waits the same way, so no turn is cut short. A toast says so, and **Apply now** on it stops the turn and moves at once. Only your last pick counts, and picking the thread you are on drops it.
 
+## questions from agents
+
+an agent stuck on a small question can ask it instead of stopping:
+
+```sh
+canopy run <<'EOF'
+[{"do":"ask","question":"npm or pnpm?","options":["npm","pnpm"]}]
+EOF
+```
+
+the orchestrator answers when you already told it, and its chat shows one line such as **t4 asked, answered**. press it to read both sides. otherwise a dialog asks you, and **Cancel** declines. the answer is the command's result, never typed into the agent's prompt, and it never counts as an approval.
+
+the orchestrator is only asked when its agent is already running and idle. it is never started for a question, and it can use no tool while it answers. set `relay = "off"` to always be asked yourself.
+
 ## terminal agent
 
 Any agent in a terminal can take the role. Right-click it and choose **Make orchestrator**. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role at a time.
@@ -85,10 +99,12 @@ It has two tools: one to look at your canvas, one to act on it. No shell and no 
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set. |
+| `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role and pane list. Off: the role cannot be set, and every agent keeps to the rules in agents.confirm. |
 | `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask. |
 | `allow` | `[]` | Kinds of thing the orchestrator does without asking, added by Always allow: command names such as "agent.stop", chat actions such as "stop", or one setting's changes such as "config.set:canvas.gap". Remove an entry to be asked again. |
-| `ask_wait` | `90` | Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. |
+| `ask_wait` | `90` | Seconds the command of an agent that asked for your approval waits for the answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. Also how long the orchestrator has to answer an agent's question (agent.ask) before you are asked instead. |
+| `relay` | `"running"` | Who is first asked an agent's question (agent.ask): running (the orchestrator chat, when its agent already runs and is idle, and inherit is none) or off (always you). |
+| `relay_limit` | `5` | Most agent questions the orchestrator is given between two of your messages (0..50). |
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
 | `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |

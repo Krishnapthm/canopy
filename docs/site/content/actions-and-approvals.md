@@ -50,21 +50,50 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 
 ## permissions
 
-| Who | May |
+You can do everything. The orchestrator can run every command on every pane, and `orchestrator.confirm` decides when it asks you. A program canopy cannot place can only ask whether canopy is running, its status and its list of commands.
+
+Every other agent is free on its own things and asks for the rest. Its own things are itself and what it opened or started. A pane wired to it counts too.
+
+| An agent's command | What happens |
 |---|---|
-| You | Everything |
-| The orchestrator | Every command on every pane, and settings |
-| An agent, over agents it started | Message, read, stop, close |
-| An agent, over wired panes | Message, read, group, close |
-| Any agent | List panes |
+| Acts on its own or wired panes and terminals | Runs |
+| Opens a pane, terminal, tab, split or space | Runs |
+| Lists panes, or only changes what you see | Runs |
+| Reads or changes any other pane or terminal | Asks you |
+| Wires anything that is not its own | Asks you every time, with no Always allow |
+| Types into a plain shell, even one it opened | Asks you |
+| Runs a mod's command, such as a quick command | Asks you every time, with no Always allow |
+| Closes a wired terminal it did not start | Asks you |
+| Changes something without naming a pane, such as layout, files, branches or updates | Asks you |
+| Leaves out the pane where canopy would use yours | Refused |
+| Something only you or the orchestrator may do | Refused |
+
+The card names the agent and what it wants to use, says what the command does, and shows the command in small print. It has **Allow** and, where it can, a box to always allow it. That covers one agent (the program and the folder it started in), one command and one target, and is saved in `agents.allow`.
+
+You see one card at a time, in the order they were asked, with a count of how many more wait. One agent can have 3 waiting, and the next one is refused.
+
+Before an agent opens a page or a simulator while one is free, on the canvas or docked at the side, you choose **Use it** or **Open a new one**. A docked one stays docked.
+
+canopy asks macOS which program is calling and finds the terminal it runs in, so an agent cannot act under another's name by mistake. A shell or script that an agent started counts as that agent. A shell you opened counts as you.
+
+A program outside canopy's terminals, or one that detached from its terminal, cannot be placed, so it is refused. Set `agents.unknown_callers = "ask"` to approve each of its commands instead.
+
+A wire gives rights, so an agent draws one freely only between things it already has rights to. Any other wire asks you. Remove a wire on the canvas and the rights go with it.
+
+These rules hold with `orchestrator.enabled = false` too.
 
 Some commands decide something for you or destroy something that does not come back, so agents cannot run them just because they can reach canopy:
 
 - Only you: approve a plan, ask for changes to it, or open its grid.
+- Only you: edit, delete or send all comments, delete an annotation comment, put text in the orchestrator's prompt box, reorder tabs and enter full screen.
+- Only you: read the screen's controls and press them, which works only in a window made for [tests](build-from-source#ui-tests).
 - Only you: choose a phone, wire an agent to it, and set what agents may do on a [device](simulator#control).
 - Only you and the orchestrator: close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
-- Also an agent wired to the pane: close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.
 
 An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
 
 > **Careful:** these rules guard against agent mistakes. They are not a security boundary against other programs on your Mac.
+
+## config
+
+Set `agents.confirm` in `config.toml`. `outside` (the default) is the table above. `destructive` also asks before anything is closed or ended, and `always` before every change. Both keys are in the settings on [teach agents](teach-agents#config).

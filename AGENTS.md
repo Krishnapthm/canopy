@@ -231,6 +231,8 @@ cargo test --locked
 ```
 
 just build builds; just test also runs Bun mod tests; just check aliases test.
+UI tests are run files in tests/ui/: `just test` runs them headless, `scripts/ui-test` against a
+window of its own (docs/site/content/build-from-source.md says how to write one).
 CI tests Linux on PRs; pushes to main add macOS. Windows CI is off for now.
 Test OS behavior on its actual OS.
 

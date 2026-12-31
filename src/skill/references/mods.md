@@ -22,13 +22,15 @@ no build step and no knowledge of GPUI. Save the file and the app reloads it.
   on every start. When unsure of a name or argument, read them; do not guess.
 - The app home's `AGENTS.md` is the full guide; this page is the fast path.
 - Mods are trusted code: they can run programs and fetch URLs. Make only the mod
-  the person asked for.
+  the user asked for.
 
 ## The loop (do every step, every change)
 
 1. Start from a copy, never a shipped mod: `canopy do mod.clone --name note --as my-note`,
-   or create a new folder under `mods/`. Shipped mods are replaced on every start.
-2. Write `main.js` (and `mod.json` for a pane kind).
+   or a new name under `mods/`. Shipped mods are replaced on every start.
+2. Send `main.js` (and `mod.json` for a pane kind) with `canopy do app.propose` ([customize.md](customize.md)):
+   it runs the check below, the user applies, and they can undo. Edit the files yourself only while you iterate
+   on a mod the user asked you to.
 3. `canopy check ~/.config/canopy/mods/<name>`: loads the mod once headlessly and
    exits nonzero with the exact error. Never call a mod done without a pass.
 4. Saving reloads it in the running window. `canopy status` shows a load error; a
@@ -253,5 +255,5 @@ The shipped `confirm` also takes `detail`, `panes`, `accept`, `cancel`, `destruc
   `.transition(...)`, which run natively and stop when hidden.
 - Colors come from `theme()` (`foreground`, `muted`, `dim`, `surface`, `canvas`,
   `accent`, `border`, ...), so the mod follows light and dark themes.
-- Show errors the person causes with `notify({ level: "error", ... })`, not only `console.log`.
-- `ctrl-alt-shift-escape` resets a layout or keys file that locked the person out.
+- Show errors the user causes with `notify({ level: "error", ... })`, not only `console.log`.
+- `ctrl-alt-shift-escape` resets a layout or keys file that locked the user out.

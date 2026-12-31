@@ -222,6 +222,9 @@ pub fn path() -> std::path::PathBuf {
 /// not "no tab": GPUI ranks a binding without one above every other, so
 /// it would beat `layout:` (same depth, added earlier) and only lose to
 /// `terminal` and `mod:` by order.
+/// Whether `section` names a `[keys.<section>]` table.
+pub(crate) fn section(section: &str) -> Result<(), String> { tab(section).map(drop) }
+
 fn tab(section: &str) -> Result<String, String> {
     match section {
         "global" => Ok("Canopy".into()),

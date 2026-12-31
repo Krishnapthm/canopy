@@ -27,6 +27,25 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(calls[first - 2:first], ["canvas.space", "canvas.fit_all"])
         self.assertEqual(calls[-1], "ten-shells-one-spinner")
 
+    def test_percentiles_are_nearest_rank(self):
+        self.assertEqual(bench.percentiles(range(100, 0, -1)), {"p50_ms": 50, "p95_ms": 95})
+        self.assertEqual(bench.percentiles([7]), {"p50_ms": 7, "p95_ms": 7})
+
+    def test_the_run_set_grows_to_twelve_terminals_and_skips_a_missing_run(self):
+        terminals, names = [1], []
+
+        def do(bin, command, args=None):
+            if command == "tab.new":
+                terminals[0] += 1
+            return {"panes": [{"kind": "terminal"}] * terminals[0]}
+
+        with patch.object(bench, "do", do), patch.object(bench.time, "sleep"), patch.object(bench, "has_run", return_value=False), \
+                patch.object(bench, "timed", lambda name, samples, once: name):
+            bench.run_set("canopy", names.append)
+        self.assertEqual(terminals[0], 12)
+        self.assertEqual(names[-2:], ["pane-list-12", "pane-list-12-lines-0"])
+        self.assertFalse([n for n in names if n.startswith("run-")])
+
     def test_elapsed_per_draw_uses_unrounded_draw_totals(self):
         with tempfile.TemporaryDirectory(prefix="herdr-bench-test-") as root:
             with open(os.path.join(root, "frames.jsonl"), "w") as f:

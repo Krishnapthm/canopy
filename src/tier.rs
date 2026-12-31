@@ -1,93 +1,140 @@
 //! Permission tiers: who may run a command on which target.
 //!
-//! A control request may carry `"caller": "<terminal address>"` (the CLI fills it from
-//! `$HC_TERMINAL_ID`). No caller is the person at the window. The check is pure: the window gathers
-//! the facts (who is the orchestrator, who spawned whom, who is wired to whom) and `decide` answers.
+//! The window asks the system which process sent a request and finds its terminal
+//! (`crate::caller::Source`); a process it cannot place is never the user. The checks here are pure:
+//! the window gathers the facts (who is the orchestrator, who opened what, who is wired to whom),
+//! [`agent_rule`] answers for an ordinary agent and [`asks`] for the orchestrator.
 //! Tiers guard agents from their own mistakes. They are not a security boundary: any process can
 //! talk to the socket and raw `hc` bypasses them.
 
+use crate::commands::Type;
 use serde::{Deserialize, Serialize};
 
-/// What a caller is allowed to be to a target, from most to least authority.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// What a caller is to one target: the orchestrator is it to everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
-    /// The person at the window (a request with no caller).
-    User,
     /// The one agent labelled `canopy.role=orchestrator`.
     Orchestrator,
-    /// An agent acting on itself or on an agent it spawned, transitively.
-    Spawner,
-    /// An agent acting on a pane wired to it.
-    Peer,
-    /// Any other agent: may list panes.
-    Observer,
+    /// The agent itself, or what it opened or spawned, transitively.
+    Own,
+    /// A pane wired to the agent.
+    Wired,
+    /// Anything else.
+    Outside,
 }
 
-/// The least a caller must be, for one command, to run it on its target.
+/// Whose a command is, before anyone is asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Authority {
-    /// Any caller. The command acts on what the caller names or owns, or only reads.
+    /// Any caller, under [`agent_rule`].
     Anyone,
-    /// The target is wired to the caller, spawned by it, or the caller is the orchestrator.
+    /// Any caller, under [`agent_rule`]: it acts on a pane or terminal it names.
     Peer,
-    /// The target is the caller or spawned by it, or the caller is the orchestrator.
+    /// Any caller, under [`agent_rule`]: it ends the terminal it names.
     Spawner,
     /// The orchestrator only.
     Orchestrator,
-    /// The person at the window only.
+    /// The user at the window only.
     User,
 }
 
-impl Authority {
-    /// The weakest tier that satisfies this authority.
-    const fn floor(self) -> Tier {
+/// How often an ordinary agent's commands ask the user first (`agents.confirm`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentConfirm {
+    /// What reaches past the agent's own and wired panes.
+    #[default]
+    Outside,
+    /// That, and anything destructive.
+    Destructive,
+    /// Every change.
+    Always,
+}
+
+/// One pane or terminal a request names, as it stands to the caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub tier: Tier,
+    pub terminal: bool,
+}
+
+/// Why an agent's request never runs, asked or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    UserOnly,
+    OrchestratorOnly,
+    /// It would act on whatever pane the user has focused or selected.
+    Unnamed,
+}
+
+impl Refusal {
+    /// What the agent is told.
+    pub fn message(self, command: &str, caller: &str) -> String {
         match self {
-            Authority::Anyone => Tier::Observer,
-            Authority::Peer => Tier::Peer,
-            Authority::Spawner => Tier::Spawner,
-            Authority::Orchestrator => Tier::Orchestrator,
-            Authority::User => Tier::User,
+            Self::UserOnly => format!("{command}: only the user at the window can run this; agents cannot"),
+            Self::OrchestratorOnly => format!("{command}: only the orchestrator may run this; {caller} is not it. Ask the user to make it the orchestrator (canopy do orchestrator.set)"),
+            Self::Unnamed => format!("{command}: name the pane or terminal: without one it acts on whatever the user has focused"),
         }
     }
 }
 
-/// What the window knows about one caller and one target.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Facts {
-    pub caller_is_orchestrator: bool,
-    /// The target is the caller, or a transitive child of it by the core's `parent`.
-    pub target_is_own: bool,
-    pub target_is_wired: bool,
+/// What happens to an ordinary agent's request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Run,
+    Ask,
+    Refuse(Refusal),
 }
 
-/// The caller's tier for one target. `None` is the person.
-pub fn tier(caller: Option<Facts>) -> Tier {
-    match caller {
-        None => Tier::User,
-        Some(f) if f.caller_is_orchestrator => Tier::Orchestrator,
-        Some(f) if f.target_is_own => Tier::Spawner,
-        Some(f) if f.target_is_wired => Tier::Peer,
-        Some(_) => Tier::Observer,
+/// The whole rule for an ordinary agent. `authority` is `None` for a mod's command, `targets` is
+/// every pane or terminal the request names, and `unnamed` says it names none where it must
+/// ([`unnamed`]).
+pub fn agent_rule(authority: Option<Authority>, effect: Effect, unnamed: bool, targets: &[Target], policy: AgentConfirm) -> Verdict {
+    match authority {
+        Some(Authority::User) => return Verdict::Refuse(Refusal::UserOnly),
+        Some(Authority::Orchestrator) => return Verdict::Refuse(Refusal::OrchestratorOnly),
+        Some(Authority::Anyone | Authority::Peer | Authority::Spawner) | None => {}
+    }
+    if unnamed { return Verdict::Refuse(Refusal::Unnamed); }
+    let outside = if targets.is_empty() {
+        matches!(effect, Effect::Changes | Effect::Destroys)
+    } else {
+        // Ending a wired terminal the agent did not spawn is not what a wire gives.
+        targets.iter().any(|t| t.tier == Tier::Outside || (t.tier == Tier::Wired && t.terminal && effect == Effect::Destroys))
+    };
+    let always = match policy {
+        AgentConfirm::Outside => false,
+        AgentConfirm::Destructive => effect == Effect::Destroys,
+        AgentConfirm::Always => effect != Effect::Harmless,
+    };
+    if outside || always { Verdict::Ask } else { Verdict::Run }
+}
+
+/// One "Always allow" of an ordinary agent (`agents.allow`): the agent as program@folder, the
+/// command and what it acts on, such as `claude@/work/app: canvas.pane_read p4`. A terminal's id
+/// or name does not outlive a restart, so neither names the agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct AgentAllowed(String);
+
+impl AgentAllowed {
+    pub fn new(agent: &str, command: &str, targets: &[&str]) -> Option<Self> {
+        Self::try_from(targets.iter().fold(format!("{agent}: {command}"), |line, t| line + " " + t)).ok()
     }
 }
 
-/// Allows the command, or says which rule refused it and what to do.
-pub fn decide(command: &str, authority: Authority, tier: Tier, caller: Option<&str>, target: Option<&str>) -> Result<(), String> {
-    if tier <= authority.floor() { return Ok(()); }
-    let me = caller.unwrap_or("this agent");
-    let verb = command.rsplit('.').next().unwrap_or(command).replace('_', " ");
-    Err(match (authority, target) {
-        (Authority::Anyone, _) => unreachable_refusal(command),
-        (Authority::Peer, Some(t)) => format!("{command}: {me} may not {verb} {t}: only the orchestrator, the agent that spawned {t}, or a pane wired to {me} may. Wire it first (canopy wire {me} {t}) or ask the orchestrator"),
-        (Authority::Peer, None) => format!("{command}: name the pane or terminal to {verb}; an agent may only act on one it spawned, one wired to it, or any as the orchestrator"),
-        (Authority::Spawner, Some(t)) => format!("{command}: only the orchestrator or the agent that spawned {t} may {verb} it; {me} did not spawn it. Ask the orchestrator or the person"),
-        (Authority::Spawner, None) => format!("{command}: name the terminal to {verb}; an agent may only act on one it spawned, or any as the orchestrator"),
-        (Authority::Orchestrator, _) => format!("{command}: only the orchestrator may {verb}; {me} is not it. Ask the person to make it the orchestrator (canopy do orchestrator.set)"),
-        (Authority::User, _) => format!("{command}: only the person at the window can run this; agents cannot"),
-    })
+impl TryFrom<String> for AgentAllowed {
+    type Error = String;
+    fn try_from(line: String) -> Result<Self, String> {
+        // A folder may hold ": " itself, so any part after one may start the command.
+        let known = line.split(": ").skip(1).any(|rest| crate::commands::find(rest.split(' ').next().unwrap_or_default()).is_some());
+        if known { Ok(Self(line)) } else { Err(format!("\"{line}\" is not \"program@folder: command target\"")) }
+    }
 }
 
-fn unreachable_refusal(command: &str) -> String { format!("{command}: refused") }
+impl From<AgentAllowed> for String {
+    fn from(allowed: AgentAllowed) -> String { allowed.0 }
+}
 
 /// Who started the orchestrator's turn. What it may do without asking follows from it
 /// ([`crate::orchestrator::Action::asks`]).
@@ -100,6 +147,8 @@ pub enum Origin {
     Spoken,
     /// Canopy passes a helper's report on: the turn may only answer.
     Report,
+    /// Canopy passes an agent's question on (`agent.ask`): every tool is refused.
+    Relay,
 }
 
 /// What decides whether a list of actions waits for the user.
@@ -173,11 +222,13 @@ pub fn asks(policy: Confirm, tier: Tier, effect: Effect, kind: &str, guarded: bo
     guarded || (needs_confirm(policy, tier, effect) && !allow.iter().any(|a| a.0 == kind || a.0 == verb))
 }
 
-/// What a command does to the world, for the confirm policy.
+/// What a command does to the world, for the rules and the confirm policies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// Reads, lists, or only changes what is shown.
+    /// Reads, lists, or only changes what the user is shown and can switch back at once.
     Harmless,
+    /// Only makes, or gives up, something of the caller's own.
+    Creates,
     /// Changes something and can be undone.
     Changes,
     /// Closes, stops or exits: not undone.
@@ -189,13 +240,13 @@ pub fn needs_confirm(policy: Confirm, tier: Tier, effect: Effect) -> bool {
     if tier != Tier::Orchestrator { return false; }
     match (policy, effect) {
         (Confirm::Never, _) | (_, Effect::Harmless) => false,
-        (Confirm::Always, Effect::Changes | Effect::Destroys) => true,
+        (Confirm::Always, Effect::Creates | Effect::Changes | Effect::Destroys) => true,
         (Confirm::Destructive, Effect::Destroys) => true,
-        (Confirm::Destructive, Effect::Changes) => false,
+        (Confirm::Destructive, Effect::Creates | Effect::Changes) => false,
     }
 }
 
-/// The argument names that name a target pane or terminal, in the order they are read.
+/// The arguments that name a pane or terminal of a command without a type table: a mod's own.
 pub fn targets(args: &serde_json::Value) -> Vec<String> {
     let mut out = vec![];
     for key in ["terminal", "pane"] {
@@ -209,6 +260,47 @@ pub fn targets(args: &serde_json::Value) -> Vec<String> {
     out
 }
 
+fn is_pane(ty: Type) -> bool {
+    matches!(ty, Type::Pane | Type::Terminal | Type::List(Type::Pane | Type::Terminal))
+}
+
+/// Every pane and terminal a request names, from the command's argument types. A command that
+/// acts for the caller without naming anything names the `caller`.
+pub fn named<'a>(command: &str, args: &'a serde_json::Value, caller: &'a str) -> Vec<std::borrow::Cow<'a, str>> {
+    let Some(c) = crate::commands::find(command) else { return targets(args).into_iter().map(Into::into).collect() };
+    let mut out: Vec<std::borrow::Cow<str>> = vec![];
+    for a in c.args.iter().filter(|a| is_pane(a.ty)) {
+        let v = &args[a.name];
+        out.extend(v.as_str().into_iter().chain(v.as_array().into_iter().flatten().filter_map(|v| v.as_str())).filter(|s| !s.is_empty()).map(Into::into));
+    }
+    // The menu's own way to pick who an annotation goes to.
+    if command == "canvas.annotate_action" && let Some(to) = args["action"].as_str().and_then(|a| a.strip_prefix("agent:")) { out.push(to.into()); }
+    let own = match command {
+        // Without a pane these act on the one device wired to the caller.
+        "canvas.sim_op" | "canvas.sim_devices" => args["pane"].is_null(),
+        // Frees what the caller itself held for a helper.
+        "canvas.pane_release" => args["starting"].is_string(),
+        "verify.report" => true,
+        _ => false,
+    };
+    if own { out.push(caller.into()); }
+    out
+}
+
+/// Whether the request leaves out a pane the handler would then take from what the user has
+/// focused or selected: an optional `pane` or `terminal` argument with none given, or a command
+/// that has no way to name it.
+pub fn unnamed(command: &str, args: &serde_json::Value) -> bool {
+    // These send or move content of the focused pane, and take no argument.
+    if matches!(command, "canvas.pane_quote" | "canvas.pdf_highlight" | "canvas.pdf_copy_selection" | "terminal.copy" | "terminal.paste" | "terminal.paste_image") { return true; }
+    // These take the caller, a path or a new agent, never the focused pane.
+    if matches!(command, "canvas.sim_op" | "canvas.sim_devices" | "file.mode" | "quote.send") { return false; }
+    if command == "canvas.pane_release" && args["starting"].is_string() { return false; }
+    let Some(c) = crate::commands::find(command) else { return false };
+    let mut fallbacks = c.args.iter().filter(|a| !a.required && is_pane(a.ty) && matches!(a.name, "pane" | "panes" | "terminal" | "terminals")).peekable();
+    fallbacks.peek().is_some() && fallbacks.all(|a| args[a.name].is_null())
+}
+
 /// A group is a short single-line name.
 pub fn valid_group(name: &str) -> Result<(), String> {
     if name.chars().count() > 64 { return Err("a group name is at most 64 characters".into()); }
@@ -220,41 +312,74 @@ pub fn valid_group(name: &str) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const TIERS: [Tier; 5] = [Tier::User, Tier::Orchestrator, Tier::Spawner, Tier::Peer, Tier::Observer];
-
-    fn row(authority: Authority) -> String {
-        TIERS.iter().map(|t| if decide("x.y", authority, *t, Some("t1"), Some("t3")).is_ok() { 'Y' } else { '-' }).collect()
+    /// The decision table: authority, effect, unnamed, the targets' tiers (o own, w wired,
+    /// x outside; capital: a terminal) and the verdict under outside, destructive and always
+    /// (r run, a ask, R refuse).
+    #[test]
+    fn agent_rule_table() {
+        use Authority::{Anyone, Peer, Spawner};
+        use Effect::*;
+        let rows: &[(Option<Authority>, Effect, bool, &str, &str)] = &[
+            (Some(Authority::User), Harmless, false, "o", "RRR"),
+            (Some(Authority::Orchestrator), Harmless, false, "", "RRR"),
+            (Some(Anyone), Harmless, true, "", "RRR"),
+            // Nothing named.
+            (Some(Anyone), Harmless, false, "", "rrr"),
+            (Some(Anyone), Creates, false, "", "rra"),
+            (Some(Anyone), Changes, false, "", "aaa"),
+            (Some(Peer), Destroys, false, "", "aaa"),
+            (None, Changes, false, "", "aaa"),
+            // Own and wired.
+            (Some(Anyone), Harmless, false, "ow", "rrr"),
+            (Some(Peer), Changes, false, "Ow", "rra"),
+            (Some(Spawner), Destroys, false, "O", "raa"),
+            (Some(Peer), Destroys, false, "w", "raa"),
+            (Some(Spawner), Destroys, false, "W", "aaa"),
+            (Some(Peer), Changes, false, "W", "rra"),
+            // One target outside is enough, reads included.
+            (Some(Anyone), Harmless, false, "X", "aaa"),
+            (Some(Peer), Changes, false, "Ox", "aaa"),
+            (Some(Anyone), Creates, false, "X", "aaa"),
+            (None, Changes, false, "x", "aaa"),
+        ];
+        for (authority, effect, unnamed, targets, want) in rows {
+            let targets: Vec<Target> = targets.chars().map(|c| Target {
+                tier: match c.to_ascii_lowercase() { 'o' => Tier::Own, 'w' => Tier::Wired, _ => Tier::Outside },
+                terminal: c.is_ascii_uppercase(),
+            }).collect();
+            let got: String = [AgentConfirm::Outside, AgentConfirm::Destructive, AgentConfirm::Always].map(|policy|
+                match agent_rule(*authority, *effect, *unnamed, &targets, policy) { Verdict::Run => 'r', Verdict::Ask => 'a', Verdict::Refuse(_) => 'R' }).iter().collect();
+            assert_eq!(got, *want, "{authority:?} {effect:?} unnamed={unnamed} {targets:?}");
+        }
     }
 
     #[test]
-    fn authority_by_tier_golden() {
-        //                              user orch spawner peer observer
-        assert_eq!(row(Authority::Anyone),       "YYYYY");
-        assert_eq!(row(Authority::Peer),         "YYYY-");
-        assert_eq!(row(Authority::Spawner),      "YYY--");
-        assert_eq!(row(Authority::Orchestrator), "YY---");
-        assert_eq!(row(Authority::User),         "Y----");
+    fn targets_come_from_the_argument_types() {
+        use serde_json::json;
+        let named = |name: &str, args: serde_json::Value| super::named(name, &args, "t1").join(" ");
+        assert_eq!(named("wire.connect", json!({"a":"t1","b":"p4"})), "t1 p4");
+        assert_eq!(named("canvas.pane_new", json!({"kind":"browser","wire":"t2","opener":"t3","space":"sp1"})), "t2 t3");
+        assert_eq!(named("canvas.close", json!({"terminals":["t1","t2"],"panes":["p1"]})), "t1 t2 p1");
+        assert_eq!(named("canvas.annotate_action", json!({"pane":"p1","action":"agent:t9"})), "p1 t9");
+        assert_eq!(named("canvas.sim_op", json!({"operation":{}})), "t1");
+        assert_eq!(named("canvas.pane_release", json!({"starting":"api"})), "t1");
+        for (name, args) in [("canvas.browser_reload", json!(null)), ("pane.swap", json!({"target":"p2"})), ("canvas.close", json!({})), ("terminal.paste", json!(null))] {
+            assert!(unnamed(name, &args), "{name}");
+        }
+        for (name, args) in [("pane.focus", json!({"terminal":"t2"})), ("canvas.sim_op", json!({"operation":{}})), ("canvas.pane_new", json!({"kind":"browser"})), ("canvas.pane_release", json!({"starting":"a"})), ("canvas.arrange", json!(null))] {
+            assert!(!unnamed(name, &args), "{name}");
+        }
     }
 
     #[test]
-    fn tier_from_facts() {
-        let f = |o, own, w| Some(Facts { caller_is_orchestrator: o, target_is_own: own, target_is_wired: w });
-        assert_eq!(tier(None), Tier::User);
-        assert_eq!(tier(f(true, false, false)), Tier::Orchestrator);
-        assert_eq!(tier(f(false, true, true)), Tier::Spawner);
-        assert_eq!(tier(f(false, false, true)), Tier::Peer);
-        assert_eq!(tier(f(false, false, false)), Tier::Observer);
-    }
-
-    #[test]
-    fn refusals_name_the_rule_and_the_fix() {
-        let e = decide("agent.stop", Authority::Spawner, Tier::Observer, Some("t1"), Some("t3")).unwrap_err();
-        assert!(e.contains("only the orchestrator or the agent that spawned t3 may stop it"), "{e}");
-        let e = decide("config.set", Authority::Orchestrator, Tier::Peer, Some("t1"), None).unwrap_err();
-        assert!(e.contains("orchestrator.set"), "{e}");
-        let e = decide("terminal.send", Authority::Peer, Tier::Observer, Some("t1"), Some("t3")).unwrap_err();
-        assert!(e.contains("canopy wire t1 t3"), "{e}");
-        assert!(decide("orchestrator.set", Authority::User, Tier::Orchestrator, Some("t1"), None).is_err());
+    fn an_agents_allowance_is_one_agent_command_and_target() {
+        let one = AgentAllowed::new("claude@/work/a: b", "canvas.pane_read", &["p4"]).unwrap();
+        assert_eq!(String::from(one.clone()), "claude@/work/a: b: canvas.pane_read p4");
+        assert_eq!(AgentAllowed::try_from(String::from(one.clone())), Ok(one.clone()));
+        for (agent, command, target) in [("codex@/work/a: b", "canvas.pane_read", "p4"), ("claude@/work/a: b", "canvas.pane_shot", "p4"), ("claude@/work/a: b", "canvas.pane_read", "p5")] {
+            assert_ne!(AgentAllowed::new(agent, command, &[target]), Some(one.clone()));
+        }
+        assert!(AgentAllowed::try_from("everything".to_owned()).is_err() && AgentAllowed::new("a@/", "mod.thing", &[]).is_none());
     }
 
     #[test]
@@ -267,7 +392,7 @@ mod tests {
         assert!(asks(Confirm::Always, Tier::Orchestrator, Changes));
         assert!(!asks(Confirm::Always, Tier::Orchestrator, Harmless));
         assert!(!asks(Confirm::Never, Tier::Orchestrator, Destroys));
-        for t in [Tier::User, Tier::Spawner, Tier::Peer, Tier::Observer] { assert!(!asks(Confirm::Always, t, Destroys)); }
+        for t in [Tier::Own, Tier::Wired, Tier::Outside] { assert!(!asks(Confirm::Always, t, Destroys)); }
     }
 
     #[test]
@@ -288,57 +413,316 @@ mod tests {
     }
 
     #[test]
-    fn targets_collects_every_named_pane() {
-        let t = targets(&serde_json::json!({"pane":"p1","terminals":["t1","t2"]}));
-        assert_eq!(t, ["p1", "t1", "t2"]);
-        assert!(targets(&serde_json::Value::Null).is_empty());
-    }
-
-    #[test]
     fn group_names_are_short_plain_lines() {
         assert!(valid_group("api work").is_ok() && valid_group("").is_ok());
         assert!(valid_group("a\nb").is_err());
         assert!(valid_group(&"x".repeat(65)).is_err());
     }
 
-    /// Every command by tier, from the data in COMMANDS: Y may run it, - is refused.
+    /// Every command with its authority and effect, in COMMANDS order. A new command needs a
+    /// deliberate line here, and a changed one a look at actions-and-approvals.md.
     #[test]
-    fn commands_by_tier_golden() {
-        let table: Vec<String> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone)
-            .map(|c| format!("{:<22} {}  {:?}", c.name, row(c.authority), c.effect)).collect();
+    fn every_command_golden() {
         let expected = [
-            "canvas.resume          Y----  Changes",
-            "canvas.close_focused   Y----  Destroys",
-            "canvas.close           YYYY-  Destroys",
-            "canvas.pane_list",
+        "ui.look User Harmless",
+        "ui.press User Changes",
+        "canvas.zoom_in Anyone Harmless",
+        "canvas.zoom_out Anyone Harmless",
+        "canvas.zoom_reset Anyone Harmless",
+        "canvas.arrange Anyone Changes",
+        "canvas.undo Anyone Changes",
+        "canvas.tile Anyone Changes",
+        "canvas.ungroup Anyone Changes",
+        "canvas.fit Anyone Harmless",
+        "canvas.mode Anyone Harmless",
+        "canvas.leave Anyone Harmless",
+        "canvas.enter Anyone Harmless",
+        "canvas.switch User Harmless",
+        "canvas.go Anyone Harmless",
+        "canvas.space Anyone Harmless",
+        "canvas.tab Anyone Harmless",
+        "canvas.home Anyone Harmless",
+        "canvas.select_all Anyone Harmless",
+        "canvas.fit_all Anyone Harmless",
+        "canvas.connect Anyone Changes",
+        "canvas.nudge Anyone Changes",
+        "canvas.new Anyone Creates",
+        "canvas.agents Anyone Harmless",
+        "canvas.resume User Changes",
+        "canvas.close_focused User Destroys",
+        "canvas.close Peer Destroys",
+        "canvas.note_new Anyone Creates",
+        "canvas.pane_new Anyone Creates",
+        "canvas.pane_comment_add Anyone Changes",
+        "canvas.pane_comment_target Anyone Changes",
+        "canvas.comments_target Anyone Changes",
+        "canvas.pane_comment_send Anyone Changes",
+        "canvas.pane_dock Anyone Changes",
+        "canvas.pane_pin Anyone Changes",
+        "canvas.pane_set Anyone Changes",
+        "canvas.hand Anyone Harmless",
+        "canvas.pane_read Anyone Harmless",
+        "canvas.pane_lease Peer Changes",
+        "canvas.pane_release Anyone Creates",
+        "verify.report Anyone Creates",
+        "canvas.pane_list Anyone Harmless",
+        "plan.show User Harmless",
+        "plan.decide User Changes",
+        "chat.toggle User Harmless",
+        "chat.hello User Harmless",
+        "chat.send User Changes",
+        "chat.stop User Harmless",
+        "chat.approve User Changes",
+        "chat.brain User Changes",
+        "chat.model User Changes",
+        "chat.effort User Changes",
+        "chat.project User Changes",
+        "chat.start_over User Changes",
+        "chat.terminal User Changes",
+        "chat.apply_now User Changes",
+        "chat.api_key User Changes",
+        "chat.api_key_remove User Destroys",
+        "chat.answer User Changes",
+        "chat.undo User Changes",
+        "voice.toggle User Changes",
+        "voice.setup User Harmless",
+        "voice.status User Harmless",
+        "voice.key User Changes",
+        "voice.key_remove User Destroys",
+        "voice.download User Changes",
+        "chat.instructions User Changes",
+        "chat.memory User Harmless",
+        "memory.refresh User Harmless",
+        "memory.forget User Destroys",
+        "memory.review User Changes",
+        "group.set Peer Changes",
+        "group.tile Anyone Changes",
+        "orchestrator.set User Changes",
+        "orchestrator.clear User Changes",
+        "orchestrator.run User Changes",
+        "config.get Orchestrator Harmless",
+        "config.set Orchestrator Changes",
+        "agent.changes Peer Harmless",
+        "agent.stop Spawner Destroys",
+        "agent.check Peer Harmless",
+        "agent.send Peer Changes",
+        "canvas.expect Anyone Harmless",
+        "canvas.pane_shot Anyone Harmless",
+        "canvas.pane_open Anyone Changes",
+        "canvas.browser_tab_new Anyone Creates",
+        "canvas.browser_tab_close Peer Destroys",
+        "canvas.browser_tab_select Anyone Harmless",
+        "canvas.browser_back Anyone Changes",
+        "canvas.browser_forward Anyone Changes",
+        "canvas.browser_reload Anyone Changes",
+        "canvas.browser_home Anyone Changes",
+        "canvas.browser_pick Anyone Changes",
+        "canvas.browser_annotate Anyone Changes",
+        "canvas.browser_shot Anyone Harmless",
+        "canvas.browser_external Anyone Changes",
+        "canvas.browser_copy Anyone Changes",
+        "canvas.browser_viewport Anyone Changes",
+        "canvas.browser_expand Anyone Harmless",
+        "canvas.browser_pop Anyone Changes",
+        "canvas.browser_cookies Orchestrator Destroys",
+        "canvas.browser_links Anyone Changes",
+        "canvas.browser_allow_folder Anyone Changes",
+        "canvas.visual_versions Anyone Harmless",
+        "canvas.visual_show Anyone Harmless",
+        "canvas.visual_restore Anyone Changes",
+        "canvas.visual_open_outside Anyone Changes",
+        "canvas.visual_seen Anyone Creates",
+        "canvas.browser_open_file Anyone Changes",
+        "canvas.browser_clear Orchestrator Destroys",
+        "canvas.browser_inspect Anyone Changes",
+        "canvas.sim_refresh Anyone Harmless",
+        "canvas.sim_device Anyone Harmless",
+        "canvas.sim_hub Anyone Changes",
+        "canvas.sim_home Anyone Changes",
+        "canvas.sim_press Anyone Changes",
+        "canvas.sim_screenshot Anyone Changes",
+        "canvas.sim_record Anyone Changes",
+        "canvas.sim_annotate Anyone Changes",
+        "canvas.annotate_send Anyone Changes",
+        "canvas.annotate_action Anyone Changes",
+        "canvas.sim_zoom Anyone Changes",
+        "canvas.sim_shutdown Peer Destroys",
+        "canvas.sim_devices Anyone Harmless",
+        "canvas.sim_op Anyone Changes",
+        "canvas.sim_control User Harmless",
+        "canvas.sim_reconnect User Harmless",
+        "canvas.sim_pop Anyone Changes",
+        "canvas.sim_reveal Anyone Harmless",
+        "canvas.sim_input Anyone Changes",
+        "canvas.sync Anyone Changes",
+        "canvas.equalize Anyone Changes",
+        "canvas.front Anyone Changes",
+        "canvas.back Anyone Changes",
+        "wire.connect Peer Changes",
+        "wire.remove Peer Changes",
+        "quote.send Anyone Changes",
+        "canvas.expand Anyone Harmless",
+        "panel.open Anyone Harmless",
+        "panel.close Anyone Harmless",
+        "panel.to_canvas Anyone Changes",
+        "panel.tree Anyone Harmless",
+        "view.agents Anyone Harmless",
+        "view.all Anyone Harmless",
+        "view.terminals Anyone Harmless",
+        "canvas.space_style Anyone Changes",
+        "canvas.pane_color Anyone Changes",
+        "canvas.pane_color_next Anyone Changes",
+        "panel.select_tab Anyone Harmless",
+        "panel.show Anyone Changes",
+        "panel.close_tab User Destroys",
+        "panel.editor Anyone Changes",
+        "file.mode Anyone Harmless",
+        "files.branch_switch Anyone Changes",
+        "files.branch_open Anyone Harmless",
+        "files.auto_save Anyone Changes",
+        "file.copy_path Anyone Changes",
+        "preview.open Anyone Creates",
+        "canvas.create Anyone Creates",
+        "panel.pop_out Anyone Changes",
+        "panel.bring_back Anyone Changes",
+        "space.new Anyone Creates",
+        "space.close Orchestrator Destroys",
+        "space.rename Anyone Changes",
+        "space.move Anyone Changes",
+        "tab.new Anyone Creates",
+        "tab.close Orchestrator Destroys",
+        "tab.rename Anyone Changes",
+        "tab.move Anyone Changes",
+        "pane.split Anyone Creates",
+        "pane.close Peer Destroys",
+        "terminal.open Anyone Creates",
+        "terminal.keep Anyone Changes",
+        "terminal.park Anyone Changes",
+        "terminal.pin Anyone Changes",
+        "terminal.kill Spawner Destroys",
+        "space.select Anyone Harmless",
+        "space.next Anyone Harmless",
+        "space.prev Anyone Harmless",
+        "tab.select Anyone Harmless",
+        "tab.settle Anyone Harmless",
+        "tab.unsettle Anyone Harmless",
+        "tab.next Anyone Harmless",
+        "tab.prev Anyone Harmless",
+        "pane.zoom Anyone Harmless",
+        "pane.focus Anyone Harmless",
+        "pane.go Anyone Harmless",
+        "pane.swap Anyone Changes",
+        "pane.resize Anyone Changes",
+        "pane.equalize Anyone Changes",
+        "terminal.peek Anyone Harmless",
+        "terminal.show Anyone Harmless",
+        "terminal.select_all Anyone Harmless",
+        "terminal.copy Anyone Changes",
+        "terminal.scroll Anyone Changes",
+        "terminal.paste Anyone Changes",
+        "terminal.paste_image Anyone Changes",
+        "terminal.search Anyone Harmless",
+        "file.find User Harmless",
+        "agent.ask Anyone Creates",
+        "agent.answer User Changes",
+        "agent.focus Anyone Changes",
+        "agent.next Anyone Changes",
+        "agent.prev Anyone Changes",
+        "layout.switch Anyone Changes",
+        "layout.clone Anyone Changes",
+        "mod.clone Anyone Changes",
+        "layout.set Anyone Changes",
+        "layout.toggle Anyone Changes",
+        "layout.show Anyone Changes",
+        "layout.hide Anyone Changes",
+        "layout.resize Anyone Changes",
+        "layout.select Anyone Changes",
+        "layout.reset Orchestrator Destroys",
+        "mod.open Anyone Changes",
+        "overlay.close Anyone Changes",
+        "app.help Anyone Harmless",
+        "app.welcome Anyone Harmless",
+        "app.palette Anyone Harmless",
+        "usage.open Anyone Harmless",
+        "usage.refresh Anyone Harmless",
+        "quick_commands.open Anyone Harmless",
+        "app.settings Anyone Harmless",
+        "app.open_config Anyone Harmless",
+        "app.reset Orchestrator Destroys",
+        "app.theme Anyone Changes",
+        "app.propose Anyone Changes",
+        "app.propose_undo Anyone Changes",
+        "app.zoom_in Anyone Harmless",
+        "app.zoom_out Anyone Harmless",
+        "app.zoom_reset Anyone Harmless",
+        "app.menu Anyone Harmless",
+        "app.update_check Anyone Changes",
+        "app.update User Changes",
+        "app.quit Orchestrator Destroys",
+        "app.hide Anyone Changes",
+        "app.hide_others Anyone Changes",
+        "app.show_all Anyone Harmless",
+        "canvas.select Peer Harmless",
+        "canvas.pane_move Peer Changes",
+        "canvas.space_move Orchestrator Changes",
+        "canvas.pane_resize Peer Changes",
+        "canvas.pane_go Anyone Harmless",
+        "canvas.visual_live Peer Harmless",
+        "canvas.browser_wake Peer Harmless",
+        "canvas.sim_point Peer Changes",
+        "canvas.annotate_delete User Changes",
+        "canvas.comments_send_all User Changes",
+        "canvas.pane_comment_edit User Changes",
+        "canvas.pane_comment_delete User Destroys",
+        "changes.reveal Anyone Harmless",
+        "chat.draft User Harmless",
+        "pane.move Anyone Changes",
+        "panel.move_tab User Harmless",
+        "panel.resize Anyone Changes",
+        "panel.spaces Anyone Changes",
+        "panel.segment Anyone Changes",
+        "window.fullscreen User Harmless",
+        "window.close Orchestrator Destroys",
+        "window.shot Anyone Changes",
+        "window.minimize Anyone Changes",
+        "window.maximize Anyone Changes",
+        "canvas.pane_quote Anyone Changes",
+        "canvas.pdf_find Anyone Harmless",
+        "canvas.pdf_highlight Anyone Changes",
+        "canvas.pdf_copy_selection Anyone Changes",
+        "canvas.pdf_prev Anyone Harmless",
+        "canvas.pdf_next Anyone Harmless",
+        "file.rename Anyone Changes",
+        "file.copy Anyone Changes",
+        "file.move Anyone Changes",
+        "file.mkdir Anyone Changes",
+        "file.new Anyone Changes",
+        "file.trash Orchestrator Destroys",
+        "file.open Anyone Changes",
+        "file.reveal Anyone Harmless",
+        "preview.external Anyone Changes",
+        "canvas.pdf_zoom_out Anyone Harmless",
+        "canvas.pdf_zoom_reset Anyone Harmless",
+        "canvas.pdf_zoom_in Anyone Harmless",
+        "canvas.pdf_clear Orchestrator Destroys",
         ];
-        // Order follows COMMANDS; check the rows that matter by name, then that nothing unlisted is gated.
-        for line in expected.iter().take(3) { assert!(table.iter().any(|t| t == line), "missing {line:?} in {table:#?}"); }
-        let gated: Vec<&str> = crate::commands::COMMANDS.iter().filter(|c| c.authority != Authority::Anyone).map(|c| c.name).collect();
-        let mut want = vec!["canvas.close", "tab.close", "pane.close", "terminal.kill", "app.quit", "window.close", "app.reset", "canvas.resume", "canvas.close_focused",
-            "canvas.pane_lease", "group.set", "orchestrator.set", "orchestrator.clear", "orchestrator.run", "config.get", "config.set", "agent.changes", "agent.stop", "agent.check",
-            "chat.hello", "chat.send", "chat.stop", "chat.approve", "chat.brain", "chat.model", "chat.effort", "chat.project", "chat.start_over", "chat.terminal", "chat.apply_now", "chat.answer", "chat.undo", "chat.toggle", "chat.instructions", "chat.memory", "chat.api_key", "chat.api_key_remove", "memory.refresh", "memory.forget", "memory.review", "plan.show", "plan.decide", "voice.toggle", "voice.setup", "voice.status", "voice.key", "voice.key_remove", "voice.download",
-            "space.close", "layout.reset", "file.trash", "panel.close_tab", "canvas.browser_tab_close", "canvas.browser_clear", "canvas.browser_cookies", "canvas.sim_shutdown", "canvas.sim_control", "canvas.sim_reconnect", "canvas.pdf_clear"];
-        want.sort_unstable();
-        let mut got = gated.clone();
-        got.sort_unstable();
-        assert_eq!(got, want, "a command's authority changed: update docs/site/content/actions-and-approvals.md and this table");
-        // Anything that closes or ends something is never open to every agent.
+        let got: Vec<String> = crate::commands::COMMANDS.iter().map(|c| format!("{} {:?} {:?}", c.name, c.authority, c.effect)).collect();
+        assert_eq!(got, expected);
+        // Anything that closes or ends something is never just any command of anyone's.
         for c in crate::commands::COMMANDS.iter().filter(|c| c.effect == Effect::Destroys) { assert_ne!(c.authority, Authority::Anyone, "{}", c.name); }
     }
 
-    /// A command left on the defaults is open to every agent, so one that sounds destructive, or
-    /// asks before it runs, must say what it is.
+    /// A command that sounds destructive, or asks before it runs, must say what it is.
     #[test]
     fn destructive_commands_are_marked() {
         const WORDS: [&str; 10] = ["close", "kill", "quit", "reset", "trash", "clear", "forget", "remove", "shutdown", "stop"];
         // Sound destructive and lose nothing: what they close or clear can be shown, run or drawn again.
-        const HARMLESS: [&str; 8] = ["app.zoom_reset", "canvas.zoom_reset", "canvas.pdf_zoom_reset", "chat.stop", "orchestrator.clear", "overlay.close", "panel.close", "wire.remove"];
+        const HARMLESS: [&str; 9] = ["app.zoom_reset", "canvas.annotate_delete", "canvas.zoom_reset", "canvas.pdf_zoom_reset", "chat.stop", "orchestrator.clear", "overlay.close", "panel.close", "wire.remove"];
         for c in crate::commands::COMMANDS {
             let verb = c.name.rsplit('.').next().unwrap();
             let sounds = verb.split('_').any(|word| WORDS.contains(&word) || word == "delete") || c.args.iter().any(|a| a.name == "confirmed");
             if sounds && !HARMLESS.contains(&c.name) {
-                assert_eq!(c.effect, Effect::Destroys, "{}: give it an Authority and Effect::Destroys in commands.rs, or list it as harmless here", c.name);
+                assert_eq!(c.effect, Effect::Destroys, "{}: give it Effect::Destroys in commands.rs, or list it as harmless here", c.name);
             }
         }
     }
