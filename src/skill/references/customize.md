@@ -19,8 +19,8 @@ canopy do app.propose '{"title":"Roomier canvas","why":"You asked for more space
 ```
 
 - A change is `{set, value}` (`null` puts the default back), `{key, command, args?, section?}` (`""` unbinds,
-  `null` puts the shipped key back), `{file, text}` or `{file, delete: true}` under `themes/`, `layouts/` or
-  `mods/<name>/`. At most 20 changes, 256 KB in all. `text` is the whole new file.
+  `null` puts the shipped key back), `{file, text}` or `{file, delete: true}` under `themes/`, `layouts/`,
+  `drawings/` or `mods/<name>/`. At most 20 changes, 256 KB in all. `text` is the whole new file.
 - A proposal with a problem comes back with all of them and the user sees nothing: fix and propose again.
 - The reply waits for the answer: `{applied: true, undo}` or a no. `canopy do app.propose_undo --id <undo>` takes it back
   while nothing was edited since. "Changed since this was proposed" means read the file again and propose again.
@@ -32,6 +32,7 @@ canopy do app.propose '{"title":"Roomier canvas","why":"You asked for more space
 |---|---|---|
 | `config.toml` | preferences and shortcut overrides | live (except `app.core`) |
 | `layouts/<name>.json` | the window, its blocks and theme | live |
+| `drawings/<name>.json` | artwork on the canvas, under the panes | live |
 | `programs.json` | agents and programs: run command, flags, note, skills folder | live |
 | `mods/<name>/` | mods ([mods.md](mods.md)) | on save |
 
@@ -80,6 +81,28 @@ An action is a command (`name`, or `name:value` for its first argument), a table
 `{ command = "canvas.new", args = { like = true } }`, `send:<text>` (types into the terminal),
 `<mod>.<command>` (delivered to that mod's `nextCommand()`), or `terminal`. Do not
 bind plain ctrl+letters programs rely on (ctrl+c, ctrl+d, ctrl+r, ...) unless asked.
+
+## Drawings
+
+A drawing is data: a canvas color and layers in canvas px, back to front. Propose it with its setting, so the user approves both at once:
+
+```sh
+canopy do app.propose '{"title":"Cutting mat","why":"You asked for one.","changes":[
+  {"file":"drawings/my-mat.json","text":"{\"color\":\"#1d6350\",\"wires\":\"#bfe6d2\",\"layers\":[{\"kind\":\"grid\",\"every\":40,\"color\":\"#d9f0e2\",\"opacity\":0.2}]}"},
+  {"set":"canvas.drawing","value":"my-mat"}]}'
+```
+
+The orchestrator runs `canvas.draw {drawing, name?, space?, replace?}` instead, which checks, saves and shows it.
+
+- Layers: `grid {every, color, width}`, `dots {every, color, radius}`, `line {from, to, color, width, dash}`,
+  `rect {at, size, radius, fill, stroke, width}`, `ellipse {at: center, radius, fill, stroke, width}`,
+  `path {d: SVG path data, at, scale, fill, stroke, width, dash}`, `text {at, text, color, size, align, bold}`,
+  `image {file, fit: fill|contain|tile}` (the file sits in `drawings/`).
+- Every layer takes `opacity`; every one but `image` takes `every: n` or `[x, y]`, which repeats it over the whole canvas.
+- Colors are `#rrggbb[aa]` or a theme color (`foreground`, `muted-foreground`), which follows light and dark.
+- Keep it quiet: it sits behind text. Lines at opacity 0.05 to 0.4 read well.
+- At most 256 KB, 200 layers and 20,000 path points. Shipped names (`crosses`, `graph`, `charcoal-mat`,
+  `cutting-mat`, `blueprint`, `drafting-paper`) are taken: set `canvas.drawing` to one to use it.
 
 ## Agents in `programs.json`
 

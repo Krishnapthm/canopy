@@ -11,6 +11,7 @@ canopy keeps its files in one folder, the app home: `~/.config/canopy`. Set `CAN
 | --- | --- |
 | `config.toml` | Your settings and shortcuts. |
 | `layouts/`, `mods/` | [Layouts and mods](layouts-and-mods). |
+| `drawings/` | Your [drawings](drawings) and their pictures. |
 | `programs.json` | Your own agent and program definitions. |
 | `quick-commands.json` | Your global [quick commands](quick-commands). |
 | `canvas.json` | Saved canvas data. |
