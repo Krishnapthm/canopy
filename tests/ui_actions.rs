@@ -20,7 +20,7 @@ const ALLOWED: &[(&str, usize)] = &[
     ("src/window/canvas_view/browser_cef.rs", 1),
     ("src/window/canvas_view/changes_view.rs", 4),
     ("src/window/canvas_view/comments_ui.rs", 2),
-    ("src/window/canvas_view/dock.rs", 3),
+    ("src/window/canvas_view/dock.rs", 4),
     ("src/window/canvas_view/file_column.rs", 5),
     ("src/window/canvas_view/file_comments.rs", 11),
     ("src/window/canvas_view/file_view.rs", 1),

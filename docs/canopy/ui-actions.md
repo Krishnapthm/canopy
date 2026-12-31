@@ -45,6 +45,7 @@ their own clipboard.
 | cv/bar.rs:306, src/window.rs:6220, 6286 | picks or cancels in the pane switcher, cancels a pane drag | not needed: a held-key switcher; `canvas.pane_go` picks a pane directly |
 | cv/visual_pane.rs:163, 174 | double-clicks a visual: opens it live | `canvas.visual_live` |
 | cv/viewer.rs (`plan_changes_button`) | presses a plan's Changes button | not needed: only keeps the press from starting a pane drag; the click runs `plan.changes` |
+| cv/dock.rs (`docked_panel`) | right-clicks a terminal tab's header | not needed: only opens the pane's menu, whose rows run commands |
 
 ## Tabs, sides and window
 

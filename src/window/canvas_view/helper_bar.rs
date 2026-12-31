@@ -197,7 +197,8 @@ impl AppWindow {
 
     fn helper_actions(&self, pane: &canvas::Pane, cx: &App) -> Vec<BarAction> {
         let hint = pane.mod_name().and_then(|name| self.folders.get(name)).and_then(|f| f.hint.pane.as_ref());
-        let mut actions = pane_actions(pane, hint, false, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
+        let docked = self.canvas_state.doc.docked(&pane.id);
+        let mut actions = pane_actions(pane, hint, docked, pane.file().map(|path| self.canvas_state.file_mode(&FileHost::Card { pane: pane.id.clone() }, path)));
         if self.paused_agent(pane).is_some() {
             actions.insert(0, BarAction {
                 icon: "icons/arrow-right.svg".into(),
@@ -271,8 +272,8 @@ impl AppWindow {
         self.tile_grip(id, cx).into_iter().chain(list.iter().enumerate().filter_map(|(index, button)| {
             let action: Option<(SharedString, SharedString, String, Value)> = match button {
                 HeaderButton::Color => return Some(self.pane_color_swatch(id, cx)),
-                HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || (a.command == "canvas.pane_dock" && a.args["docked"] == true)),
-                HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked),
+                HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || a.command == "canvas.pane_dock"),
+                HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked && !self.canvas_state.doc.docked(id)),
                 // A terminal is a tab's pane; its close ends that pane.
                 HeaderButton::Close if terminal => own("mods/pane/close.svg", "Close", "pane.close", json!({"pane":id})),
                 HeaderButton::Close => found(&|a| a.command == "canvas.close"),

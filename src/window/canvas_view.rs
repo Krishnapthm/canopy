@@ -5081,6 +5081,98 @@ impl AppWindow {
         }
     }
 
+    /// A terminal's header, drawn the same on its canvas pane and on its tab. `height` is in
+    /// screen px; 0 leaves out what a zoomed-out pane has no room for. Also returns the views
+    /// that must repaint it.
+    pub(super) fn terminal_pane_header(&self, card: &canvas::Pane, height: f32, cx: &mut Context<Self>) -> (gpui::Stateful<Div>, Vec<gpui::EntityId>) {
+        let addr = card.id.clone();
+        let state = &self.canvas_state;
+        let docked = state.doc.docked(&addr);
+        let rec = self.live.get(&addr).unwrap_or(&Value::Null);
+        let paused = self.paused_agent(card).map(|saved| json!({"program":crate::programs::saved_program(&saved.program)}));
+        let name = self.header_name(card);
+        let is_synced = state.synced.borrow().contains(&addr);
+        let fill = Tokens::of(cx).surfaces.pane.background;
+        let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
+            let (name, detail, status) = if height > 0. {
+                self.terminal_header_text(&addr, &name, paused.as_ref().map(|p| &p["program"]).unwrap_or(&rec["program"]), cx)
+            } else {
+                (name, String::new(), rec["status"].as_str().unwrap_or_default())
+            };
+            // Double-clicking the name edits its tab's name in place.
+            let tab_id = self.model.pane_of(&addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.id.clone());
+            let editing = tab_id.as_ref().and_then(|id| state.rename.as_ref().filter(|(t, _, _)| *t == Rename::Tab(id.clone())));
+            let name_box = div().min_w_0().line_clamp(1).text_ellipsis()
+                .max_w(wpx(260.)).font_weight(FontWeight::MEDIUM)
+                .when(editing.is_some(), |d| d.flex_1())
+                .when_some(editing, |d, (_, input, _)| d.child(gpui_base::Input::new(input)))
+                .when(editing.is_none(), |d| d.child(name.clone()))
+                .id(SharedString::from(format!("canvas-name-{addr}")));
+            let title = match tab_id {
+                Some(id) => name_box.on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    let editing = this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| *t == Rename::Tab(id.clone()));
+                    if editing || e.click_count == 2 {
+                        if !editing { this.rename_canvas(Rename::Tab(id.clone()), window, cx); }
+                        cx.stop_propagation();
+                    }
+                })).into_any_element(),
+                None => name_box.into_any_element(),
+            };
+            let badge = |text: &'static str, token: &str| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c(token))
+                .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c(token)).child(text).into_any_element();
+            let mut trailing = Vec::new();
+            if is_synced { trailing.push(badge("SYNC", "accent")); }
+            // The one orchestrator wears a badge like SYNC: same pill, in the done color.
+            if self.orchestrator().as_deref() == Some(addr.as_str()) { trailing.push(badge("ORCHESTRATOR", "done")); }
+            // A finished run of this agent's, in the same pill; a click lists its steps.
+            if let Some((text, failed)) = self.activity_pill(&addr) {
+                let token = if failed { "red" } else { "done" };
+                let terminal = addr.clone();
+                trailing.push(div().id(SharedString::from(format!("activity-{addr}"))).flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c(token))
+                    .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c(token)).cursor_pointer()
+                    .debug_selector(|| "activity-pill".into()).child(text.to_owned())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.open_activity(&terminal, e.position(), window, cx)))
+                    .into_any_element());
+            }
+            if state.popped.contains_key(&addr) {
+                trailing.push(svg().path("icons/external-link.svg").size(wpx(12.)).flex_none().text_color(c("muted-foreground")).into_any_element());
+            }
+            let mut watch = Vec::new();
+            // Spinner while it works, amber when it needs the user.
+            let status = match status {
+                _ if !self.person.pane_header_show_status => None,
+                "working" => {
+                    watch.push(self.spinner.entity_id());
+                    Some(div().flex_none().text_color(c("working")).child(self.spinner.clone()).into_any_element())
+                }
+                "blocked" => Some(StatusDot::new(Status::NeedsUser).into_any_element()),
+                "done" => Some(div().flex_none().size(wpx(7.)).rounded_full().bg(c("done")).into_any_element()),
+                _ => None,
+            };
+            let mut actions = Vec::new();
+            if height > 0. && if docked { self.person.pane_header_buttons != settings::HeaderButtons::Never } else { self.header_actions_shown(&addr) } {
+                actions = self.header_buttons(&addr, cx).into_iter().map(IntoElement::into_any_element).collect();
+                if self.header_fade(&addr).is_some() { watch.push(self.header_fade.entity_id()); }
+            }
+            let header = PaneHeader {
+                number: self.header_number(&addr, cx),
+                icon: Some(div().flex_none().debug_selector(|| "cell-icon".into())
+                    .child(icon_element(&icon, tint, wpx(14.), c("foreground"))).into_any_element()),
+                title: Some(title),
+                detail: detail.into(),
+                trailing,
+                status,
+                fade: (!actions.is_empty()).then(|| self.header_fade(&addr)).flatten(),
+                actions,
+                ..Default::default()
+            }.build(fill, cx);
+            let header = header.w_full().h(px(height))
+                .id(SharedString::from(format!("canvas-{addr}")))
+                .debug_selector(|| "terminal-header".into());
+        (header, watch)
+    }
+
     /// A pane's number: what its header, the pane list, the switcher and the orchestrator show.
     fn pane_number(&self, id: &str) -> Option<usize> {
         self.canvas_state.doc.numbers.get(id).copied()
@@ -5940,7 +6032,6 @@ impl AppWindow {
             let drag_addr = addr.clone();
             let rec = self.live.get(&addr).unwrap_or(&Value::Null);
             let paused = self.paused_agent(&card).map(|saved| json!({"program":crate::programs::saved_program(&saved.program)}));
-            let name = self.header_name(&card);
             // Terminal panes scale with their world rect.
             let layout = canophy::layout(cam(&card), &card);
             marquee_cells.insert(card.id.clone(), canophy::layout(camera, &card).screen);
@@ -5948,90 +6039,13 @@ impl AppWindow {
             let popped = state.popped.contains_key(&addr);
             let is_synced = synced.contains(&addr);
             let frame = self.pane_look(&addr, is_synced);
-            let surface = Tokens::of(cx).surfaces.pane;
             let radii = self.pane_radii(&addr, cx);
-            let fill = surface.background;
             // Drawn last, over the body, so it rounds its own corners.
             let mark = frame.cell_tint(px(settings::ui_font_size() * layout.scale));
             let (_, bottom) = canophy::layout::terminal_header();
             let (icon, tint) = program_icon(paused.as_ref().unwrap_or(rec));
-            let (name, detail, status) = if layout.header > 0. {
-                self.terminal_header_text(&addr, &name, paused.as_ref().map(|p| &p["program"]).unwrap_or(&rec["program"]), cx)
-            } else {
-                (name, String::new(), rec["status"].as_str().unwrap_or_default())
-            };
-            // Double-clicking the name edits its tab's name in place.
-            let tab_id = self.model.pane_of(&addr).and_then(|p| self.model.tab_of(&p)).map(|t| t.id.clone());
-            let editing = tab_id.as_ref().and_then(|id| state.rename.as_ref().filter(|(t, _, _)| *t == Rename::Tab(id.clone())));
-            let name_box = div().min_w_0().line_clamp(1).text_ellipsis()
-                .max_w(wpx(260.)).font_weight(FontWeight::MEDIUM)
-                .when(editing.is_some(), |d| d.flex_1())
-                .when_some(editing, |d, (_, input, _)| d.child(gpui_base::Input::new(input)))
-                .when(editing.is_none(), |d| d.child(name.clone()))
-                .id(SharedString::from(format!("canvas-name-{addr}")));
-            let title = match tab_id {
-                Some(id) => name_box.on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    let editing = this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| *t == Rename::Tab(id.clone()));
-                    if editing || e.click_count == 2 {
-                        if !editing { this.rename_canvas(Rename::Tab(id.clone()), window, cx); }
-                        cx.stop_propagation();
-                    }
-                })).into_any_element(),
-                None => name_box.into_any_element(),
-            };
-            let badge = |text: &'static str, token: &str| div().flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c(token))
-                .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c(token)).child(text).into_any_element();
-            let mut trailing = Vec::new();
-            if is_synced { trailing.push(badge("SYNC", "accent")); }
-            // The one orchestrator wears a badge like SYNC: same pill, in the done color.
-            if self.orchestrator().as_deref() == Some(addr.as_str()) { trailing.push(badge("ORCHESTRATOR", "done")); }
-            // A finished run of this agent's, in the same pill; a click lists its steps.
-            if let Some((text, failed)) = self.activity_pill(&addr) {
-                let token = if failed { "red" } else { "done" };
-                let terminal = addr.clone();
-                trailing.push(div().id(SharedString::from(format!("activity-{addr}"))).flex_none().px(wpx(5.)).rounded(wpx(3.)).border_1().border_color(c(token))
-                    .text_size(wpx(10.)).line_height(wpx(16.)).font_weight(FontWeight::SEMIBOLD).text_color(c(token)).cursor_pointer()
-                    .debug_selector(|| "activity-pill".into()).child(text.to_owned())
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.open_activity(&terminal, e.position(), window, cx)))
-                    .into_any_element());
-            }
-            if state.popped.contains_key(&addr) {
-                trailing.push(svg().path("icons/external-link.svg").size(wpx(12.)).flex_none().text_color(c("muted-foreground")).into_any_element());
-            }
-            let mut watch = Vec::new();
-            // Spinner while it works, amber when it needs the user.
-            let status = match status {
-                _ if !self.person.pane_header_show_status => None,
-                "working" => {
-                    watch.push(self.spinner.entity_id());
-                    Some(div().flex_none().text_color(c("working")).child(self.spinner.clone()).into_any_element())
-                }
-                "blocked" => Some(StatusDot::new(Status::NeedsUser).into_any_element()),
-                "done" => Some(div().flex_none().size(wpx(7.)).rounded_full().bg(c("done")).into_any_element()),
-                _ => None,
-            };
-            let mut actions = Vec::new();
-            if layout.header > 0. && self.header_actions_shown(&addr) {
-                actions = self.header_buttons(&addr, cx).into_iter().map(IntoElement::into_any_element).collect();
-                if self.header_fade(&addr).is_some() { watch.push(self.header_fade.entity_id()); }
-            }
-            let header = PaneHeader {
-                number: self.header_number(&addr, cx),
-                icon: Some(div().flex_none().debug_selector(|| "cell-icon".into())
-                    .child(icon_element(&icon, tint, wpx(14.), c("foreground"))).into_any_element()),
-                title: Some(title),
-                detail: detail.into(),
-                trailing,
-                status,
-                fade: (!actions.is_empty()).then(|| self.header_fade(&addr)).flatten(),
-                actions,
-                ..Default::default()
-            }.build(fill, cx);
-            let mut header = header.w_full().h(px(layout.header))
-                .id(SharedString::from(format!("canvas-{addr}")))
-                .debug_selector(|| "terminal-header".into());
-            header = header.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+            let (header, mut watch) = self.terminal_pane_header(&card, layout.header, cx);
+            let mut header = header.capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" && this.canvas_state.rename.as_ref().is_some_and(|(t, _, _)| matches!(t, Rename::Tab(_))) {
                     this.canvas_state.rename = None;
                     this.focus.focus(window, cx);
