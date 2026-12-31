@@ -105,7 +105,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
 | `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
 | `corner_radius` | unset | Pane corner radius on the free canvas in px (0..32); unset follows the layout. |
-| `zoom_on_enter` | unset | Fit a pane between the sides when you enter it, then restore the previous view when you leave. |
+| `zoom_on_enter` | `true` | Fit a pane between the sides when you enter it, then restore the previous view when you leave. |
 | `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
 | `space_fill` | `0.04` | Space card tint on Home (0..1). |
 
@@ -128,7 +128,7 @@ Select two or more terminals and press `Cmd+Enter` in canvas mode. What you type
 | Key | Default | What it does |
 | --- | --- | --- |
 | `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
-| `close_dock` | `false` | Hide the file tree when entering tile view. |
+| `close_dock` | `false` | Hide the file tree, and go back from an open tab, when entering tile view. |
 | `pane_color` | `"off"` | How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom). |
 | `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
 | `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |

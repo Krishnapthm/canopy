@@ -186,7 +186,7 @@ const BRAINS_HELP: &str = r#"
 /// The file a fresh install gets: every section, every setting with its help and default,
 /// commented out, so the defaults can change in later versions.
 pub fn template() -> String {
-    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    let defaults = crate::settings::defaults();
     let mut sections: Vec<&str> = vec![];
     for spec in SPECS { if !sections.contains(&spec.section) { sections.push(spec.section); } }
     // Top-level keys must come before any table.
@@ -276,7 +276,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
 /// One section of config.toml as a Markdown table: every setting with its default and meaning.
 #[cfg(test)]
 fn settings_table(section: &str) -> String {
-    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    let defaults = crate::settings::defaults();
     let mut out = "| Key | Default | What it does |\n| --- | --- | --- |\n".to_owned();
     for spec in SPECS.iter().filter(|s| s.section == section) {
         let value = defaults.get(spec.key).filter(|v| !v.is_null()).and_then(|v| to_toml(v).ok())

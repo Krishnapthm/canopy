@@ -71,7 +71,7 @@ No arguments.
 
 ## `canvas.tile`
 
-Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid, or open the kept grid a selected pane is in. Drag a divider to resize its split. Toggle again to ungroup: the panes stay where the grid was, side by side at their own sizes. canvas.fit_all zooms out and keeps the grid on the canvas.
+Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all but pinned and popped out ones) into one grid and lock the camera and their places, or open the kept grid a selected pane is in. Drag a divider to resize its split. Toggle again to ungroup: the panes stay where the grid was, side by side at their own sizes. canvas.fit_all zooms out and keeps the grid on the canvas.
 
 No arguments.
 
@@ -91,7 +91,7 @@ No arguments.
 
 ## `canvas.mode`
 
-Enter canvas mode: its keys take priority and unbound keys are swallowed until Enter or Escape.
+Leave the entered pane and give the canvas the keyboard: its keys come first and unbound plain keys are swallowed until a pane is entered.
 
 No arguments.
 
@@ -282,7 +282,7 @@ Send one pane comment by id, or the full target set when id is omitted, to a run
 
 ## `canvas.pane_dock`
 
-Dock a pane (a terminal or agent, browser, sim, PDF, image, visual or mod pane; a file has its own tab, see preview.open) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
+Dock a pane (a terminal or agent, browser, sim, PDF, image, visual or mod pane; a file has its own tab, see preview.open) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. A docked terminal takes the size of the tab. Acts on pane, else the selected pane. Replies with pane and docked.
 
 | Argument | Required |
 |---|---|
@@ -436,7 +436,7 @@ Switch the chat's brain to name, an installed profile or headless agent; without
 
 ## `chat.model`
 
-Pick the brain's model; empty is the CLI's default. Only the person can run it.
+Pick the brain's model; empty is the CLI's default. Waits for a running turn to end. Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -444,7 +444,7 @@ Pick the brain's model; empty is the CLI's default. Only the person can run it.
 
 ## `chat.effort`
 
-Pick the brain's effort; empty is the CLI's default. Only the person can run it.
+Pick the brain's effort; empty is the CLI's default. Waits for a running turn to end. Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -597,7 +597,7 @@ Put a pane in the named group, or take it out with an empty name. A terminal kee
 
 ## `group.tile`
 
-Turn on tile view for the panes in a group only (two or more terminals or agents). Leaves tile view first when it is already on.
+Turn on tile view for the panes in a group only (two or more terminals or agents on the canvas in front, else it is refused). Leaves tile view first when it is already on.
 
 | Argument | Required |
 |---|---|
@@ -1140,7 +1140,7 @@ Remove a drawn Wire edge between two cells.
 
 ## `quote.send`
 
-Paste a quote and optional message into an agent prompt without submitting it. Browser and simulator annotations use canvas.pane_comment_send.
+Paste a quote and optional message into an agent prompt without submitting it. path is absolute, start and end are lines from 1, both included. Browser and simulator annotations use canvas.pane_comment_send.
 
 | Argument | Required |
 |---|---|
@@ -1282,7 +1282,7 @@ Choose the editor of a file tab, return to the read-only view after saving, or r
 
 ## `file.mode`
 
-Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for its tab.
+Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for its tab. JSONL source is read-only.
 
 | Argument | Required |
 |---|---|
@@ -1327,7 +1327,7 @@ Copy a file's absolute path to the clipboard and toast it.
 
 ## `preview.open`
 
-Open a file tab, or choose a file; place canvas or point pins a canvas card.
+Open an absolute local path in a read-only file tab, or choose a file; place canvas or point pins a canvas card.
 
 | Argument | Required |
 |---|---|
@@ -1350,7 +1350,7 @@ Create a canvas terminal or space at a world point (default: the middle of the v
 
 ## `panel.pop_out`
 
-Pop a terminal pane into its own window (default: the last selected pane).
+Pop a terminal pane into its own window (default: the last selected pane). It lasts until Canopy quits; the terminal keeps running.
 
 | Argument | Required |
 |---|---|
@@ -1420,7 +1420,7 @@ Make a tab in a space (default: the selected one; name default: none, so it's ca
 
 ## `tab.close`
 
-Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked).
+Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked). The space stays open.
 
 | Argument | Required |
 |---|---|
@@ -1467,7 +1467,7 @@ Close a pane. On the canvas, use the canvas pane ID and its normal close confirm
 
 ## `terminal.open`
 
-Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the focused pane.
+Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the focused pane, in folder.
 
 | Argument | Required |
 |---|---|
@@ -1587,7 +1587,7 @@ Focus a pane (or the pane showing a terminal; a terminal's address works as its 
 
 ## `pane.go`
 
-Focus the neighboring pane to the "left", "right", "up" or "down". The user's Left and Right leave a canvas grid (tile.arrows). A layout with tabs also considers focusable mods.
+Focus the neighboring pane to the "left", "right", "up" or "down", the most recently used one where several touch. The user's Left and Right leave a canvas grid (tile.arrows). A layout with tabs also considers focusable mods.
 
 | Argument | Required |
 |---|---|
@@ -1595,7 +1595,7 @@ Focus the neighboring pane to the "left", "right", "up" or "down". The user's Le
 
 ## `pane.swap`
 
-Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs.
+Swap a pane with its neighbor in a direction or with an explicit target; focus moves with it. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs.
 
 | Argument | Required |
 |---|---|
@@ -1651,7 +1651,7 @@ No arguments.
 
 ## `terminal.scroll`
 
-Scroll a terminal's view of its history (default: the focused one). Give exactly one of: lines (a whole number; negative goes up, toward history), pages (a number, fractions allowed; one page is the terminal's rows), to: "top" (oldest history) or "bottom" (the live screen). This scrolls Canopy's view, not the program.
+Scroll a terminal's view of its history (default: the focused one). Give exactly one of: lines (a whole number; negative goes up, toward history), pages (a number, fractions allowed; one page is the terminal's rows), to: "top" (oldest history) or "bottom" (the live screen). This scrolls Canopy's view, not the program; a full-screen program such as vim has no history.
 
 | Argument | Required |
 |---|---|
@@ -1668,7 +1668,7 @@ No arguments.
 
 ## `terminal.paste_image`
 
-Ctrl+V: the clipboard's image as a file on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal.
+Ctrl+V: the clipboard's image as a file (TIFF and BMP become PNG) on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal.
 
 No arguments.
 
@@ -1865,7 +1865,7 @@ No arguments.
 
 ## `app.settings`
 
-Open the settings (section: look, keyboard, shortcuts, voice, alerts).
+Open the settings (section: look, canvas, simulator, general, keyboard on macOS, shortcuts, voice, alerts).
 
 | Argument | Required |
 |---|---|

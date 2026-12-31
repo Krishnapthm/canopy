@@ -45,7 +45,7 @@ Your terminals are still there. Plain shells come back with a fresh prompt and n
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `confirm_close` | unset | Ask before closing a plain terminal cell. |
+| `confirm_close` | `true` | Ask before closing a plain terminal cell. Running agents always ask. |
 | `copy_on_select` | `true` | Copy the selection when you finish dragging over text. |
 | `select_modifier` | `"shift"` | Select in a mouse-reporting program with shift, alt or none (no modifier required). |
 | `cursor_color` | `"cursor"` | Caret color as a theme token or #rrggbb[aa]. "cursor" follows the theme. |
@@ -56,8 +56,8 @@ Your terminals are still there. Plain shells come back with a fresh prompt and n
 | `font_ligatures` | `false` | Enable programming ligatures. |
 | `line_height` | `1.0` | Terminal row height multiplier (0.8..2). |
 | `scroll_speed` | `1.0` | Terminal scroll multiplier (0.1..5). |
-| `clipboard_write` | unset | Allow terminal programs to copy text locally. |
-| `scrollbars` | unset | Show terminal scrollback thumbs. |
-| `minimum_contrast` | `1.0` | Terminal text contrast threshold (1..21). |
+| `clipboard_write` | `true` | Allow terminal programs to copy text locally (OSC 52, up to 1 MiB). They can never read the clipboard. |
+| `scrollbars` | `true` | Show terminal scrollback thumbs. |
+| `minimum_contrast` | `1.0` | Terminal text contrast threshold (1..21). Text below it is drawn near-white or near-black; 1 leaves program colors alone. |
 
 <!-- /settings -->

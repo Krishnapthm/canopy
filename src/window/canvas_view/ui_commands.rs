@@ -1,5 +1,5 @@
 //! Commands for what a click or drag does. The handler runs the command, or for a drag calls the
-//! same function the command does, so both take one path. See docs/canopy/ui-actions.md.
+//! same function the command does, so both take one path. `just lint` counts the clicks that name no command.
 use super::*;
 use super::file_column::Segment;
 

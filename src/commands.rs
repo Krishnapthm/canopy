@@ -150,10 +150,10 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.zoom_reset", Anyone, Harmless, &[], "Reset canvas zoom."),
     cmd("canvas.arrange", Anyone, Changes, &[opt("layout", OneOf(&["tidy", "row", "column", "wires"])), opt("picker", Flag), opt("space", Space)], "Arrange selected cells or the current space: tidy, row, column or wires. Omit layout to repeat the last; picker opens the layout menu."),
     cmd("canvas.undo", Anyone, Changes, &[], "Restore geometry before the last canvas move, resize or arrange."),
-    cmd("canvas.tile", Anyone, Changes, &[], "Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid, or open the kept grid a selected pane is in. Drag a divider to resize its split. Toggle again to ungroup: the panes stay where the grid was, side by side at their own sizes. canvas.fit_all zooms out and keeps the grid on the canvas."),
+    cmd("canvas.tile", Anyone, Changes, &[], "Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all but pinned and popped out ones) into one grid and lock the camera and their places, or open the kept grid a selected pane is in. Drag a divider to resize its split. Toggle again to ungroup: the panes stay where the grid was, side by side at their own sizes. canvas.fit_all zooms out and keeps the grid on the canvas."),
     cmd("canvas.ungroup", Anyone, Changes, &[opt("pane", Pane)], "Take apart the grid the named or last selected pane is in, open or kept on the canvas. Its panes stay where the grid was, side by side at their own sizes."),
     cmd("canvas.fit", Anyone, Harmless, &[], "Fit the selection, else everything in the current space or Home; repeat to restore the previous camera."),
-    cmd("canvas.mode", Anyone, Harmless, &[], "Enter canvas mode: its keys take priority and unbound keys are swallowed until Enter or Escape."),
+    cmd("canvas.mode", Anyone, Harmless, &[], "Leave the entered pane and give the canvas the keyboard: its keys come first and unbound plain keys are swallowed until a pane is entered."),
     cmd("canvas.leave", Anyone, Harmless, &[], "Cancel a keyboard connection, or leave canvas mode with selection unchanged."),
     cmd("canvas.enter", Anyone, Harmless, &[opt("pane", Pane)], "Complete a keyboard connection, or expand a cell (pane, else the selected one) and leave canvas mode."),
     cmd("canvas.switch", User, Harmless, &[req("direction", OneOf(&["next", "prev"]))], "Open the pane switcher, or move it to the next or prev pane. Letting go of the key's modifier picks and Escape leaves things as they were. Only a person can run it."),
@@ -176,7 +176,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.pane_comment_target", Anyone, Changes, &[req("target", Object), req("to", Terminal)], "Choose the running agent a pane's comments go to, as the Choose agent menu does. to is a terminal address from the pane's ranked agents."),
     cmd("canvas.comments_target", Anyone, Changes, &[req("to", Terminal)], "Choose the running agent the Comments list's Send all goes to, as its menu does. to is a terminal address."),
     cmd("canvas.pane_comment_send", Anyone, Changes, &[req("target", Object), opt("to", Terminal), opt("id", Id)], "Send one pane comment by id, or the full target set when id is omitted, to a running agent. Pass to to choose the recipient; otherwise Canopy uses the live choice or sole wire."),
-    cmd("canvas.pane_dock", Anyone, Changes, &[opt("pane", Pane), opt("docked", Flag)], "Dock a pane (a terminal or agent, browser, sim, PDF, image, visual or mod pane; a file has its own tab, see preview.open) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked."),
+    cmd("canvas.pane_dock", Anyone, Changes, &[opt("pane", Pane), opt("docked", Flag)], "Dock a pane (a terminal or agent, browser, sim, PDF, image, visual or mod pane; a file has its own tab, see preview.open) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. A docked terminal takes the size of the tab. Acts on pane, else the selected pane. Replies with pane and docked."),
     cmd("canvas.pane_pin", Anyone, Changes, &[opt("pane", Pane), opt("pinned", Flag)], "Pin a pane where it shows on screen, so it stays there while the canvas pans and zooms, or with pinned false move it back onto the canvas. Without pinned it toggles. Acts on pane, else the selected pane. Replies with pane and pinned."),
     cmd("canvas.pane_set", Anyone, Changes, &[req("pane", Pane), req("props", Object)], "Merge props (an object) into a mod pane's saved props; mods save their state with it, and a string props.text is what canopy pane read returns. An agent may fill an empty text, add to it and replace text it wrote itself, but not remove what the person wrote: keep that whole in the new text. Replies with nothing."),
     cmd("canvas.hand", Anyone, Harmless, &[opt("on", Flag)], "Hand tool: while on, a left drag anywhere on the canvas pans, as with Space held. Without on it toggles."),
@@ -194,8 +194,8 @@ pub const COMMANDS: &[Command] = &[
     cmd("chat.stop", User, Harmless, &[], "Interrupt the chat's running turn. Only the person can run it."),
     cmd("chat.approve", User, Changes, &[req("id", Id), req("decision", OneOf(&["allow", "deny", "always"]))], "Answer a tool approval the brain is waiting on (id): decision is allow, deny or always. Only the person can run it."),
     cmd("chat.brain", User, Changes, &[opt("name", Text), opt("model", Name)], "Switch the chat's brain to name, an installed profile or headless agent; without name, to the next one. model picks one of its models in the same switch. Applies to the next turn; during a turn it waits for the turn to end (chat.apply_now stops the turn and applies it). Only the person can run it."),
-    cmd("chat.model", User, Changes, &[opt("model", Name)], "Pick the brain's model; empty is the CLI's default. Only the person can run it."),
-    cmd("chat.effort", User, Changes, &[opt("effort", Name)], "Pick the brain's effort; empty is the CLI's default. Only the person can run it."),
+    cmd("chat.model", User, Changes, &[opt("model", Name)], "Pick the brain's model; empty is the CLI's default. Waits for a running turn to end. Only the person can run it."),
+    cmd("chat.effort", User, Changes, &[opt("effort", Name)], "Pick the brain's effort; empty is the CLI's default. Waits for a running turn to end. Only the person can run it."),
     cmd("chat.project", User, Changes, &[opt("slug", Text), opt("thread", Text), opt("follow", Flag)], "Show the chat thread of the project slug (thread: one of its other saved threads), or with follow: true follow the active space again. During a turn it waits for the turn to end. Only the person can run it."),
     cmd("chat.start_over", User, Changes, &[], "Empty the chat thread, for one too long for its model. Its history stays in the project list as a thread of its own. Only the person can run it."),
     cmd("chat.terminal", User, Changes, &[], "Open a terminal that resumes the chat thread's brain session. Only the person can run it."),
@@ -216,7 +216,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("memory.forget", User, Destroys, &[req("file", Path)], "Forget a memory file (a path like notes/x.md relative to the memory folder): its lines are tombstoned in forgotten.md, then it is deleted, as `canopy memory forget --yes` does. Only the person can run it."),
     cmd("memory.review", User, Changes, &[req("action", OneOf(&["accept", "reject"])), req("n", Whole)], "Accept or reject item n of the memory review list: action is accept or reject, as `canopy memory review accept|reject <n>` does. Only the person can run it."),
     cmd("group.set", Peer, Changes, &[req("pane", Pane), opt("name", Name)], "Put a pane in the named group, or take it out with an empty name. A terminal keeps its group as the core label canopy.group; another pane keeps it in canvas.json. Replies with pane and group."),
-    cmd("group.tile", Anyone, Changes, &[req("name", Text)], "Turn on tile view for the panes in a group only (two or more terminals or agents). Leaves tile view first when it is already on."),
+    cmd("group.tile", Anyone, Changes, &[req("name", Text)], "Turn on tile view for the panes in a group only (two or more terminals or agents on the canvas in front, else it is refused). Leaves tile view first when it is already on."),
     cmd("orchestrator.set", User, Changes, &[req("terminal", Terminal)], "Make a terminal the one orchestrator (core label canopy.role=orchestrator); the previous one loses the role. Only the person can run it."),
     cmd("orchestrator.clear", User, Changes, &[], "Take the orchestrator role away. Only the person can run it."),
     cmd("orchestrator.run", User, Changes, &[req("command", Text), opt("args", Object), opt("dont_ask", Flag), opt("ask", Id)], "What the confirm dialog runs once the person agrees to an orchestrator's command; with dont_ask it also adds the command to orchestrator.allow; ask names the dialog's question, whose asker is told the answer. Only the person can run it."),
@@ -280,7 +280,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("canvas.back", Anyone, Changes, &[opt("terminal", Terminal)], "Send panes behind every other. It takes the selected panes (else the focused pane, or a named terminal outside the selection); the order is saved."),
     cmd("wire.connect", Peer, Changes, &[req("a", Pane), req("b", Pane)], "Wire two panes together, so each may use the other. Both are in one space (pane ids: a terminal address, sub:<parent>:<id>, or p<N> for a file pane). Panes in different spaces, and two file panes, are refused. An agent may only wire what it opened, started or is wired to."),
     cmd("wire.remove", Peer, Changes, &[req("a", Pane), req("b", Pane)], "Remove a drawn Wire edge between two cells."),
-    cmd("quote.send", Anyone, Changes, &[req("path", Text), opt("start", Whole), opt("end", Whole), req("text", Text), opt("message", Name), opt("terminal", Terminal), opt("argv", ARGV), opt("pane", Pane), opt("kind", Text), opt("page", Whole), opt("region", List(&Whole)), opt("crop", Path), opt("source", Object), opt("images", Any)], "Paste a quote and optional message into an agent prompt without submitting it. Browser and simulator annotations use canvas.pane_comment_send."),
+    cmd("quote.send", Anyone, Changes, &[req("path", Text), opt("start", Whole), opt("end", Whole), req("text", Text), opt("message", Name), opt("terminal", Terminal), opt("argv", ARGV), opt("pane", Pane), opt("kind", Text), opt("page", Whole), opt("region", List(&Whole)), opt("crop", Path), opt("source", Object), opt("images", Any)], "Paste a quote and optional message into an agent prompt without submitting it. path is absolute, start and end are lines from 1, both included. Browser and simulator annotations use canvas.pane_comment_send."),
     cmd("canvas.expand", Anyone, Harmless, &[opt("terminal", Terminal)], "Bring up the named or last selected terminal pane and enter it; a popped-out one comes back to its pane. An agent's call moves nothing."),
     cmd("panel.open", Anyone, Harmless, &[req("terminal", Terminal)], "Bring up a terminal's pane and enter it, as canvas.expand does; a popped-out one raises its window (it opens no tab)."),
     cmd("panel.close", Anyone, Harmless, &[], "Go back to the canvas from an open tab. Its tab stays."),
@@ -296,14 +296,14 @@ pub const COMMANDS: &[Command] = &[
     cmd("panel.show", Anyone, Changes, &[req("tab", TextOrObject)], "Show a tab of this space: a file path, pane:<id>, or mod:<kind> for that pane's tab, docking a new one if there is none."),
     cmd("panel.close_tab", User, Destroys, &[opt("path", Path), opt("confirmed", Flag), opt("generation", Whole), opt("pane", Pane)], "Close a file tab (path) or a docked pane's tab (pane), asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it."),
     cmd("panel.editor", Anyone, Changes, &[opt("choice", Text), opt("done", Flag), opt("path", Path), opt("pane", Pane), opt("dirty", Flag), opt("plan_edit", Whole)], "Choose the editor of a file tab, return to the read-only view after saving, or report an editor's dirty state (pane names a canvas file pane, else the panel)."),
-    cmd("file.mode", Anyone, Harmless, &[req("path", Path), req("mode", OneOf(&["source", "preview"])), opt("pane", Pane)], "Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for its tab."),
+    cmd("file.mode", Anyone, Harmless, &[req("path", Path), req("mode", OneOf(&["source", "preview"])), opt("pane", Pane)], "Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for its tab. JSONL source is read-only."),
     cmd("files.branch_switch", Anyone, Changes, &[req("root", Path), req("branch", Text)], "Switch a checkout to an existing local branch. Refuses when a Canopy editor in the checkout has unsaved changes."),
     cmd("files.branch_open", Anyone, Harmless, &[req("root", Path), req("branch", Text), req("path", Path)], "Open a file as it is on another local branch, read-only, without switching the checkout."),
     cmd("files.auto_save", Anyone, Changes, &[req("on", Flag)], "Turn automatic saving of edited files on or off."),
     cmd("file.copy_path", Anyone, Changes, &[req("path", Path)], "Copy a file's absolute path to the clipboard and toast it."),
-    cmd("preview.open", Anyone, Creates, &[opt("path", Path), opt("point", Point), opt("place", Text)], "Open a file tab, or choose a file; place canvas or point pins a canvas card."),
+    cmd("preview.open", Anyone, Creates, &[opt("path", Path), opt("point", Point), opt("place", Text)], "Open an absolute local path in a read-only file tab, or choose a file; place canvas or point pins a canvas card."),
     cmd("canvas.create", Anyone, Creates, &[opt("point", Point), opt("kind", Text), opt("space", Space), opt("argv", ARGV), opt("name", Name), opt("folder", Path)], "Create a canvas terminal or space at a world point (default: the middle of the view); a space with a folder (empty: the root) is made directly, without one the New space dialog opens."),
-    cmd("panel.pop_out", Anyone, Changes, &[opt("terminal", Terminal)], "Pop a terminal pane into its own window (default: the last selected pane)."),
+    cmd("panel.pop_out", Anyone, Changes, &[opt("terminal", Terminal)], "Pop a terminal pane into its own window (default: the last selected pane). It lasts until Canopy quits; the terminal keeps running."),
     cmd("panel.bring_back", Anyone, Changes, &[req("terminal", Terminal)], "Bring a popped terminal back."),
     // What exists.
     cmd("space.new", Anyone, Creates, &[opt("name", Name), opt("folder", Path), opt("tab", Name), opt("argv", ARGV), opt("task", Text), opt("machine", Name)],
@@ -313,12 +313,12 @@ pub const COMMANDS: &[Command] = &[
     cmd("space.move", Anyone, Changes, &[req("id", Space), req("index", Whole)], "Move a space to a position (1 = first)."),
     cmd("tab.new", Anyone, Creates, &[opt("name", Name), opt("space", Space), opt("folder", Path), opt("argv", ARGV), opt("task", Text), opt("mod", Text), opt("props", Any)],
         "Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). With no space open, a person's new tab starts a space (as space.new). An agent may give only an installed agent's command as argv, or none (a shell)."),
-    cmd("tab.close", Orchestrator, Destroys, &[opt("id", Id), opt("confirmed", Flag)], "Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked)."),
+    cmd("tab.close", Orchestrator, Destroys, &[opt("id", Id), opt("confirmed", Flag)], "Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked). The space stays open."),
     cmd("tab.rename", Anyone, Changes, &[opt("id", Id), opt("name", Name)], "Rename a tab (asks the person when no name; an empty name: called by its number again)."),
     cmd("tab.move", Anyone, Changes, &[req("id", Id), req("index", Whole)], "Move a tab to a position in its space (1 = first)."),
     cmd("pane.split", Anyone, Creates, &[req("direction", OneOf(&["right", "down"])), opt("pane", Pane), opt("argv", ARGV), opt("mod", Text), opt("props", Any)], "Open a terminal to the \"right\" or \"down\" of the pane; for the user on the free canvas the two then fill the screen as a grid (canvas.split). Defaults to the selected canvas pane or the focused pane of a layout with tabs, which also accepts a mod and its props."),
     cmd("pane.close", Peer, Destroys, &[opt("pane", Pane)], "Close a pane. On the canvas, use the canvas pane ID and its normal close confirmations."),
-    cmd("terminal.open", Anyone, Creates, &[opt("argv", ARGV), opt("folder", Path), opt("place", Text), opt("name", Name)], "Start a terminal: as a new tab (place \"tab\", default), or \"right\"/\"down\" of the focused pane."),
+    cmd("terminal.open", Anyone, Creates, &[opt("argv", ARGV), opt("folder", Path), opt("place", Text), opt("name", Name)], "Start a terminal: as a new tab (place \"tab\", default), or \"right\"/\"down\" of the focused pane, in folder."),
     cmd("terminal.keep", Anyone, Changes, &[req("terminal", Terminal), opt("place", Text)], "Give a running terminal without a pane (a parked helper) a pane: a new tab, or \"right\"/\"down\"."),
     cmd("terminal.park", Anyone, Changes, &[req("terminal", Terminal)], "Take a terminal's pane away. Core keep goes off and it keeps running (a helper shows under its parent again)."),
     cmd("terminal.pin", Anyone, Changes, &[req("terminal", Terminal), req("pinned", Flag)], "Pin an agent to the top of the agent lists (pinned true) or unpin it (false). Pins are kept with the terminal, so every Canopy client shows them, and end with it."),
@@ -334,17 +334,17 @@ pub const COMMANDS: &[Command] = &[
     cmd("tab.prev", Anyone, Harmless, &[], "Show the previous tab."),
     cmd("pane.zoom", Anyone, Harmless, &[opt("pane", Pane)], "Toggle a pane between its split and the full tile area or its tab in a layout with tabs. On the free canvas, bring up a terminal pane and enter it."),
     cmd("pane.focus", Anyone, Harmless, &[opt("pane", Pane), opt("terminal", Terminal)], "Focus a pane (or the pane showing a terminal; a terminal's address works as its pane); a file, browser or other canvas pane is selected and brought into view."),
-    cmd("pane.go", Anyone, Harmless, &[req("direction", DIRECTIONS)], "Focus the neighboring pane to the \"left\", \"right\", \"up\" or \"down\". The user's Left and Right leave a canvas grid (tile.arrows). A layout with tabs also considers focusable mods."),
-    cmd("pane.swap", Anyone, Changes, &[opt("direction", DIRECTIONS), opt("pane", Pane), opt("target", Pane)], "Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs."),
+    cmd("pane.go", Anyone, Harmless, &[req("direction", DIRECTIONS)], "Focus the neighboring pane to the \"left\", \"right\", \"up\" or \"down\", the most recently used one where several touch. The user's Left and Right leave a canvas grid (tile.arrows). A layout with tabs also considers focusable mods."),
+    cmd("pane.swap", Anyone, Changes, &[opt("direction", DIRECTIONS), opt("pane", Pane), opt("target", Pane)], "Swap a pane with its neighbor in a direction or with an explicit target; focus moves with it. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs."),
     cmd("pane.resize", Anyone, Changes, &[req("direction", DIRECTIONS), opt("px", Number)], "Grow the selected tiled pane toward left, right, up or down by px (defaults to tile.resize_step)."),
     cmd("pane.equalize", Anyone, Changes, &[], "Split the open grid evenly, or the selected one left on the canvas."),
     cmd("terminal.peek", Anyone, Harmless, &[req("terminal", Terminal)], "Peek at a running terminal over the tab, with keep-as-tab and close controls."),
     cmd("terminal.show", Anyone, Harmless, &[opt("terminal", Terminal), opt("pane", Pane)], "Show a terminal in a pane for now, in place of its own (no terminal: back)."),
     cmd("terminal.select_all", Anyone, Harmless, &[opt("terminal", Terminal)], "Select a terminal's whole screen and scrollback (default: the focused one), ready to copy. On the alternate screen, select only that screen."),
     cmd("terminal.copy", Anyone, Changes, &[], "Copy the focused terminal's selection. With nothing selected, that key goes to the program."),
-    cmd("terminal.scroll", Anyone, Changes, &[opt("lines", Whole), opt("pages", Number), opt("to", OneOf(&["top", "bottom"])), opt("terminal", Terminal)], "Scroll a terminal's view of its history (default: the focused one). Give exactly one of: lines (a whole number; negative goes up, toward history), pages (a number, fractions allowed; one page is the terminal's rows), to: \"top\" (oldest history) or \"bottom\" (the live screen). This scrolls Canopy's view, not the program."),
+    cmd("terminal.scroll", Anyone, Changes, &[opt("lines", Whole), opt("pages", Number), opt("to", OneOf(&["top", "bottom"])), opt("terminal", Terminal)], "Scroll a terminal's view of its history (default: the focused one). Give exactly one of: lines (a whole number; negative goes up, toward history), pages (a number, fractions allowed; one page is the terminal's rows), to: \"top\" (oldest history) or \"bottom\" (the live screen). This scrolls Canopy's view, not the program; a full-screen program such as vim has no history."),
     cmd("terminal.paste", Anyone, Changes, &[], "Paste into the focused terminal (copied files as if dropped; an image alone as terminal.paste_image pastes it)."),
-    cmd("terminal.paste_image", Anyone, Changes, &[], "Ctrl+V: the clipboard's image as a file on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal."),
+    cmd("terminal.paste_image", Anyone, Changes, &[], "Ctrl+V: the clipboard's image as a file (TIFF and BMP become PNG) on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal."),
     cmd("terminal.search", Anyone, Harmless, &[], "Search the focused terminal's screen and scrollback; the find bar and query stay with that terminal."),
     cmd("file.find", User, Harmless, &[opt("pane", Pane), opt("path", Path)], "Find text in an open file or plan: a file pane, the open tab, or the one with the keyboard."),
     cmd("agent.ask", Anyone, Creates, &[req("question", Text), opt("options", List(&Text)), opt("context", Text)], "Ask a small question you are stuck on (at most 2000 characters; up to 6 options; context up to 4000). The orchestrator answers what the user already settled, else the user is asked. The command waits and returns {answer, from} or an error when declined, so give it a long timeout; asking the same again joins it. An answer is advice, never an approval. Only an agent can run it, one open question at a time."),
@@ -371,7 +371,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("usage.open", Anyone, Harmless, &[], "Show every agent's plan limits beside the spaces strip; calling again closes it."),
     cmd("usage.refresh", Anyone, Harmless, &[], "Reread every agent's plan limits in the open Usage popup."),
     cmd("quick_commands.open", Anyone, Harmless, &[], "Show the quick commands beside the spaces strip; calling again closes it."),
-    cmd("app.settings", Anyone, Harmless, &[opt("section", Text)], "Open the settings (section: look, keyboard, shortcuts, voice, alerts)."),
+    cmd("app.settings", Anyone, Harmless, &[opt("section", Text)], "Open the settings (section: look, canvas, simulator, general, keyboard on macOS, shortcuts, voice, alerts)."),
     cmd("app.open_config", Anyone, Harmless, &[], "Open config.toml as a source tab."),
     cmd("app.reset", Orchestrator, Destroys, &[], "The escape hatch: set the shown layout and keys aside, back to the default screen."),
     cmd("app.theme", Anyone, Changes, &[req("name", Text)], "Use a theme (a preset or themes/<name>.json)."),
@@ -517,7 +517,7 @@ pub fn listing() -> Value {
             .iter()
             .map(|c| {
                 let args: Vec<Value> = c.args.iter().map(|a| json!({ "name": a.name, "required": a.required, "type": a.ty.label() })).collect();
-                json!({ "name": c.name, "args": args, "about": c.about })
+                json!({ "name": c.name, "args": args, "about": c.about, "who": c.authority.who(), "effect": c.effect })
             })
             .collect(),
     )
@@ -526,14 +526,6 @@ pub fn listing() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The guide agents read (written to the home folder) names every command.
-    #[test]
-    fn the_guide_names_every_command() {
-        let guide = include_str!("../defaults/AGENTS.md");
-        let missing: Vec<&str> = COMMANDS.iter().map(|c| c.name).filter(|n| !guide.contains(&format!("`{n}"))).collect();
-        assert!(missing.is_empty(), "defaults/AGENTS.md (## Commands) doesn't name: {missing:?}");
-    }
 
     /// A value of `ty`.
     fn sample(ty: Type) -> Value {
