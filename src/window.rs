@@ -2600,8 +2600,8 @@ impl AppWindow {
                 && self.notice_labels.get(addr).map(String::as_str) != Some(label)
             {
                 self.notice_labels.insert(addr.clone(), label.to_owned());
-                // A sub-agent's hooks stay quiet; a note it chose to write is for the person.
-                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
+                // A sub-agent's hooks stay quiet; what it chose to send is for the person.
+                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.sent || n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
                     let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
                     notices.push((addr.clone(), notice, turn, visible.contains(addr) && self.window_active));
                 }
@@ -2638,8 +2638,10 @@ impl AppWindow {
                 self.snapshot_visuals(turned.into_iter().map(|(cwd, _)| cwd).collect(), window, cx);
             }
         }
-        self.notices.retain(|a, _| self.live.contains_key(a));
-        self.delivered.retain(|a, _| a == notice::CHAT || self.live.contains_key(a));
+        let panes = &self.canvas_state.doc.panes;
+        let known = |a: &String| self.live.contains_key(a) || a.strip_prefix(notice::PANE).is_some_and(|id| panes.iter().any(|p| p.id == id));
+        self.notices.retain(|a, _| known(a));
+        self.delivered.retain(|a, _| a == notice::CHAT || known(a));
         self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
         // Changes already made before Canopy started aren't news.
@@ -2789,14 +2791,60 @@ impl AppWindow {
         }
     }
 
-    /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
-    /// notification unless the person is looking at that agent (docs/site/content/notifications.md).
-    fn notice(&mut self, addr: &str, notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// `pane.notify`: a pane (a mod, or a terminal named by its pane) raises a typed notice.
+    fn pane_notify(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(pane), Some(kind)) = (Self::owned(a, "pane"), Self::arg(a, "kind").and_then(notice::Kind::parse)) else {
+            return self.fail("pane.notify needs a pane and a kind");
+        };
+        let text = match notice::check(kind, Self::arg(a, "text").unwrap_or_default(), &settings::get().notify) {
+            Ok(text) => text,
+            Err(error) => return self.fail(error),
+        };
+        let notice = notice::Notice { kind, turn: None, text, at: notice::now_ms(), sent: true };
+        let terminal = self.model.address_of(&pane).unwrap_or_else(|| pane.clone());
+        if self.live.contains_key(&terminal) {
+            let turn = self.live[&terminal].get("turn").and_then(Value::as_u64).unwrap_or(0);
+            let looking = self.window_active && self.visible_addresses().contains(&terminal);
+            self.chat_helper_notice(&terminal, kind, turn, window, cx);
+            self.notice(&terminal, notice, turn, looking, window, cx);
+        } else if let Some(found) = self.canvas_state.doc.panes.iter().find(|p| p.id == pane && p.boxed()) {
+            let looking = self.window_active && self.canvas_state.shows_pane(found) && self.pane_in_view(&pane);
+            self.notice(&format!("{}{pane}", notice::PANE), notice, 0, looking, window, cx);
+        } else {
+            self.fail(format!("no pane {pane:?}"));
+        }
+    }
+
+    /// Who a notice's heading names, and where they are; None when nothing on screen holds them.
+    fn notice_source(&self, addr: &str, sent: bool) -> Option<(String, Option<String>)> {
+        if let Some(id) = addr.strip_prefix(notice::PANE) {
+            let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id)?;
+            let place = pane.space.as_ref().and_then(|s| self.model.space(s)).map(|s| self.model.space_name(s, &self::home()));
+            let mut name = pane.mod_name().unwrap_or_else(|| pane.kind_name()).to_owned();
+            name[..1].make_ascii_uppercase();
+            return Some((name, place));
+        }
         // A sub-agent may have no pane of its own: it lives where its top agent does.
-        let Some(home) = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr))) else { return };
+        let home = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr)))?;
+        let name = self.live.get(addr)
+            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
+            .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
+            .unwrap_or_else(|| if sent { "A command".into() } else { "An agent".into() });
+        let place = self.model.space_of(&home).zip(self.model.tab_of(&home))
+            .map(|(p, c)| format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)));
+        Some((name, place))
+    }
+
+    /// A typed notice from a hook, `canopy notify` or a pane: sound, a settled tab coming back, and
+    /// one notification unless the person is looking at the sender (docs/site/content/notifications.md).
+    fn notice(&mut self, addr: &str, mut notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((name, place)) = self.notice_source(addr, notice.sent) else { return };
+        let cfg = &settings::get().notify;
+        // A label or a hook may carry more than the limit.
+        notice.text = notice.text.map(|t| notice::shorten(&t, notice.kind.max_words(cfg)));
         let event = notice::Event::Notice(notice.clone());
         let now = notice::now_ms();
-        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, &settings::get().notify);
+        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, cfg);
         if decision == notice::Decision::Drop { return; }
         self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, now);
         let needs_you = !matches!(notice.kind, notice::Kind::Finished | notice::Kind::Note);
@@ -2811,16 +2859,11 @@ impl AppWindow {
         }
         if decision == notice::Decision::Show { self.delivered.remove(addr); }
         if looking { return; }
-        let name = self.live.get(addr)
-            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
-            .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
-            .unwrap_or_else(|| "An agent".into());
-        let place = self.model.space_of(&home).zip(self.model.tab_of(&home))
-            .map(|(p, c)| format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)));
         let (title, level, body) = notice::copy(&notice, &name, place.as_deref());
+        let (command, args) = notice::jump(addr);
         let notification = json!({
             "title": title, "body": body, "level": level,
-            "action": { "name": "agent.focus", "args": { "terminal": addr } },
+            "action": { "name": command, "args": args },
         });
         self.deliver(addr, notification, decision == notice::Decision::Replace, window, cx);
     }
@@ -4286,6 +4329,7 @@ impl AppWindow {
                     self.fail(error);
                 }
             }
+            "pane.notify" => self.pane_notify(a, window, cx),
             // ---- agents
             "agent.focus" => {
                 let t = Self::arg(a, "terminal").unwrap_or_default().to_owned();
@@ -7654,6 +7698,42 @@ export default class Probe extends View {
         });
     }
 
+    #[test]
+    fn panes_and_programs_raise_the_same_notice() {
+        in_own_process("pane_notices");
+    }
+
+    #[gpui::test]
+    fn pane_notices(cx: &mut TestAppContext) {
+        use serde_json::json;
+        if !running_alone("pane_notices") { return; }
+        let (view, cx) = open_window(cx, "neighbor", "", json!({"id":"root", "type":"block", "content":{"mod":"neighbor"}}));
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = true;
+            this.model.add_space("s1", "", "/tmp", crate::model::Tab::new("a", "", "pa", "t1"));
+            this.model.add_space("s2", "", "/tmp", crate::model::Tab::new("c", "", "pc", "t3"));
+            this.live.insert("t3".into(), json!({"state": "live", "pid": 3}));
+            let note = this.run_as("canvas.pane_new", json!({"kind":"mod:note"}), true, window, cx)["pane"].as_str().unwrap().to_owned();
+            // Looked at, nothing would show.
+            this.window_active = false;
+            let shown = |this: &super::AppWindow| -> Vec<serde_json::Value> {
+                this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
+                    .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props.clone()).collect()
+            };
+            for (pane, kind, text) in [("pc", "failed", "Build broke"), (note.as_str(), "finished", "")] {
+                let reply = this.run_as("pane.notify", json!({"pane": pane, "kind": kind, "text": text}), false, window, cx);
+                assert_eq!(reply.get("error"), None, "{reply}");
+            }
+            let toasts = shown(this);
+            assert_eq!((&toasts[0]["title"], &toasts[0]["body"]), (&json!("A command stopped with an error"), &json!("Build broke")));
+            assert_eq!(toasts[0]["action"], json!({"name": "agent.focus", "args": {"terminal": "t3"}}));
+            assert_eq!(toasts[1]["title"], "Note finished");
+            assert_eq!(toasts[1]["action"], json!({"name": "pane.focus", "args": {"pane": note}}));
+            assert!(this.run_as("pane.notify", json!({"pane": "nope", "kind": "failed"}), false, window, cx)["error"].is_string());
+            assert!(this.run_as("pane.notify", json!({"pane": "pc", "kind": "note"}), false, window, cx)["error"].is_string());
+        });
+    }
+
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn notifications_replace_wait_and_carry_a_helpers_note() {
@@ -7676,7 +7756,7 @@ export default class Probe extends View {
             this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
                 .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props["title"].as_str().unwrap_or_default().to_owned()).collect()
         };
-        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1 };
+        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1, sent: false };
         view.update_in(cx, |this, window, cx| {
             this.listed_once = true;
             this.window_active = false;
@@ -7687,12 +7767,12 @@ export default class Probe extends View {
             this.live.insert("t2".into(), json!({"state": "live", "pid": 2, "parent": "t1", "labels": label(&notice(Kind::Note, Some("Blocked: no key")))}));
             this.live.insert("t4".into(), json!({"state": "live", "pid": 4, "parent": "t1", "labels": label(&notice(Kind::Finished, None))}));
             this.tend_terminals(false, window, cx);
-            assert_eq!(toasts(this), ["Blocked: no key"], "a helper's note shows, its hooks stay quiet");
+            assert_eq!(toasts(this), ["An agent has a note"], "a helper's note shows, its hooks stay quiet");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
 
             this.notice("t1", notice(Kind::Finished, None), 1, false, window, cx);
             this.notice("t1", notice(Kind::Note, Some("Login fix done")), 1, false, window, cx);
-            assert_eq!(toasts(this), ["Login fix done"], "one event, one toast");
+            assert_eq!(toasts(this), ["An agent has a note"], "one event, one toast");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
         });
 

@@ -423,7 +423,7 @@ impl State {
     }
 
     /// A pane can be visible at its current canvas place or in the open panel tab.
-    fn shows_pane(&self, pane: &canvas::Pane) -> bool {
+    pub(super) fn shows_pane(&self, pane: &canvas::Pane) -> bool {
         self.doc.shown(pane) || self.active_panel_pane() == Some(pane.id.as_str())
     }
 
