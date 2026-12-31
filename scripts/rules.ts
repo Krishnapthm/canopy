@@ -43,13 +43,15 @@ const BOUNDARIES: Boundary[] = [
   },
   {
     rule: "headless-core",
-    uses: /\bcrate::window\b/,
+    // The path itself, or `window` in a group: `use crate::{a, window::B}`.
+    uses: /\b(?:crate|super)::(?:window\b|\{(?:[^;]*?,)?\s*window\b)/,
     only: /^src\/(window(\/.*)?|mods(\/.*)?|(core_bin|hc|macos|menu|programs|propose|setup))\.rs$/,
     instead: "only the interface may depend on the window. Move the shared part out of src/window/",
   },
   {
     rule: "network",
-    uses: /\b(reqwest|tungstenite)::|\bTcpStream\b|Command::new\("curl"\)/,
+    // A client library, a socket, or a download command: the program's name alone, or first in `sh -c`.
+    uses: /\b(?:reqwest|tungstenite|ureq|hyper|isahc|curl)::|\buse (?:reqwest|tungstenite|ureq|hyper|isahc|curl)\b|\b(?:TcpStream|UdpSocket)\b|[(\[,]\s*(?:"-c"[^"]*"(?:[^"\s]*\/)?(?:curl|wget)\s|"(?:[^"\s]*\/)?(?:curl|wget)(?:\.exe)?")/,
     only: /^src\/(voice(\/.*)?|update|brain\/api|android\/(adb|stream))\.rs$/,
     instead: "Canopy makes no network requests besides the update check, the user's model endpoint and dictation (docs/site/content/security-and-privacy.md). A new one is the maintainer's decision",
   },

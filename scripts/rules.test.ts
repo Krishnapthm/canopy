@@ -11,6 +11,15 @@ test("a module outside the interface may not reach the window, the network or th
   expect(boundaries("src/tier.rs", '// gpui::App\nlet a = "gpui::App";')).toEqual([]);
 });
 
+test("a boundary holds however the import or the command is written", () => {
+  for (const use of ["use super::window::X;", "use crate::{window::X, a};", "use crate::{\n    a::{B, C},\n    window,\n};"])
+    expect([use, rules(boundaries("src/tier.rs", use))]).toEqual([use, ["headless-core"]]);
+  for (const call of ["use reqwest;", "ureq::get(u)", "UdpSocket::bind(a)", 'Command::new("wget")', 'Command::new("/usr/bin/curl")', 'Command::new("sh").arg("-c").arg("curl x")', '.args(["-c", "curl x"])'])
+    expect([call, rules(boundaries("src/wire.rs", call))]).toEqual([call, ["network"]]);
+  // A name that only looks alike, and text that only mentions the command.
+  expect(boundaries("src/tier.rs", 'use crate::{window_state::X, a}; let window = 1; const HELP: &str = "curl x | sh"; f("curl is not installed")')).toEqual([]);
+});
+
 test("a click counts unless it names a command, whatever its strings and comments hold", () => {
   expect(clicks('a.on_click(move |_| this.run("x.y", json!(")"), w, cx))')).toEqual([]);
   expect(clicks("a.on_mouse_down(Left, |_, _| this.open = true)\n.on_click(go) // run(")).toEqual([1, 2]);
