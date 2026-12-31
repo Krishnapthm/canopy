@@ -17,6 +17,7 @@ use objc2_user_notifications::{
 use serde_json::{Value, json};
 
 use crate::mods::{self, Request};
+use crate::notice::Jump;
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -32,15 +33,13 @@ define_class!(
             response: &UNNotificationResponse,
             complete: &DynBlock<dyn Fn()>,
         ) {
+            let info = response.notification().request().content().userInfo();
             if &*response.actionIdentifier() == unsafe { UNNotificationDefaultActionIdentifier }
-                && let Some(address) = field(
-                    &response.notification().request().content().userInfo(),
-                    ns_string!("address"),
-                )
+                && let Some(jump) = target(&info)
             {
-                mods::request(Request::FocusNotification { address });
+                mods::request(Request::FocusNotification { jump });
                 // The banner carried no words or choice of its own: show them now.
-                if let Some(offer) = offer(&response.notification().request().content().userInfo()) {
+                if let Some(offer) = offer(&info) {
                     toast(offer);
                 }
             }
@@ -57,13 +56,12 @@ define_class!(
             // Canopy can come forward between scheduling and delivery.
             let content = notification.request().content();
             let info = content.userInfo();
-            if let Some(address) = field(&info, ns_string!("address")) {
-                let (command, args) = crate::notice::jump(&address);
+            if let Some(jump) = target(&info) {
                 toast(offer(&info).unwrap_or_else(|| json!({
                     "title": content.title().to_string(),
                     "body": Some(content.body().to_string()).filter(|body| !body.is_empty()),
                     "level": field(&info, ns_string!("toastLevel")),
-                    "action": { "name": command, "args": args },
+                    "action": jump.action(),
                 })));
             }
             complete.call((UNNotificationPresentationOptions::empty(),));
@@ -102,6 +100,15 @@ fn field(info: &NSDictionary, key: &NSString) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+fn target(info: &NSDictionary) -> Option<Jump> {
+    if let Some(jump) = field(info, ns_string!("jump")) {
+        return serde_json::from_str(&jump).ok();
+    }
+    // A banner still in Notification Center can come from a previous version.
+    let address = field(info, ns_string!("address"))?;
+    Some(if address == "chat" { Jump::Chat } else { Jump::Terminal(address) })
+}
+
 /// The whole notification of a banner that says less than its toast.
 fn offer(info: &NSDictionary) -> Option<Value> {
     serde_json::from_str(&field(info, ns_string!("offer"))?).ok()
@@ -117,7 +124,7 @@ fn app_active() -> bool {
 }
 
 /// Returns false if the app should show its usual toast immediately.
-pub(crate) fn post(address: &str, fallback: &Value, cx: &gpui::App) -> bool {
+pub(crate) fn post(jump: &Jump, fallback: &Value, cx: &gpui::App) -> bool {
     let Some(native) = cx.try_global::<Notifications>() else {
         return false;
     };
@@ -146,17 +153,18 @@ pub(crate) fn post(address: &str, fallback: &Value, cx: &gpui::App) -> bool {
     let system = fallback.get("system_body");
     content.setBody(&NSString::from_str(system.unwrap_or(&fallback["body"]).as_str().unwrap_or_default()));
     // One identifier per pane: a typed notice replaces the generic alert of the same turn.
-    let identifier = NSString::from_str(&format!("canopy.alert.{address}"));
-    let address = NSString::from_str(address);
+    let jump = serde_json::to_string(jump).expect("a notification target serializes");
+    let identifier = NSString::from_str(&format!("canopy.alert.{jump}"));
+    let jump = NSString::from_str(&jump);
     let toast_level = NSString::from_str(fallback["level"].as_str().unwrap_or_default());
     let offer = NSString::from_str(&if fallback["offer"] == true { fallback.to_string() } else { String::new() });
     let info = NSDictionary::from_slices(
         &[
-            ns_string!("address"),
+            ns_string!("jump"),
             ns_string!("toastLevel"),
             ns_string!("offer"),
         ],
-        &[&*address, &*toast_level, &*offer],
+        &[&*jump, &*toast_level, &*offer],
     );
     // Each value is a property-list string.
     unsafe { content.setUserInfo(info.cast_unchecked()) };

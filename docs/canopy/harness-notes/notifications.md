@@ -15,6 +15,11 @@ Verified (the strings are present in the shipped binary):
 Canopy maps `permission_prompt` to a permission notice, `elicitation_dialog` to a question and
 `idle_prompt` to a "waiting for you" notice, and ignores `auth_success`. A `Stop` with `stop_hook_active` true is ignored.
 
+The `PreToolUse` hook for `AskUserQuestion` gives that notice its body from the first
+`tool_input.questions[].question`. The fixture uses the same question shape as Canopy's Claude
+adapter. The hook delivery was tested with fixture data. Claude Code 2.1.358 was available for
+a version check, and no agent session was run.
+
 Not verified (no session run, no documentation in the binary):
 
 - The field of the `StopFailure` payload that names the error. Canopy looks for `rate_limit` or

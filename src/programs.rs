@@ -1301,6 +1301,8 @@ mod tests {
         assert!(codex_hooks.contains("hook notify finished") && codex_hooks.contains("hook plan codex"));
         assert!(codex_hooks.contains("hooks.PermissionRequest=") && codex_hooks.contains("hook notify permission"));
         assert_eq!(hooks["Notification"][0]["hooks"][0]["command"], "{canopy} hook notify claude-notification");
+        assert_eq!(hooks["PreToolUse"][1]["matcher"], "AskUserQuestion");
+        assert_eq!(hooks["PreToolUse"][1]["hooks"][0]["command"], "{canopy} hook notify claude-question");
         assert!(hooks["Stop"].to_string().contains("hook notify finished"));
         assert!(hooks["StopFailure"].to_string().contains("hook notify claude-failure"));
         for entry in [&table.programs["claude"], codex] {

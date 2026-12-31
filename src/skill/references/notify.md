@@ -1,13 +1,22 @@
 # Notify the user
 
-Canopy already notifies the user when you ask a question, need a permission or finish a
-turn: those notices come from your harness's hooks and cost nothing. When that is not enough,
-send one short note (15 words or fewer, plain text):
+Hooks already report routine events. To send a typed notice on purpose, run:
+
+```sh
+canopy do notice.send --kind question --body "Which branch should I test?"
+canopy do notice.send --kind finished
+```
+
+The kinds are `question`, `waiting`, `permission`, `finished`, `usage`, `failed` and `note`.
+Canopy writes the heading. For a question, put the question in `--body`. Canopy keeps its
+first 20 words. A note needs a short body, up to 15 words by default. The original note command
+works too:
 
 ```sh
 canopy notify "Login fix done, tests pass, 2 screenshots in the pane"
 ```
 
-Send it only when you finished a task the user is waiting on, or you are blocked on them.
-Never for progress. A longer or empty note is refused; shorten it. Your note replaces the
-templated "finished" for the same turn, so the user gets one notification, not two.
+A click opens your terminal unless you name a pane with `--pane`. The typed command returns
+`{"sent":false}` when Canopy suppresses the notice, for example because the kind is disabled
+or the target was just notified. Send notices when the user needs to act or a task they are
+waiting on finishes. A note can replace the finished notice for the same turn.

@@ -1706,6 +1706,16 @@ What the question dialog runs with the user's answer to an agent.ask. Only the u
 | `ask` | yes |
 | `answer` | no |
 
+## `notice.send`
+
+Send a typed notification. The caller's terminal is the default target; otherwise name a pane. Canopy writes the heading. Only question and note accept a body.
+
+| Argument | Required |
+|---|---|
+| `kind` | yes |
+| `body` | no |
+| `pane` | no |
+
 ## `agent.focus`
 
 Show an agent, helpers too. On the canvas it also enters its pane.

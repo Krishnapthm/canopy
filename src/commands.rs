@@ -349,6 +349,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("file.find", User, Harmless, &[opt("pane", Pane), opt("path", Path)], "Find text in an open file or plan: a file pane, the open tab, or the one with the keyboard."),
     cmd("agent.ask", Anyone, Creates, &[req("question", Text), opt("options", List(&Text)), opt("context", Text)], "Ask a small question you are stuck on (at most 2000 characters; up to 6 options; context up to 4000). The orchestrator answers what the user already settled, else the user is asked. The command waits and returns {answer, from} or an error when declined, so give it a long timeout; asking the same again joins it. An answer is advice, never an approval. Only an agent can run it, one open question at a time."),
     cmd("agent.answer", User, Changes, &[req("ask", Id), opt("answer", Name)], "What the question dialog runs with the user's answer to an agent.ask. Only the user can run it."),
+    cmd("notice.send", Anyone, Harmless, &[req("kind", OneOf(crate::notice::Kind::NAMES)), opt("body", Text), opt("pane", Pane)], "Send a typed notification. The caller's terminal is the default target; otherwise name a pane. Canopy writes the heading. Only question and note accept a body."),
     cmd("agent.focus", Anyone, Changes, &[req("terminal", Terminal)], "Show an agent, helpers too. On the canvas it also enters its pane."),
     cmd("agent.next", Anyone, Changes, &[], "Show the next agent, in the order a mod set with setAgentOrder, else space and tab order."),
     cmd("agent.prev", Anyone, Changes, &[], "Show the previous agent."),

@@ -631,16 +631,17 @@ person_settings! {
     memory_project_cap: u32 = 3000, "memory" => "Most characters in one project card (200..20000). A longer write is refused: condense first.";
     thread_compact_at: f32 = 0.7, "thread" => "Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat.";
     thread_keep_turns: u32 = 20, "thread" => "Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat.";
-    desktop_notifications: bool = true, "app" => "Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background.";
-    notify_templated: bool = true, "notify" => "Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens.";
-    notify_written: bool = true, "notify" => "Show the short notes agents send with canopy notify.";
-    notify_max_words: u8 = 15, "notify" => "Most words a canopy notify note may have (1..50); a longer one is refused.";
-    notify_min_interval: u32 = 30, "notify" => "Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats.";
-    notify_question: bool = true, "notify" => "Notify when an agent has a question for you, or sits idle waiting for you.";
-    notify_permission: bool = true, "notify" => "Notify when an agent asks for your permission.";
-    notify_finished: bool = true, "notify" => "Notify when an agent finishes a turn while you are elsewhere.";
-    notify_usage: bool = true, "notify" => "Notify when an agent hits its usage limit.";
-    notify_failed: bool = true, "notify" => "Notify when an agent stops with an error.";
+    desktop_notifications: bool = true, "app" => "Show desktop notifications (macOS, and Linux through notify-send) when Canopy is in the background.";
+    notify_templated: bool = true, "notify" => "Show typed notifications from hooks, agents and panes, except short notes.";
+    notify_written: bool = true, "notify" => "Show short notes from agents and panes.";
+    notify_max_words: u8 = 15, "notify" => "Most words a short note may have (1..50). A longer one is refused.";
+    notify_min_interval: u32 = 30, "notify" => "Seconds between new requested notices for the same pane or terminal (0..3600). Automatic notices that need your attention can arrive sooner.";
+    notify_question: bool = true, "notify" => "Show question notices. Also controls waiting notices.";
+    notify_waiting: bool = true, "notify" => "Show waiting notices when question notices are enabled.";
+    notify_permission: bool = true, "notify" => "Show permission notices.";
+    notify_finished: bool = true, "notify" => "Show finished notices.";
+    notify_usage: bool = true, "notify" => "Show usage limit notices.";
+    notify_failed: bool = true, "notify" => "Show failure notices.";
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     layout: String = "docked".into(), "app" => "The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1314,6 +1315,7 @@ pub struct Notify {
     pub max_words: usize,
     pub min_interval_ms: u64,
     pub question: bool,
+    pub waiting: bool,
     pub permission: bool,
     pub finished: bool,
     pub usage: bool,
@@ -1322,7 +1324,7 @@ pub struct Notify {
 
 impl Default for Notify {
     fn default() -> Self {
-        Notify { templated: true, written: true, max_words: 15, min_interval_ms: 30_000, question: true, permission: true, finished: true, usage: true, failed: true }
+        Notify { templated: true, written: true, max_words: 15, min_interval_ms: 30_000, question: true, waiting: true, permission: true, finished: true, usage: true, failed: true }
     }
 }
 
@@ -1331,7 +1333,7 @@ impl Notify {
         Notify {
             templated: person.notify_templated, written: person.notify_written,
             max_words: person.notify_max_words as usize, min_interval_ms: u64::from(person.notify_min_interval) * 1000,
-            question: person.notify_question, permission: person.notify_permission, finished: person.notify_finished,
+            question: person.notify_question, waiting: person.notify_waiting, permission: person.notify_permission, finished: person.notify_finished,
             usage: person.notify_usage, failed: person.notify_failed,
         }
     }

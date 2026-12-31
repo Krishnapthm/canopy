@@ -70,7 +70,7 @@ The canopy icon in the menu bar shows how much of each plan limit your agents ha
 | --- | --- | --- |
 | `zoom` | `1.0` | Whole app scale (0.5..3). |
 | `run_in_background` | `false` | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
-| `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
+| `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
 | `layout` | `"docked"` | The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/. |
 | `core` | unset | Core binary override, read at startup. Unset: PATH, the login shell's PATH, then the usual install folders. |

@@ -49,7 +49,7 @@ pub(super) use quiet::Quiet;
 mod run;
 pub(in crate::window) use run::Runs;
 mod ui_test;
-pub(super) use orchestrator::{Ask, STARTER, UNKNOWN_CALLER, started_by};
+pub(super) use orchestrator::{Ask, STARTER, UNKNOWN_CALLER, pane_title, started_by};
 mod shell;
 mod surface;
 pub(in crate::window) use surface::Surface;
@@ -7075,6 +7075,50 @@ mod input_tests {
             let reply = this.run_as("pane.focus", json!({"pane":"t7"}), true, window, cx);
             assert_eq!(reply["error"], "Haiku 2 has ended");
             assert_eq!(this.run_as("pane.focus", json!({"pane":"nope"}), true, window, cx)["error"], "no such pane");
+        });
+    }
+
+    const NOTICE: &str = "window::canvas_view::input_tests::typed_notice_targets";
+
+    #[test]
+    fn typed_notices_send_copy_and_focus_the_target() { in_own_process(NOTICE); }
+
+    #[gpui::test]
+    fn typed_notice_targets(cx: &mut TestAppContext) {
+        if !running_alone(NOTICE) { return; }
+        let (view, cx) = panes(cx);
+        view.update_in(cx, |this, window, cx| {
+            let record = this.live.get_mut("t1").unwrap();
+            record["name"] = json!("Codex");
+            record["status"] = json!("idle");
+            let reply = this.control(
+                json!({"do":"notice.send","args":{"kind":"question","body":"Which branch?"}}),
+                super::super::Source::Agent("t1".into()), window, cx,
+            );
+            let toast = |this: &AppWindow| this.copies[&this.overlays.last().unwrap().slot].inst.props.clone();
+            assert_eq!(reply, json!({"sent":true}));
+            let terminal = toast(this);
+            assert_eq!(terminal["title"], "Codex has a question");
+            assert_eq!(terminal["body"], "Which branch?");
+
+            let reply = this.run_as("notice.send", json!({"kind":"failed","pane":"p1"}), true, window, cx);
+            assert_eq!(reply, json!({"sent":true}));
+            let pane = toast(this);
+            assert_eq!(pane["title"], "missing.png stopped with an error");
+            assert_eq!(this.run_as("notice.send", json!({"kind":"finished","pane":"p1"}), true, window, cx), json!({"sent":false}));
+
+            for (toast, target) in [(pane, "p1"), (terminal, "t1")] {
+                let action = &toast["action"];
+                this.run(action["name"].as_str().unwrap(), action["args"].clone(), window, cx);
+                assert_eq!(this.canvas_state.selected, [target]);
+            }
+
+            this.live.insert("t2".into(), json!({"state":"live","pid":2,"parent":"t1","name":"Helper"}));
+            let reply = this.run_as("notice.send", json!({"kind":"note","pane":"t2","body":"Tests pass"}), true, window, cx);
+            assert_eq!(reply, json!({"sent":true}));
+            let action = &toast(this)["action"];
+            this.run(action["name"].as_str().unwrap(), action["args"].clone(), window, cx);
+            assert!(this.overlays.iter().any(|overlay| overlay.id == "terminal-peek"));
         });
     }
 

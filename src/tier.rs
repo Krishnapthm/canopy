@@ -289,7 +289,7 @@ pub fn named<'a>(command: &str, args: &'a serde_json::Value, caller: &'a str) ->
     if command == "canvas.annotate_action" && let Some(to) = args["action"].as_str().and_then(|a| a.strip_prefix("agent:")) { out.push(to.into()); }
     let own = match command {
         // Without a pane these act on the one device wired to the caller.
-        "canvas.sim_op" | "canvas.sim_devices" => args["pane"].is_null(),
+        "canvas.sim_op" | "canvas.sim_devices" | "notice.send" => args["pane"].is_null(),
         // Frees what the caller itself held for a helper.
         "canvas.pane_release" => args["starting"].is_string(),
         "verify.report" => true,
@@ -306,7 +306,7 @@ pub fn unnamed(command: &str, args: &serde_json::Value) -> bool {
     // These send or move content of the focused pane, and take no argument.
     if matches!(command, "canvas.pane_quote" | "canvas.pdf_highlight" | "canvas.pdf_copy_selection" | "terminal.copy" | "terminal.paste" | "terminal.paste_image") { return true; }
     // These take the caller, a path or a new agent, never the focused pane.
-    if matches!(command, "canvas.sim_op" | "canvas.sim_devices" | "file.mode" | "quote.send") { return false; }
+    if matches!(command, "canvas.sim_op" | "canvas.sim_devices" | "file.mode" | "quote.send" | "notice.send") { return false; }
     if command == "canvas.pane_release" && args["starting"].is_string() { return false; }
     let Some(c) = crate::commands::find(command) else { return false };
     let mut fallbacks = c.args.iter().filter(|a| !a.required && is_pane(a.ty) && matches!(a.name, "pane" | "panes" | "terminal" | "terminals")).peekable();
@@ -374,11 +374,13 @@ mod tests {
         assert_eq!(named("canvas.close", json!({"terminals":["t1","t2"],"panes":["p1"]})), "t1 t2 p1");
         assert_eq!(named("canvas.annotate_action", json!({"pane":"p1","action":"agent:t9"})), "p1 t9");
         assert_eq!(named("canvas.sim_op", json!({"operation":{}})), "t1");
+        assert_eq!(named("notice.send", json!({"kind":"finished"})), "t1");
+        assert_eq!(named("notice.send", json!({"kind":"finished","pane":"p1"})), "p1");
         assert_eq!(named("canvas.pane_release", json!({"starting":"api"})), "t1");
         for (name, args) in [("canvas.browser_reload", json!(null)), ("pane.swap", json!({"target":"p2"})), ("canvas.close", json!({})), ("terminal.paste", json!(null))] {
             assert!(unnamed(name, &args), "{name}");
         }
-        for (name, args) in [("pane.focus", json!({"terminal":"t2"})), ("canvas.sim_op", json!({"operation":{}})), ("canvas.pane_new", json!({"kind":"browser"})), ("canvas.pane_release", json!({"starting":"a"})), ("canvas.arrange", json!(null))] {
+        for (name, args) in [("pane.focus", json!({"terminal":"t2"})), ("canvas.sim_op", json!({"operation":{}})), ("canvas.pane_new", json!({"kind":"browser"})), ("canvas.pane_release", json!({"starting":"a"})), ("canvas.arrange", json!(null)), ("notice.send", json!({"kind":"finished"}))] {
             assert!(!unnamed(name, &args), "{name}");
         }
     }
@@ -638,6 +640,7 @@ mod tests {
         "file.find User Harmless",
         "agent.ask Anyone Creates",
         "agent.answer User Changes",
+        "notice.send Anyone Harmless",
         "agent.focus Anyone Changes",
         "agent.next Anyone Changes",
         "agent.prev Anyone Changes",

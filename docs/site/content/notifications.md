@@ -9,7 +9,7 @@ When an agent finishes or gets stuck, canopy says so and says why, such as "Code
 
 ## where
 
-Inside canopy you get a toast, in the bottom corner beside the orchestrator. When canopy is in the background you get a macOS notification. Click either one to jump to the agent. Nothing shows while you are already looking at it.
+Inside canopy you get a toast, in the bottom corner beside the orchestrator. When canopy is in the background you get a macOS notification. Click either one to jump to the agent. Automatic alerts stay quiet while you are already looking at the agent.
 
 Change desktop notifications and sounds in **Settings** > **Alerts**.
 
@@ -27,11 +27,19 @@ The [orchestrator](orchestrator) notifies you when it finishes, asks, needs appr
 
 ## send
 
-An agent can add a short note of up to 15 words. Ask for it: "Notify me when the tests pass."
+An agent or pane can request a banner with `notice.send`. The banner opens the caller's terminal by default. Use `--pane` to open a specific pane.
 
 ```sh
+canopy do notice.send --kind question --body "Which branch should I test?"
+canopy do notice.send --kind failed --pane p1
 canopy notify "Login fix done, tests pass"
 ```
+
+In a mod, use `run("notice.send", { kind: "finished", pane: id })` with the pane's ID.
+
+## how it works
+
+Canopy writes the heading from the kind and the pane or agent name. Questions show the first 20 words of the supplied body, and notes accept up to 15 words by default. The 30-second interval applies per target to new notices sent with `notice.send`.
 
 ## config
 
@@ -41,14 +49,15 @@ canopy notify "Login fix done, tests pass"
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `templated` | `true` | Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens. |
-| `written` | `true` | Show the short notes agents send with canopy notify. |
-| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
-| `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
-| `question` | `true` | Notify when an agent has a question for you, or sits idle waiting for you. |
-| `permission` | `true` | Notify when an agent asks for your permission. |
-| `finished` | `true` | Notify when an agent finishes a turn while you are elsewhere. |
-| `usage` | `true` | Notify when an agent hits its usage limit. |
-| `failed` | `true` | Notify when an agent stops with an error. |
+| `templated` | `true` | Show typed notifications from hooks, agents and panes, except short notes. |
+| `written` | `true` | Show short notes from agents and panes. |
+| `max_words` | `15` | Most words a short note may have (1..50). A longer one is refused. |
+| `min_interval` | `30` | Seconds between new requested notices for the same pane or terminal (0..3600). Automatic notices that need your attention can arrive sooner. |
+| `question` | `true` | Show question notices. Also controls waiting notices. |
+| `waiting` | `true` | Show waiting notices when question notices are enabled. |
+| `permission` | `true` | Show permission notices. |
+| `finished` | `true` | Show finished notices. |
+| `usage` | `true` | Show usage limit notices. |
+| `failed` | `true` | Show failure notices. |
 
 <!-- /settings -->

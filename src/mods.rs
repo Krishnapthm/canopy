@@ -577,7 +577,7 @@ pub enum Request {
     KeepOverlay { id: String },
     Refresh,
     #[cfg(target_os = "macos")]
-    FocusNotification { address: String },
+    FocusNotification { jump: crate::notice::Jump },
     #[cfg(target_os = "macos")]
     NotificationToast { notification: Value },
     /// From `canopy do` / `canopy status` (control.rs); answer on `reply`.
