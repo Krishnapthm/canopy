@@ -19,7 +19,7 @@ Each item on the canvas is a [pane](panes).
 | [terminal](terminals) | A shell or any terminal program. |
 | [file or note](files) | A file from your project, or text you type. |
 | [browser](browser) | A web page, such as your dev server. |
-| [iOS simulator](simulator) | A simulated iPhone or iPad. Needs Xcode. |
+| [Simulator or phone](simulator) | A simulated iPhone or iPad, which needs Xcode, or your own Android phone. |
 | [image or PDF](images-and-pdfs) | A picture or a document. |
 | [visual](visuals) | A drawing made by an agent. |
 

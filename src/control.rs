@@ -104,14 +104,144 @@ pub const MAX_ASK_WAIT: u64 = 600;
 /// Waits for the window's reply. `{"waiting": true}` first means the user is being asked: the
 /// window then sends the answer, or says when it stops holding the request.
 fn await_reply(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow: bool) -> Value {
+    await_timed(reply, timeout, slow).0
+}
+
+/// [`await_reply`], with how long the window worked: the time the user takes to answer is not counted.
+fn await_timed(reply: &std::sync::mpsc::Receiver<Value>, timeout: Duration, slow: bool) -> (Value, Duration) {
     use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
-    match reply.recv_timeout(timeout) {
+    let started = std::time::Instant::now();
+    let first = reply.recv_timeout(timeout);
+    let worked = started.elapsed();
+    let answer = match first {
         Ok(first) if first["waiting"] == true => reply.recv_timeout(Duration::from_secs(MAX_ASK_WAIT + 5))
-            .unwrap_or_else(|_| json!({ "error": "the Canopy window closed before the user answered; nothing was run" })),
+            .unwrap_or_else(|_| json!({ "error": first["late"].as_str().unwrap_or("the Canopy window closed before the user answered; nothing was run") })),
         Ok(answer) => answer,
         Err(Timeout) if slow => json!({ "error": format!("no answer within {} s: a page or simulator may still be loading; canopy pane read shows where it is", timeout.as_secs()) }),
         Err(Timeout | Disconnected) => json!({ "error": "the window did not answer" }),
+    };
+    (answer, worked)
+}
+
+/// How long the window may take over one command, and whether it is one that can be slow.
+fn reply_timeout(cmd: &Value) -> (Duration, bool) {
+    // A shot, a page loading, or a simulator booting or listing can take a while.
+    let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("window.shot" | "canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "agent.send" | "canvas.sim_shutdown" | "canvas.sim_devices" | "app.propose"));
+    // An operation on a device waits its turn, and installing a large app takes minutes.
+    let device = matches!(cmd["do"].as_str(), Some("canvas.sim_op" | "canvas.sim_input" | "canvas.sim_home" | "canvas.sim_press"));
+    // An expect answers by its own deadline.
+    if cmd["do"] == "canvas.expect" {
+        let within = cmd["args"]["within"].as_f64().filter(|w| w.is_finite()).unwrap_or(10.).clamp(0., 120.);
+        return (Duration::from_secs_f64(within + 40.), true);
     }
+    (Duration::from_secs(if device { 200 } else if slow { 30 } else { 5 }), slow || device)
+}
+
+/// Whether the client went away: it closed its end and will read nothing.
+#[cfg(unix)]
+fn gone(stream: &UnixStream) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut byte = 0u8;
+    // A peek that neither blocks nor consumes: 0 is the other end closed.
+    let n = unsafe { libc::recv(stream.as_raw_fd(), (&raw mut byte).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+    n == 0
+}
+/// shortcut: a killed client is not noticed on Windows, so its run finishes; peek once Canopy ships there.
+#[cfg(windows)]
+fn gone(_: &UnixStream) -> bool { false }
+
+/// Runs a `canopy run` list: the window checks all of it, then each step is an ordinary request from
+/// the same process, so it is permission checked like `canopy do`. The first error stops it. With
+/// `script` (`--js`, one step at a time) the reply also says how long the window worked.
+fn serve_run(stream: UnixStream, tx: async_channel::Sender<Request>, from: Option<Vec<u32>>, cmd: Value) {
+    let ask = |mut request: Value, timeout: Duration, slow: bool| {
+        for key in ["caller", "build"] {
+            if let Some(value) = cmd.get(key) { request[key] = value.clone(); }
+        }
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
+        let _ = tx.send_blocking(Request::Control { cmd: request, from: from.clone(), reply: reply_tx });
+        await_timed(&reply_rx, timeout, slow)
+    };
+    let send = |reply: Value| write_reply(&stream, reply, |unsent| {
+        if tx.send_blocking(unsent).is_err() { tracing::warn!("the window closed before the answer was read"); }
+    });
+    let script = cmd.get("script");
+    let mut check = json!({"run_check": cmd["run"]});
+    if let Some(script) = script { check["script"] = script.clone(); }
+    if let Some(test) = cmd.get("test") { check["test"] = test.clone(); }
+    let (mut plan, _) = ask(check, Duration::from_secs(10), false);
+    let (Some(run), Ok(steps)) = (plan["run"].as_str().map(str::to_owned), serde_json::from_value::<Vec<crate::run::Step>>(plan["steps"].take())) else { return send(plan) };
+    let limit = plan["timeout"].as_u64().unwrap_or(60);
+    let allowed = script.and_then(|s| s["left_ms"].as_u64()).map_or(Duration::MAX, Duration::from_millis).min(Duration::from_secs(limit));
+    let mut left = allowed;
+    let (mut made, mut out, mut failed, mut tell, mut unread) = (vec![], vec![], false, None, None);
+    for step in &steps {
+        let mut row = json!({"do": step.verb});
+        if failed {
+            row["skipped"] = json!(true);
+            out.push(row);
+            continue;
+        }
+        let reply = if gone(&stream) {
+            json!({"error": "the command was stopped before this step"})
+        } else if left.is_zero() {
+            json!({"error": format!("the run took longer than run.timeout ({limit} s)")})
+        } else {
+            match crate::run::substitute(&step.args, &made) {
+                Err(e) => json!({"error": e}),
+                Ok(args) => {
+                    // What the step named, for the run's activity list.
+                    if let Some(target) = ["pane", "terminal", "space", "id", "a"].iter().find_map(|key| args[*key].as_str()) { row["target"] = json!(target); }
+                    let request = json!({"do": step.command, "args": args});
+                    let (timeout, slow) = reply_timeout(&request);
+                    let (mut reply, worked) = ask(request, timeout.min(left), slow);
+                    if worked >= left && reply["error"].is_string() {
+                        reply = json!({"error": format!("the run took longer than run.timeout ({limit} s); this step may still finish")});
+                    }
+                    left = left.saturating_sub(worked);
+                    reply
+                }
+            }
+        };
+        let mut reply = if reply.is_object() { reply } else { json!({"result": reply}) };
+        if let Some(map) = reply.as_object_mut() {
+            tell = map.remove("tell").or(tell);
+            unread = map.remove("unread").or(unread);
+            // Still waiting for the user: the step has not run.
+            if let Some(asked) = map.remove("asked") && !map.contains_key("error") { map.insert("error".into(), asked); map.insert("asked".into(), json!(true)); }
+            failed = map.get("error").is_some_and(|e| !e.is_null());
+            row.as_object_mut().into_iter().for_each(|row| row.extend(map.clone()));
+        }
+        made.push(reply);
+        out.push(row);
+    }
+    let mut result = json!({"run": run, "ok": !failed, "steps": out});
+    if failed { result["note"] = json!("finished steps stay done"); }
+    let mut record = json!({"run_record": result});
+    if let Some(script) = script { record["script"] = script.clone(); }
+    ask(record, Duration::from_secs(5), false);
+    if script.is_some() {
+        result["timeout"] = json!(limit);
+        result["worked_ms"] = json!((allowed - left).as_millis() as u64);
+    }
+    if let Some(tell) = tell { result["tell"] = tell; }
+    if let Some(unread) = unread { result["unread"] = unread; }
+    send(result);
+}
+
+/// `canopy run`: sends a `run` request and waits for the whole result, however long the user takes
+/// to answer.
+pub fn run(request: &Value) -> Result<Value, String> {
+    let (reply, mismatch) = exchange(&with_caller(request, proven_caller()?), Duration::from_secs(86_400))?;
+    if let Some(warning) = mismatch { eprintln!("canopy: {warning}"); }
+    Ok(reply)
+}
+
+/// This process's terminal to name in a request: none outside Canopy, an error when the inherited
+/// id cannot be proven.
+fn proven_caller() -> Result<Option<&'static str>, String> {
+    let claimed = std::env::var_os("HC_TERMINAL_ID").is_some_and(|id| !id.is_empty());
+    Ok(if claimed { Some(crate::caller::current()?.id.as_str()) } else { None })
 }
 
 /// The agent that asked, as its terminal held it then. An answer typed later reaches this one
@@ -132,6 +262,10 @@ impl Asker {
             foreground: record["foreground"]["pid"].as_u64(), program: record["program"]["key"].as_str().map(str::to_owned) }
     }
 
+    /// A process outside Canopy's terminals: nothing can be typed back to it.
+    pub fn outside() -> Self { Self::of("", &Value::Null) }
+    pub fn is_outside(&self) -> bool { self.terminal.is_empty() }
+
     /// Whether `record`, the terminal now, still runs that process and it has not finished.
     pub fn still_in(&self, record: &Value) -> bool {
         record["state"] != "finished" && Self::of(&self.terminal, record) == *self
@@ -147,10 +281,13 @@ pub struct Tell {
 
 /// Writes the reply. `tell` in it is the user's answer to a question: when the command that
 /// asked is no longer there to read it, `send` hands it to the window, which types it.
-fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(Tell)) {
-    let tell = reply.as_object_mut().and_then(|map| map.remove("tell"));
+/// `unread` names the terminal of an `agent.ask` answer, which the window then keeps.
+fn write_reply(mut stream: &UnixStream, mut reply: Value, send: impl FnOnce(Request)) {
+    let mut take = |key: &str| reply.as_object_mut().and_then(|map| map.remove(key));
+    let (tell, unread) = (take("tell"), take("unread"));
     if stream.write_all(reply_line(reply).as_bytes()).is_ok() { return; }
-    if let Some(tell) = tell.and_then(|tell| serde_json::from_value(tell).ok()) { send(tell); }
+    if let Some(tell) = tell.and_then(|tell| serde_json::from_value(tell).ok()) { send(Request::Tell(tell)); }
+    else if let Some(terminal) = unread.as_ref().and_then(Value::as_str) { send(Request::Unread(terminal.to_owned())); }
 }
 
 /// Reads one request line: at most `max` bytes, and `time` in total from the first read, however
@@ -183,6 +320,8 @@ fn read_request(stream: &UnixStream, max: u64, time: Duration) -> Result<String,
 }
 
 pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
+    // First, while the caller is surely alive: a pid may be reused once it is gone.
+    let from = crate::caller::peer(&stream);
     let line = match read_request(&stream, MAX_REQUEST, REQUEST_TIME) {
         Ok(line) => line,
         Err(e) => {
@@ -194,22 +333,21 @@ pub(crate) fn serve(stream: UnixStream, tx: async_channel::Sender<Request>) {
         Ok(cmd) if matches!(cmd["do"].as_str(), Some("plan.review" | "plan.edit")) => {
             return serve_plan(stream, tx, cmd["args"].clone(), cmd["do"] == "plan.edit");
         }
+        Ok(cmd) if cmd.get("run").is_some() => return serve_run(stream, tx, from, cmd),
         Ok(cmd) if cmd["do"] == "plan.answered" => match serde_json::from_value(cmd["args"].clone()) {
             Ok(session) => { let _ = tx.send_blocking(Request::PlanAnswered(session)); json!({}) }
             Err(error) => json!({ "error": format!("bad plan session: {error}") }),
         },
         Ok(cmd) => {
-            // A shot, a page loading, or a simulator booting or listing can take a while.
-            let slow = cmd.get("shot").is_some() || matches!(cmd["do"].as_str(), Some("canvas.pane_read" | "canvas.pane_list" | "canvas.pane_shot" | "canvas.pane_new" | "canvas.pane_open" | "agent.changes" | "canvas.sim_shutdown" | "canvas.sim_devices"));
-            let timeout = Duration::from_secs(if slow { 30 } else { 5 });
+            let (timeout, slow) = reply_timeout(&cmd);
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();
-            let _ = tx.send_blocking(Request::Control { cmd, reply: reply_tx });
+            let _ = tx.send_blocking(Request::Control { cmd, from, reply: reply_tx });
             await_reply(&reply_rx, timeout, slow)
         }
         Err(e) => json!({ "error": format!("bad request: {e}") }),
     };
-    write_reply(&stream, reply, |tell| {
-        if tx.send_blocking(Request::Tell(tell)).is_err() { tracing::warn!("the window closed before the answer was typed"); }
+    write_reply(&stream, reply, |unsent| {
+        if tx.send_blocking(unsent).is_err() { tracing::warn!("the window closed before the answer was read"); }
     });
 }
 
@@ -263,21 +401,20 @@ fn raise_running_at(path: &std::path::Path) -> bool {
 }
 
 /// Sends one command to the window and reads its reply. A `do` whose inherited terminal id cannot
-/// be proven is refused here: sent without a caller, it would run as the user.
+/// be proven is refused here, with the reason.
 pub fn call(cmd: &Value) -> Result<Value, String> {
-    let claimed = std::env::var_os("HC_TERMINAL_ID").is_some_and(|id| !id.is_empty());
-    let caller = if claimed && cmd.get("do").is_some() { Some(crate::caller::current()?.id.as_str()) } else { None };
+    let caller = if cmd.get("do").is_some() { proven_caller()? } else { None };
     let (reply, mismatch) = exchange(&with_caller(cmd, caller), Duration::from_secs(MAX_ASK_WAIT + 35))?;
     if let Some(warning) = mismatch { eprintln!("canopy: {warning}"); }
     Ok(reply)
 }
 
-/// A `do` request from a Canopy terminal says which one, so the window can check its tier. No
-/// terminal (a script, the person's shell outside Canopy) sends none and is the person.
+/// A `do` request from a Canopy terminal says which one. The window asks the system instead
+/// (`crate::caller::Source`); windows from before that, and Windows, read this.
 pub(crate) fn with_caller(cmd: &Value, caller: Option<&str>) -> Value {
     let mut cmd = cmd.clone();
     if let (Some(caller), Some(map)) = (caller.filter(|c| !c.is_empty()), cmd.as_object_mut())
-        && map.contains_key("do")
+        && (map.contains_key("do") || map.contains_key("run"))
     {
         map.insert("caller".into(), json!(caller));
     }
@@ -350,7 +487,7 @@ pub fn client(args: &[String]) -> i32 {
         },
         [verb] if verb == "status" => json!({ "status": true }),
         [verb] if verb == "ls" => json!({ "ls": true }),
-        [verb, command, rest @ ..] if verb == "do" => match parse_args(rest) {
+        [verb, command, rest @ ..] if verb == "do" => match parse_args(command, rest) {
             Ok(a) => json!({ "do": command, "args": a }),
             Err(e) => return fail(&e),
         },
@@ -358,7 +495,8 @@ pub fn client(args: &[String]) -> i32 {
     };
     let reply = match call(&cmd) { Ok(r) => r, Err(e) => return fail(&e) };
     if args.first().is_some_and(|v| v == "shot") {
-        if let Some(error) = reply.get("error") {
+        // Still waiting for the user's yes: nothing was saved.
+        if let Some(error) = reply.get("error").or(reply.get("asked")) {
             return fail(error.as_str().unwrap_or("screenshot failed"));
         }
         let Some(path) = reply.get("path").and_then(Value::as_str) else {
@@ -371,8 +509,11 @@ pub fn client(args: &[String]) -> i32 {
     if reply.get("error").is_some() { 1 } else { 0 }
 }
 
-/// `--name api --argv '["pi"]'` (values that parse as JSON are JSON), or one JSON object.
-fn parse_args(rest: &[String]) -> Result<Value, String> {
+/// `--name api --argv '["pi"]'`, or one JSON object. A flag the command declares as a string stays
+/// as typed (`--name 2024`); others that parse as JSON are JSON. `null` omits any argument.
+fn parse_args(command: &str, rest: &[String]) -> Result<Value, String> {
+    let name = crate::keys::current(command);
+    let spec = crate::commands::find(name.split(':').next().unwrap_or_default());
     match rest {
         [] => Ok(Value::Null),
         [raw] if raw.trim_start().starts_with('{') => serde_json::from_str(raw).map_err(|e| format!("args are not JSON: {e}")),
@@ -382,7 +523,8 @@ fn parse_args(rest: &[String]) -> Result<Value, String> {
             while let Some(flag) = it.next() {
                 let key = flag.strip_prefix("--").ok_or_else(|| format!("expected --<arg>, got {flag:?}"))?;
                 let value = it.next().ok_or_else(|| format!("--{key} needs a value"))?;
-                let v = serde_json::from_str::<Value>(value).ok().filter(|v| !v.is_string()).unwrap_or_else(|| Value::String(value.clone()));
+                let raw = value != "null" && spec.is_some_and(|c| c.args.iter().any(|a| a.name == key && a.ty.is_string()));
+                let v = serde_json::from_str::<Value>(value).ok().filter(|v| !raw && !v.is_string()).unwrap_or_else(|| Value::String(value.clone()));
                 out.insert(key.to_owned(), v);
             }
             Ok(Value::Object(out))
@@ -432,6 +574,15 @@ fn fail(message: &str) -> i32 {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flag_declared_as_a_string_stays_one() {
+        let flag = |command: &str, key: &str, value: &str| parse_args(command, &[format!("--{key}"), value.into()]).unwrap()[key].clone();
+        assert_eq!(flag("tab.rename", "name", "2024"), json!("2024"));
+        assert_eq!(flag("tab.rename", "name", "null"), Value::Null);
+        assert_eq!(flag("tab.move", "index", "2"), json!(2));
+        assert_eq!(flag("mymod.go", "name", "2"), json!(2));
+    }
 
     #[test]
     fn requests_from_a_terminal_name_their_caller() {
@@ -499,8 +650,11 @@ mod tests {
         drop(there);
         let _ = here.shutdown(std::net::Shutdown::Write); // errors when the peer is already gone
         let mut told = None;
-        write_reply(&here, reply, |t| told = Some(t));
+        write_reply(&here, reply, |unsent| if let Request::Tell(t) = unsent { told = Some(t) });
         assert_eq!(told, Some(tell));
+        let mut unread = None;
+        write_reply(&here, json!({"answer": "a", "unread": "t1"}), |unsent| if let Request::Unread(t) = unsent { unread = Some(t) });
+        assert_eq!(unread.as_deref(), Some("t1"));
     }
 
     #[test]
@@ -558,6 +712,80 @@ mod tests {
         (&client).write_all(b"{\"ls\":true}\n").unwrap();
         assert_eq!(read_request(&server, 1024, Duration::from_secs(5)).unwrap(), "{\"ls\":true}\n");
         assert_eq!(server.read_timeout().unwrap(), None);
+    }
+
+    /// The runner against a window that answers from a script: each step is its own request from the
+    /// same caller, `$n` is filled in, and the first error skips the rest.
+    #[test]
+    fn a_run_stops_at_the_first_failure() {
+        let (client, server) = UnixStream::pair().unwrap();
+        let (tx, rx) = async_channel::unbounded();
+        let window = std::thread::spawn(move || {
+            let mut seen = vec![];
+            while let Ok(Request::Control { cmd, reply, .. }) = rx.recv_blocking() {
+                let answer = if cmd.get("run_check").is_some() {
+                    let step = |verb: &str, command: &str, args: Value| json!({"do": verb, "command": command, "args": args});
+                    json!({"run": "r1", "timeout": 60, "steps": [
+                        step("open", "canvas.pane_new", json!({"kind": "browser"})),
+                        step("close", "canvas.close", json!({"pane": "$1"})),
+                        step("read", "canvas.pane_read", json!({"pane": "p9"})),
+                        step("list", "canvas.pane_list", json!({})),
+                    ]})
+                } else {
+                    seen.push(cmd.clone());
+                    match cmd["do"].as_str() {
+                        Some("canvas.pane_new") => json!({"pane": "p4"}),
+                        Some("canvas.close") => json!({"ok": true}),
+                        _ => json!({"error": "no pane p9"}),
+                    }
+                };
+                let _ = reply.send(answer);
+                if cmd.get("run_record").is_some() { break; }
+            }
+            seen
+        });
+        (&client).write_all(b"{\"run\":[],\"caller\":\"t1\",\"build\":\"b\"}\n").unwrap();
+        serve(server, tx);
+        let result: Value = serde_json::from_str(&reply_to(&client)).unwrap();
+        assert_eq!(result["ok"], false);
+        assert_eq!(result["steps"], json!([{"do":"open","pane":"p4"}, {"do":"close","target":"p4","ok":true}, {"do":"read","target":"p9","error":"no pane p9"}, {"do":"list","skipped":true}]));
+        let seen = window.join().unwrap();
+        assert_eq!(seen[1]["args"], json!({"pane": "p4"}));
+        assert!(seen.iter().all(|c| c["caller"] == "t1" && c["build"] == "b"), "{seen:?}");
+        assert_eq!(seen.len(), 4, "three steps and the record: {seen:?}");
+    }
+
+    /// A script's step: the window sees its `script` field, and a spent budget runs nothing.
+    #[test]
+    fn a_script_step_keeps_to_the_time_left() {
+        let (client, server) = UnixStream::pair().unwrap();
+        let (tx, rx) = async_channel::unbounded();
+        let window = std::thread::spawn(move || {
+            let mut seen = vec![];
+            while let Ok(Request::Control { cmd, reply, .. }) = rx.recv_blocking() {
+                let _ = reply.send(json!({"run": "r1", "timeout": 60, "steps": [{"do": "list", "command": "canvas.pane_list", "args": {}}]}));
+                seen.push(cmd.clone());
+                if cmd.get("run_record").is_some() { break; }
+            }
+            seen
+        });
+        (&client).write_all(b"{\"run\":[],\"script\":{\"run\":\"r1\",\"left_ms\":0}}\n").unwrap();
+        serve(server, tx);
+        let result: Value = serde_json::from_str(&reply_to(&client)).unwrap();
+        assert!(result["steps"][0]["error"].as_str().unwrap().contains("run.timeout"), "{result}");
+        assert_eq!((&result["timeout"], &result["worked_ms"]), (&json!(60), &json!(0)));
+        let seen = window.join().unwrap();
+        assert_eq!(seen[0]["script"]["run"], "r1");
+        assert_eq!(seen.len(), 2, "the check and the record: {seen:?}");
+    }
+
+    #[test]
+    fn a_client_that_hung_up_is_gone() {
+        let (client, server) = UnixStream::pair().unwrap();
+        assert!(!gone(&server));
+        // Not a drop: a program another test is just starting holds a copy of the socket for a moment.
+        client.shutdown(std::net::Shutdown::Both).unwrap();
+        assert!(gone(&server));
     }
 
     #[test]

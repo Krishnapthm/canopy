@@ -484,7 +484,7 @@ impl AppWindow {
         Ok(())
     }
 
-    fn annotation_comment_target(&self, id: &str) -> Option<crate::comments::Target> {
+    pub(super) fn annotation_comment_target(&self, id: &str) -> Option<crate::comments::Target> {
         let pane = self.canvas_state.doc.panes.iter().find(|pane| pane.id == id)?;
         match &pane.kind {
             canvas::Kind::Browser { .. } => pane.url().map(|url| crate::comments::Target::Browser(url.to_owned())),
@@ -1392,7 +1392,8 @@ impl AppWindow {
             Mark::Text { text, .. } => Some(text.replace('\n', " ")),
             Mark::Pen { .. } | Mark::Box { .. } => None,
         }).collect();
-        let mut text = format!("I marked up this screenshot of the {device} simulator.");
+        let what = if self.is_phone(&pane) { "phone" } else { "simulator" };
+        let mut text = format!("I marked up this screenshot of the {device} {what}.");
         if !labels.is_empty() { text += &format!(" My labels: {}.", labels.join("; ")); }
         let delivery = crate::comments::Delivery {
             to, text, images: vec![path.to_string_lossy().into_owned()], comment_ids: vec![], subject: "annotation", submit: true,
@@ -2328,13 +2329,9 @@ impl AppWindow {
                             }))
                             .child(div().min_w_0().truncate().child(comment.text.replace('\n', " ")))
                             .child(annotation_button("delete", "icons/x.svg", "Delete comment", false)
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     cx.stop_propagation();
-                                    let Some(a) = this.canvas_state.annotations.get_mut(&delete) else { return };
-                                    if a.annotating() && matches!(a.phase, Phase::Still) {
-                                        a.push(Action::Edit { original: index, comment: None });
-                                        cx.notify();
-                                    }
+                                    this.run("canvas.annotate_delete", json!({"pane": delete, "index": index}), window, cx);
                                 })));
                         cards.push(pin(x, y, size, pins)
                             .id(("annotation-pin", index)).role(gpui::Role::Button).aria_label(format!("Comment {pins}")).cursor_pointer()
@@ -2559,6 +2556,15 @@ impl AppWindow {
             // The simulator has no Select tool (`Host::takes_comments`).
             Tool::Select => {}
         }
+    }
+
+    /// Drops one typed comment of the annotation open on `id`; undo brings it back.
+    pub(super) fn delete_annotation_comment(&mut self, id: &str, index: usize) -> Result<(), String> {
+        let a = self.canvas_state.annotations.get_mut(id).ok_or_else(|| format!("pane {id} is not being annotated"))?;
+        if !a.annotating() || !matches!(a.phase, Phase::Still) { return Err("the annotation is not on a still page".into()); }
+        if !a.items().iter().any(|item| matches!(item, Item::Comment(i, _) if *i == index)) { return Err(format!("there is no comment {index}")); }
+        a.push(Action::Edit { original: index, comment: None });
+        Ok(())
     }
 
     fn annotation_edit(&mut self, id: &str, index: usize, window: &mut Window, cx: &mut Context<Self>) {

@@ -593,6 +593,11 @@ impl AppWindow {
         Some(tab_key(id, &pane.page()?.id))
     }
 
+    /// Whether the pane's page is between a navigation and its settling.
+    pub(super) fn page_loading(&self, id: &str) -> bool {
+        self.active_page(id).is_some_and(|page| page.loading)
+    }
+
     /// Whether the pane's page has a web view (loaded or loading).
     pub(super) fn page_has_view(&self, id: &str) -> bool {
         self.active_page(id).is_some_and(Page::has_view)
@@ -694,7 +699,7 @@ impl AppWindow {
         let body = body.id(SharedString::from(format!("browser-{id}"))).cursor_pointer()
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
-                this.wake_browser(&id, window, cx);
+                this.run("canvas.browser_wake", json!({"pane": id}), window, cx);
             })).into_any_element();
         self.annotate_body(pane, body, layout.body_size(), cx)
     }
@@ -1317,14 +1322,12 @@ impl AppWindow {
         let made = last.is_none();
         let id = last.unwrap_or_else(|| {
             let doc = &self.canvas_state.doc;
-            let (at, space) = match self.wire_cell(doc, terminal).zip(doc.panes.iter().find(|p| p.id == terminal)) {
-                Some(([x, y, w, _], pane)) => ([x + w + settings::get().canvas_gap, y], pane.space.clone()),
-                None => {
-                    let [x, y] = self.view_center(window);
-                    ([x - SIZE[0] / 2., y - SIZE[1] / 2.], doc.room.clone())
-                }
+            let (spawn, space) = match doc.panes.iter().find(|p| p.id == terminal) {
+                Some(pane) => (Spawn::Beside(terminal.to_owned(), crate::settings::Side::Right), pane.space.clone()),
+                None => (Spawn::User { cursor: None }, doc.room.clone()),
             };
-            let id = self.add_browser_pane(url.clone(), at, space, None, cx);
+            let id = self.add_browser_pane(url.clone(), Default::default(), space, None, cx);
+            self.seat_new(&id, &spawn);
             self.solve_layout(Some(&id), None, cx);
             id
         });
@@ -1695,7 +1698,7 @@ impl AppWindow {
     }
 
     /// The click on a resting page.
-    fn wake_browser(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn wake_browser(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let entering = self.canvas_state.entered() != Some(id);
         match self.wake_browser_result(id, window, cx) {
             Ok(()) => if !self.canvas_state.doc.docked(id) {

@@ -234,8 +234,9 @@ impl Store {
             (Some(_), _) | (None, None) => None,
             (None, Some(path)) => match std::fs::read(path) {
                 Ok(bytes) => Some(bytes),
-                // A deleted file's diff still takes comments, and keeps the ones it had.
-                Err(error) if error.kind() == io::ErrorKind::NotFound && matches!(target, Target::File(_)) => {
+                // A deleted file keeps the comments it had, and a deleted file's diff takes new ones. It is no
+                // error: panes load comments on every sync, inside whatever command is running.
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     let set = stored.filter(|set| set.target == target).unwrap_or_else(|| CommentSet::empty(target.clone(), Revision::default()));
                     return Ok(Load { set, plan_changed: false });
                 }

@@ -111,6 +111,10 @@ pub fn install(_ctx: &Ctx<'_>, module: &Object<'_>) -> JsResult<()> {
 /// The rule itself is [`is_openable_url`], shared with `href` and the
 /// `TextView` default link handler.
 fn open_url(ctx: Ctx<'_>, url: String) -> JsResult<()> {
+    // HERDR: Canopy checks a mod the user has not applied yet; it must not reach anywhere.
+    if std::env::var_os("CANOPY_UNAPPROVED").is_some() {
+        return Err(Exception::throw_type(&ctx, "cx.open_url(url) is off while Canopy checks a mod"));
+    }
     if !is_openable_url(&url) {
         return Err(Exception::throw_type(
             &ctx,

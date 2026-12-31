@@ -39,13 +39,23 @@ The [orchestrator](orchestrator) notifies you when it finishes, asks, needs appr
 
 ## how an agent sends you a note
 
-An agent can add a short note of up to 15 words. Ask for it with "Notify me when the tests pass." The agent runs this in its terminal.
+An agent, or any command in a canopy terminal, can send you a note. Ask for one with "Notify me when the tests pass." The agent runs one of these in its terminal.
 
 ```sh
 canopy notify "Login fix done, tests pass"
+canopy notify --kind question "Keep the old columns or drop them?"
+cargo test || canopy notify --kind failed
 ```
 
-A longer note is refused. A note takes the place of the same turn's finished notification.
+The kinds are `question`, `permission`, `finished`, `usage`, `failed` and `note`, the default. canopy writes the heading from the kind and the sender's name, such as "Codex has a question", and your text goes under it. The text can have 15 words, or 20 for a question, and a longer one is refused. Only a note needs text.
+
+A note takes the place of the same turn's finished notification. The same kind with the same text shows once per agent turn. In a plain shell or a mod pane it can show again after `min_interval`.
+
+A [mod](layouts-and-mods) pane sends one with the `pane.notify` command, and clicking the notification shows that pane.
+
+```js
+run("pane.notify", { pane: props().pane, kind: "finished", text: "Export saved" });
+```
 
 ## config
 
@@ -55,9 +65,10 @@ These settings are under `[notify]` in `config.toml`.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `templated` | `true` | Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens. |
-| `written` | `true` | Show the short notes agents send with canopy notify. |
-| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
+| `templated` | `true` | Show the typed notifications (a question, a permission request, a finished turn, a usage limit, a failure) from agents' own hooks, canopy notify --kind and panes. Hook ones cost no tokens. |
+| `written` | `true` | Show the short notes sent with canopy notify and by panes. |
+| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. Also bounds the text of the other kinds, except a question. |
+| `question_max_words` | `20` | Most words of a question shown in its notification (1..50). |
 | `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
 | `question` | `true` | Notify when an agent has a question for you, or sits idle waiting for you. |
 | `permission` | `true` | Notify when an agent asks for your permission. |

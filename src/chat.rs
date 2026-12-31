@@ -190,6 +190,13 @@ pub fn entry_json(entry: &Entry, n: usize) -> Value {
         Entry::Switched { from, to } => json!({ "kind": "notice", "text": format!("Handed over from {from} to {to}") }),
         Entry::Act { id, line, failed, detail } => json!({ "kind": "act", "id": id, "line": line, "failed": failed, "detail": detail }),
         Entry::Report { line } => json!({ "kind": "report", "line": line }),
+        Entry::Asked { agent, question, answer, note } => {
+            let (line, rest) = match answer {
+                Some(a) => ("answered", format!("Answer: {a}")),
+                None => ("passed to you", format!("Why: {note}")),
+            };
+            json!({ "kind": "asked", "line": format!("{agent} asked, {line}"), "detail": format!("Question: {question}\n{rest}") })
+        }
         Entry::Reasoning { text, seconds } => json!({ "kind": "reasoning", "text": text, "seconds": seconds }),
     }
 }
@@ -308,7 +315,7 @@ fn look_step(args: &Value) -> Option<(&'static str, String)> {
         orchestrator::Look::Screenshot(pane) => ("Took a screenshot of", pane),
         orchestrator::Look::Changes(pane) => ("Read the changes of", pane),
         orchestrator::Look::Instructions(name) => ("Read instructions", name),
-        orchestrator::Look::Sims => ("Listed simulators", String::new()),
+        orchestrator::Look::Devices => ("Listed devices", String::new()),
     })
 }
 
@@ -560,7 +567,13 @@ struct Live {
     from: Option<Resolved>,
     /// Ends the event loop with the process.
     task: Option<gpui::Task<()>>,
+    /// The running turn answers an agent's question. It lives with the process, so whatever
+    /// ends that drops the sender, and the question goes to the user.
+    relay: Option<Relay>,
 }
+
+/// A turn given an agent's question: its latest text, sent once it ends.
+struct Relay { reply: String, done: async_channel::Sender<String> }
 
 /// The brain a thread runs now: its profile, with the pane's model and effort picks on top.
 #[derive(PartialEq)]
@@ -658,6 +671,8 @@ pub struct Chat {
     /// The terminals of the helpers the chat started, in every thread: read from disk when
     /// first asked, then added to.
     started: std::cell::OnceCell<BTreeSet<String>>,
+    /// Agent questions relayed since the user's last message (`orchestrator.relay_limit`).
+    relayed: u32,
     /// The wait before an unused warm process ends. Only exists while that is pending.
     pub idle: Option<gpui::Task<()>>,
     /// The app-long warm start happened (`orchestrator.warm = app`).
@@ -713,7 +728,7 @@ impl Chat {
             sent_day: None, tidy_wanted: false, tidy_running: false, compacting: vec![], loading: false, overflow: Overflow::None, sent: Sent::default(),
             queued: None, dropped_approvals: vec![], limit_told: None, scene: None, reports: vec![], checks: BTreeMap::new(),
             pending_act: None, acts: 0, undo: None, undone: String::new(), acting: false, act_stopped: false, origin: Origin::Typed, idle: None, trace: Default::default(),
-            warmed: false, reported: BTreeMap::new(), homes: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
+            relayed: 0, warmed: false, reported: BTreeMap::new(), homes: BTreeMap::new(), notes: String::new(), told_problems: vec![] }
     }
 
     pub fn current(&self) -> &Project { select(self.follow, &self.active, &self.pick) }
@@ -744,7 +759,7 @@ impl Chat {
 
     /// Ends a process nobody uses. The thread stays; the next message starts it again.
     pub fn cool(&mut self) {
-        if self.running { return; }
+        if self.running || self.relaying() { return; }
         self.live = None;
         self.generation += 1;
     }
@@ -1256,7 +1271,7 @@ impl Chat {
     /// Takes the started process. Events of an earlier process carry an older generation.
     pub fn attach(&mut self, brain: Brain, name: String, program: ProgramKey, model: String) -> u64 {
         self.generation += 1;
-        self.live = Some(Live { brain, name, program, model, effort: None, from: None, task: None });
+        self.live = Some(Live { brain, name, program, model, effort: None, from: None, task: None, relay: None });
         self.generation
     }
 
@@ -1312,11 +1327,85 @@ impl Chat {
         events
     }
 
+    // ---- an agent's question ------------------------------------------------------------
+
+    pub fn relaying(&self) -> bool { self.live.as_ref().is_some_and(|l| l.relay.is_some()) }
+
+    /// Whether a question can be relayed now: the brain already runs and nothing of the user's
+    /// runs, folds or waits, and fewer than `limit` were relayed since their last message.
+    pub fn can_relay(&self, limit: u32) -> bool {
+        self.live.is_some() && !self.relaying() && !self.busy() && !self.compacting() && self.turn.question.is_none()
+            && self.turn.approvals.is_empty() && self.pending_act.is_none() && self.relayed < limit
+    }
+
+    /// Starts the relay turn. The receiver gets the turn's reply, or closes when none is coming.
+    /// The thread is where its line belongs. Nothing of it is shown while it runs.
+    pub fn relay(&mut self, message: String) -> (async_channel::Receiver<String>, Option<Thread>) {
+        let (done, reply) = async_channel::bounded(1);
+        self.relayed += 1;
+        self.origin = Origin::Relay;
+        self.trace.begin(&self.trace_thread(), "relay", &message);
+        if let Some(live) = &mut self.live {
+            live.relay = Some(Relay { reply: String::new(), done });
+            live.brain.send(BrainCommand::SendUser(message.into()));
+        }
+        (reply, self.thread().ok())
+    }
+
+    /// Gives up on a running relay turn by ending its process: nothing of it can then reach the
+    /// next turn, which resumes the session.
+    pub fn end_relay(&mut self) {
+        if !self.relaying() { return; }
+        (self.live, self.scene, self.origin) = (None, None, Origin::Typed);
+        self.trace.stop();
+        self.generation += 1;
+    }
+
+    /// The line a relay turn leaves in `thread`. Returns the pane events when it is shown.
+    pub fn add_relayed(&mut self, thread: &Thread, entry: Entry) -> Vec<Value> {
+        if let Err(e) = thread.append(entry.clone()) { tracing::warn!("chat history: {e}"); }
+        if self.thread().is_ok_and(|t| t == *thread) { vec![entry_push(entry_json(&entry, 0))] } else { vec![] }
+    }
+
+    /// One event of a relay turn. Every tool is refused, whatever the user allowed.
+    fn on_relay(&mut self, event: BrainEvent) -> Mapped {
+        const REFUSED: &str = "This turn answers an agent's question: no tool runs. Reply with the JSON object only.";
+        let mut m = Mapped::default();
+        let thread = self.thread().ok();
+        let Some(live) = &mut self.live else { return m };
+        match event {
+            BrainEvent::SessionStarted { session } => if let Some(t) = &thread { let _ = t.set_session(&live.program, &session); },
+            BrainEvent::Tool { id, .. } => live.brain.send(BrainCommand::ToolReply { id, reply: ToolReply::error(REFUSED) }),
+            BrainEvent::Question { id, .. } | BrainEvent::ApprovalRequest { id, .. } => live.brain.send(BrainCommand::Approve { id, allow: false, always: false }),
+            BrainEvent::ModelCall(usage) => self.trace.model_call(&usage),
+            BrainEvent::Text(text) => if let Some(relay) = &mut live.relay {
+                self.trace.said(&text);
+                relay.reply = text;
+            },
+            BrainEvent::TurnDone { usage, .. } => {
+                if let Some(relay) = live.relay.take() { let _ = relay.done.try_send(relay.reply); }
+                (self.usage, self.origin) = (Some(usage), Origin::Typed);
+                self.trace.finish(Some(&usage));
+                m.state = true;
+            }
+            // A tool of the CLI's own is already at work, or the turn failed.
+            BrainEvent::ToolCall { .. } | BrainEvent::Error { .. } | BrainEvent::LimitHit { .. } => self.end_relay(),
+            BrainEvent::SessionLost => {
+                if let Some(t) = &thread { let _ = t.forget_session(&live.program); }
+                self.end_relay();
+            }
+            BrainEvent::Applied { .. } | BrainEvent::TextDelta(_) | BrainEvent::ReasoningDelta(_) | BrainEvent::Reasoning(_) | BrainEvent::Plan(_)
+            | BrainEvent::Progress { .. } | BrainEvent::ToolResult { .. } | BrainEvent::ApprovalCancelled { .. } => {}
+        }
+        m
+    }
+
     // ---- turns --------------------------------------------------------------------------
 
     /// The person's message: recorded, shown, and the command for the brain (a turn already
     /// running is steered).
     pub fn send(&mut self, text: &str, brain: &str, scene: Scene) -> (BrainCommand, Vec<Value>) {
+        self.relayed = 0;
         let answer = self.turn.answer_question(text);
         let mut answered = None;
         let command = answer.map(|(command, card, asked)| { answered = Some((card, asked)); command }).unwrap_or_else(|| {
@@ -1436,6 +1525,7 @@ impl Chat {
     pub fn answer(&mut self, id: &str, chosen: &[Vec<String>]) -> Result<(BrainCommand, Vec<Value>), String> {
         let (command, card, asked, said) = self.turn.choose(id, chosen).ok_or("that question is no longer waiting, or the answer is not one of its choices")?;
         self.origin = Origin::Typed;
+        self.relayed = 0;
         if let Ok(t) = self.thread() {
             let brain = self.live.as_ref().map_or_else(String::new, |l| l.name.clone());
             let _ = t.append(Entry::Assistant { text: asked, brain });
@@ -1618,7 +1708,7 @@ impl Chat {
         let need = format!("{:?}", report.need).to_lowercase();
         // Folding ends the process: a turn started on it now would never end.
         let folding = self.compacting() || self.overflow == Overflow::Folding;
-        if !report.needs_user() || self.running || folding || self.going.is_some() || self.live.is_none() {
+        if !report.needs_user() || self.running || self.relaying() || folding || self.going.is_some() || self.live.is_none() {
             // A report during a turn is a span of it.
             self.trace.report(&self.trace_thread(), &need, &line);
             self.reports.push(report);
@@ -1647,6 +1737,7 @@ impl Chat {
             self.live.as_mut()?.effort = Some(effort);
             return Some(Mapped { state: true, ..Mapped::default() });
         }
+        if self.relaying() { return Some(self.on_relay(event)); }
         let live = self.live.as_ref()?;
         match &event {
             BrainEvent::ModelCall(usage) => self.trace.model_call(usage),

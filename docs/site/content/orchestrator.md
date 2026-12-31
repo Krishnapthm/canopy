@@ -82,6 +82,20 @@ The thread keeps each file's path, not its contents. Claude Code resumes its own
 
 An API brain is sent the conversation with every message, files included, up to 24 MB of files. The oldest are left out first. If a request fails before the model takes your message, canopy drops that message and its files from what it sends later, so send it again.
 
+## when an agent asks a question
+
+An agent stuck on a small question can ask it instead of stopping.
+
+```sh
+canopy run <<'EOF'
+[{"do":"ask","question":"npm or pnpm?","options":["npm","pnpm"]}]
+EOF
+```
+
+The orchestrator answers when you already told it, and its chat shows one line such as **t4 asked, answered**. Press the line to read both sides. Otherwise a dialog asks you, and **Cancel** declines. The agent gets the answer as the command's result. It is never typed into the agent's prompt and never counts as an approval.
+
+The orchestrator is asked only when its agent is already running and idle. It is never started for a question, and it can use no tool while it answers. Set `orchestrator.relay` to `"off"` to always be asked yourself.
+
 ## which conversation you are in
 
 Each project folder has its own thread, and one General thread covers work with no folder. The chat follows the space you are in. Pick a project in the header to stay on it, or **Follow the active space** to let go. The list also keeps threads of spaces you closed, under their folder names, and threads you started over, with their first message.
@@ -108,12 +122,14 @@ These settings are under `[orchestrator]` in `config.toml`.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set. |
+| `enabled` | `true` | Let an orchestrator agent control the canvas: the orchestrator role and pane list. Off: the role cannot be set, and every agent keeps to the rules in agents.confirm. |
 | `confirm` | `"destructive"` | When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask. |
 | `allow` | `[]` | Kinds of thing the orchestrator does without asking, added by Always allow: command names such as "agent.stop", chat actions such as "stop", or one setting's changes such as "config.set:canvas.gap". Remove an entry to be asked again. |
-| `ask_wait` | `90` | Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. |
+| `ask_wait` | `90` | Seconds the command of an agent that asked for your approval waits for the answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. Also how long the orchestrator has to answer an agent's question (agent.ask) before you are asked instead. |
+| `relay` | `"running"` | Who is first asked an agent's question (agent.ask): running (the orchestrator chat, when its agent already runs and is idle, and inherit is none) or off (always you). |
+| `relay_limit` | `5` | Most agent questions the orchestrator is given between two of your messages (0..50). |
 | `recent_lines` | `20` | Lines of recent output `canopy pane list` shows for each terminal (0..200). |
-| `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). |
+| `max_helpers` | `4` | Most helper agents the orchestrator may keep running at once (1..32). Past it, delegating is refused. |
 | `follow_space` | `true` | The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick. |
 | `width` | `356.0` | Width of the orchestrator in pixels until you drag its edge (320..900). |
 | `notify` | `"away"` | When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never. |

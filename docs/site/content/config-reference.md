@@ -36,6 +36,10 @@ Each section is explained on the page of the feature it changes.
 | `[changes]` | [files](files#config) |
 | `[spaces]` | [spaces](spaces#config) |
 | `[tile]` | [grid](grid#config) |
+| `[simulator]` | [simulator](simulator#config) |
+| `[simulator.ios]` | [simulator](simulator#config) |
+| `[simulator.android]` | [simulator](simulator#config) |
+| `[plan]` | [plan review](plan-review#config) |
 | `[browser]` | [browser](browser#config) |
 | `[visuals]` | [visuals](visuals#config) |
 | `[agents]` | [teach agents](teach-agents#config) |
@@ -49,6 +53,7 @@ Each section is explained on the page of the feature it changes.
 | `[memory]` | [memory](memory#config) |
 | `[thread]` | [models](models#config) |
 | `[notify]` | [notifications](notifications#config) |
+| `[run]` | [cli](cli#config) |
 | `[theme]` | [settings](settings#config) |
 | `[brain]` | [models](models#config) |
 | `[voice]` | [voice](voice#config) |

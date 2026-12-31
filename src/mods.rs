@@ -313,6 +313,11 @@ pub fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+/// Whether a mod is one Canopy ships and replaces on start, in any casing (macOS folders).
+pub fn shipped(name: &str) -> bool {
+    DEFAULT_MODS.iter().any(|(path, _)| path.split('/').next().is_some_and(|m| m.eq_ignore_ascii_case(name)))
+}
+
 pub fn clone_mod(name: &str, to: &str) -> std::io::Result<()> {
     clone_mod_at(&mods_dir(), name, to)
 }
@@ -576,7 +581,8 @@ pub enum Request {
     #[cfg(target_os = "macos")]
     NotificationToast { notification: Value },
     /// From `canopy do` / `canopy status` (control.rs); answer on `reply`.
-    Control { cmd: Value, reply: std::sync::mpsc::Sender<Value> },
+    /// `from` is the calling process and its parents (`crate::caller::peer`).
+    Control { cmd: Value, from: Option<Vec<u32>>, reply: std::sync::mpsc::Sender<Value> },
     /// A user's answer whose asking command is gone: type it, if the same agent is still there.
     Tell(crate::control::Tell),
     PlanReview {
@@ -587,6 +593,8 @@ pub enum Request {
     PlanReviewClosed(crate::plan_review::ReviewId),
     /// The session's plan was approved, here or in its own chooser.
     PlanAnswered(crate::plan_review::SessionId),
+    /// Nobody read an `agent.ask` answer: the terminal that asked.
+    Unread(String),
     PlanEdit {
         id: crate::plan_review::ReviewId,
         request: crate::plan_review::EditRequest,
@@ -1175,6 +1183,7 @@ fn exec_future(command: String, args: Vec<String>, cwd: Option<String>, on: Opti
     let (tx, rx) = async_channel::bounded(1);
     let run = move || {
         let r = match on {
+            _ if unapproved() => Err(BARRED.into()),
             Some(m) => run_remote_with_limit(&m, &command, &args, cwd, limit).map(|(c, o, e)| (c, String::from_utf8_lossy(&o).into_owned(), String::from_utf8_lossy(&e).into_owned())),
             None => run_blocking(&command, &args, cwd, limit),
         };
@@ -1195,7 +1204,7 @@ fn exec_future(command: String, args: Vec<String>, cwd: Option<String>, on: Opti
 /// `gitChanges`: [`crate::changes::snapshot`] for a mod, off the window thread.
 fn changes_future(source: crate::changes::Source) -> impl std::future::Future<Output = Result<HostValue, HostError>> + Send {
     let (tx, rx) = async_channel::bounded(1);
-    let run = move || { let _ = tx.send_blocking(crate::changes::snapshot(&source)); };
+    let run = move || { let _ = tx.send_blocking(barred().and_then(|()| crate::changes::snapshot(&source))); };
     #[cfg(not(test))]
     std::thread::spawn(run);
     #[cfg(test)]
@@ -1255,11 +1264,13 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             let path = a.string(0)?.to_owned();
             let on = opt_str(a.get(1), "on");
             Ok(crate::mod_files::read_with(move || match on {
+                _ if unapproved() => Err(BARRED.into()),
                 Some(m) => read_remote(&m, &path),
                 None => crate::mod_files::read(Path::new(&path)),
             }))
         })
         .async_function("writeTextFile", |a| {
+            barred().map_err(HostError::new)?;
             let expected = a.get(2).and_then(|v| match v { HostValue::Str(s) => Some(s.clone()), _ => None });
             Ok(crate::mod_files::write_text(a.string(0)?.to_owned(), a.string(1)?.to_owned(), expected))
         })
@@ -1287,6 +1298,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("appHome", |_| Ok(app_dir().to_string_lossy().into_owned().into()))
         .function("fonts", |_| Ok(to_host(&json!(*FONTS.lock().unwrap()))))
         .async_function("knownAgents", |a| {
+            barred().map_err(HostError::new)?;
             let on = opt_str(a.get(0), "on");
             // The table is loaded on the window thread; workers have only defaults.
             let list = crate::programs::startable();
@@ -1300,6 +1312,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             })
         })
         .async_function("pickFolder", |a| {
+            barred().map_err(HostError::new)?;
             let prompt = a.get(0).map(from_host).and_then(|v| v.get("prompt").and_then(Value::as_str).map(str::to_owned)).unwrap_or_else(|| "Select folder".into());
             // One picker at a time: the panel doesn't block the window, so it can be asked for twice.
             let picking = (!picking_folder()).then(Picking::new);
@@ -1319,6 +1332,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             Ok(to_host(&Value::Array(list)))
         })
         .function("playSound", |a| {
+            barred().map_err(HostError::new)?;
             crate::sound::play(a.string(0)?);
             Ok(HostValue::Null)
         })
@@ -1381,7 +1395,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             Ok(HostValue::Null)
         })
         .function("paneKinds", |_| {
-            let mut kinds: Vec<_> = crate::canvas::PANE_KINDS.iter().filter(|(kind, _)| match *kind { "sim" => crate::sim::available(), "browser" => crate::window::browser_available(), _ => true }).map(|(kind, verbs)| json!({"kind":kind,"verbs":verbs})).collect();
+            let mut kinds: Vec<_> = crate::canvas::PANE_KINDS.iter().filter(|(kind, _)| match *kind { "browser" => crate::window::browser_available(), _ => true }).map(|(kind, verbs)| json!({"kind":kind,"verbs":verbs})).collect();
             if let Some(chat) = kinds.iter_mut().find(|k| k["kind"] == "chat") { *chat = json!({"kind":"chat","verbs":chat["verbs"],"label":"Orchestrator","icon":"icons/chat.svg","dock":true}); }
             kinds.extend(scan().into_iter().filter_map(|f| f.hint.pane.map(|p| json!({"kind":format!("mod:{}", f.id),"verbs":crate::canvas::MOD_VERBS,"label":p.label,"icon":p.icon,"dock":p.shape.is_some_and(|s| s.dock)}))));
             Ok(to_host(&Value::Array(kinds)))
@@ -1394,16 +1408,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
         .function("focused", reader(reads.clone(), "focused", |s| &s.focused))
         .function("layout", reader(reads.clone(), "layout", |s| &s.layout))
         .function("layouts", |_| Ok(to_host(&json!(crate::window::layout_names()))))
-        .function("commands", |_| {
-            let list: Vec<Value> = crate::commands::COMMANDS
-                .iter()
-                .map(|c| {
-                    let args: Vec<Value> = c.args.iter().map(|a| json!({ "name": a.name, "required": a.required })).collect();
-                    json!({ "name": c.name, "args": args, "about": c.about })
-                })
-                .collect();
-            Ok(to_host(&Value::Array(list)))
-        })
+        .function("commands", |_| Ok(to_host(&crate::commands::listing())))
         .function("window", reader(reads.clone(), "window", |s| &s.window))
         .function("theme", |_| Ok(to_host(&serde_json::to_value(&*crate::settings::theme()).unwrap_or(Value::Null))))
         .function("settings", |_| Ok(to_host(&serde_json::to_value(&*crate::settings::get()).unwrap_or(Value::Null))))
@@ -1458,6 +1463,7 @@ fn module(inst: Instance, copy: u64) -> HostModule {
             Ok(HostValue::Null)
         })
         .cancellable_async_function("watchFolder", HostValue::Array(vec![]), |a| {
+            barred().map_err(HostError::new)?;
             let path = a.string(0)?.to_owned();
             Ok(async move { crate::files::next_change(path).await.map(|v| to_host(&json!(v))).map_err(HostError::new) })
         })
@@ -1530,6 +1536,7 @@ fn surfaces(shell: &crate::layout::Shell) -> ai_elements::Surfaces {
 }
 
 fn capabilities() -> Capabilities {
+    if unapproved() { return Capabilities::new(); }
     Capabilities::new()
         .read_roots([home()])
         .write_roots([app_dir()])
@@ -1538,6 +1545,39 @@ fn capabilities() -> Capabilities {
         .storage(true)
         .clipboard_read(true)
         .clipboard_write(true)
+}
+
+/// Set on the `canopy check` of a mod the user has not applied yet (`app.propose`): its files run
+/// to be loaded and drawn once, and may reach nothing while they do.
+pub const UNAPPROVED: &str = "CANOPY_UNAPPROVED";
+
+pub(crate) fn unapproved() -> bool { std::env::var_os(UNAPPROVED).is_some() }
+
+const BARRED: &str = "not run while Canopy checks a mod the user has not applied";
+
+fn barred() -> Result<(), String> {
+    if unapproved() { Err(BARRED.into()) } else { Ok(()) }
+}
+
+/// `canopy check` of `dir` in a second Canopy that lets its code do nothing: the functions of the
+/// `canopy` module that reach outside refuse, the runtime grants it nothing, and on macOS the
+/// system also denies it the network, child processes and opening apps.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn check_unapproved(dir: &Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = crate::spawn::command("/usr/bin/sandbox-exec");
+        command.args(["-p", "(version 1)(allow default)(deny network*)(deny process-fork)(deny lsopen)"]).arg(&exe);
+        command
+    };
+    #[cfg(not(target_os = "macos"))]
+    let mut command = crate::spawn::command(&exe);
+    command.arg("check").arg(dir).env(UNAPPROVED, "1");
+    let (code, stdout, stderr) = run_command(command, "canopy check", Duration::from_secs(30))?;
+    if code == 0 { return Ok(()); }
+    let said = if stderr.trim().is_empty() { stdout } else { stderr };
+    Err(said.chars().take(2000).collect())
 }
 
 /// Checks exercise shared state in memory, without reading or writing the person's file.

@@ -13,6 +13,16 @@ Read ~/.config/canopy/AGENTS.md, then make a pane that lists my spaces.
 
 That file is the guide to layouts and mods, installed with the app.
 
+## approving an agent's change
+
+An agent proposes a change to settings, shortcuts, themes, layouts or mods, and you see it first, as each old and new value or a diff of each file.
+
+- **Apply** writes exactly what you saw, all of it or nothing. If something changed since, nothing is written.
+- **Undo** is on the toast that follows. The last 20 changes can be undone, while what they wrote is unchanged.
+- **Always allow** covers only the exact settings, shortcuts, themes and layouts it names, for that agent. A mod is code that runs in canopy, so a proposal with one asks every time. Undo puts its files back, not what it already did.
+
+Set `agents.propose` to `false` to refuse proposals.
+
 ## what a mod can do on your Mac
 
 A mod is not sandboxed. It acts with your permissions, and it can do the following.

@@ -85,17 +85,43 @@ When a helper finishes, asks something, needs permission or fails, the chat show
 
 Agents can also run `canopy` commands from their terminals. canopy tells an agent from you by the terminal the command comes from, so what you type in a plain shell counts as yours.
 
-| Who | May |
+You can do everything. The orchestrator can run every command on every pane, and `orchestrator.confirm` decides when it asks you. A program canopy cannot place can only ask whether canopy is running, its status and its list of commands.
+
+Every other agent is free on its own things and asks for the rest. Its own things are itself and what it opened or started. A pane wired to it counts too.
+
+| An agent's command | What happens |
 |---|---|
-| You | Everything |
-| The orchestrator | Every command on every pane, and settings, except those only you can run |
-| An agent, over agents it started | Message, read, stop, close |
-| An agent, over wired panes | Message, read, group, close |
-| Any agent | List panes, and commands no rule limits |
+| Acts on its own or wired panes and terminals | Runs |
+| Opens a pane, terminal, tab, split or space | Runs |
+| Lists panes, or only changes what you see | Runs |
+| Reads or changes any other pane or terminal | Asks you |
+| Wires anything that is not its own | Asks you every time, with no **Always allow** |
+| Types into a plain shell, even one it opened | Asks you |
+| Runs a mod's command, such as a quick command | Asks you every time, with no **Always allow** |
+| Closes a wired terminal it did not start | Asks you |
+| Changes something without naming a pane, such as layout, files, branches or updates | Asks you |
+| Leaves out the pane where canopy would use yours | Refused |
+| Something only you or the orchestrator may do | Refused |
+
+The card names the agent, says what the command does and shows it in small print. It has **Allow** and, where it can, a box to always allow it. That covers one agent (the program and the folder it started in), one command and one target, and is saved in `agents.allow`.
+
+You see one card at a time, in the order they were asked, with a count of how many wait. One agent can have 3 waiting, and the next is refused.
+
+Before an agent opens a page or a simulator while one is free, you choose **Use it** or **Open a new one**.
+
+A wire gives rights, so an agent draws one freely only between things it already has rights to. Remove a wire on the canvas and the rights go with it.
+
+canopy asks macOS which program is calling and finds the terminal it runs in, so an agent cannot act under another's name by mistake. A shell or script an agent started counts as that agent. A program outside canopy's terminals, or one that detached from its terminal, is refused. Set `agents.unknown_callers` to `"ask"` to approve each of its commands instead.
+
+These rules hold with `orchestrator.enabled = false` too. Set `agents.confirm` to change them. `outside`, the default, is the table above. `destructive` also asks before anything is closed or ended, and `always` asks before every change. Both keys are in the [agent settings](teach-agents#config).
 
 - Only you can approve a plan, ask for changes to it, or open its grid; send, approve or undo in the chat; give the orchestrator role.
 - Only you and the orchestrator can close a tab or a space, reset a layout, trash a file through canopy, clear browsing data or PDF highlights, and change how long cookies are kept.
 - An agent wired to the pane can also close a browser pane with `canvas.browser_tab_close`, or shut down its simulator.
+
+- Only you can edit, delete or send all comments, delete an annotation comment, put text in the orchestrator's input, reorder tabs and enter full screen.
+- Only you can choose a phone, wire an agent to it, and set what agents may do on a [device](simulator#what-agents-may-do).
+- Only you can read the screen's controls and press them, which works only in a window made for [tests](build-from-source#ui-tests).
 
 A terminal agent holding the [orchestrator role](orchestrator#giving-a-terminal-agent-the-role) gets a dialog before a destructive command or a guarded setting, under the same `orchestrator.confirm` and `orchestrator.allow`. An agent that opens a tab, split or space can only start a plain shell or an installed agent there.
 

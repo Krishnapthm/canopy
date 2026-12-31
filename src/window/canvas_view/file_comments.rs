@@ -147,6 +147,12 @@ impl AppWindow {
 
     /// Where one Send all goes: the agent picked in the list, else the one every target would go
     /// to by itself. None when there is no agent, or more than one and no way to tell which.
+    /// The agent Send all goes to when none is named: the one picked, else the one all agree on.
+    pub(super) fn send_all_recipient(&self, targets: &[Target]) -> Option<String> {
+        let home = self.panel_space().map(|s| s.id.clone());
+        self.list_agent(targets, &self.ranked_agents(None, home.as_deref()))
+    }
+
     fn list_agent(&self, targets: &[Target], agents: &[(String, bool, Value)]) -> Option<String> {
         if let Some(picked) = self.canvas_state.comment_list_agent.as_ref().filter(|a| agents.iter().any(|agent| &agent.0 == *a)) {
             return Some(picked.clone());
@@ -202,12 +208,12 @@ impl AppWindow {
             };
             let pick = to.is_some() && agents.len() > 1;
             let send = {
-                let (to, targets) = (to.clone(), targets.clone());
+                let to = to.clone();
                 self.act(cx, move |this, (): (), window, cx| match &to {
                     // With no agent at all, sending says so, and a visual can still resume its own.
-                    None if this.ranked_agents(None, None).is_empty() => this.send_all_comments(targets.clone(), None, window, cx),
+                    None if this.ranked_agents(None, None).is_empty() => this.run("canvas.comments_send_all", json!({}), window, cx),
                     None => this.open_list_agent_menu(None, window, cx),
-                    Some(to) => this.send_all_comments(targets.clone(), Some(to.clone()), window, cx),
+                    Some(to) => this.run("canvas.comments_send_all", json!({"to": to}), window, cx),
                 })
             };
             let change = self.act(cx, move |this, (): (), window, cx| this.open_list_agent_menu(to.clone(), window, cx));
@@ -249,7 +255,13 @@ impl AppWindow {
             let (cancel_target, cancel_id, stored) = (target.clone(), id.clone(), comment.text.clone());
             let cancel = self.act(cx, move |this, (): (), window, cx| this.cancel_comment_edit(&cancel_target, &cancel_id, &stored, window, cx));
             let (add_target, add_id) = (target.clone(), id.clone());
-            let add = self.act(cx, move |this, (): (), window, cx| this.save_comment_edit(&add_target, &add_id, window, cx));
+            let typed = input.clone();
+            let add = self.act(cx, move |this, (): (), window, cx| {
+                let text = typed.read(cx).value().to_string();
+                // An empty box says so itself.
+                if text.trim().is_empty() { return this.save_comment_edit(&add_target, &add_id, window, cx); }
+                this.run("canvas.pane_comment_edit", json!({"target": add_target, "id": add_id, "text": text}), window, cx);
+            });
             let (scrolled, fade) = (input.clone(), t.surfaces.raised.background);
             let field = div().relative().debug_selector(|| "comment-field".into()).when(on, |d| d.capture_action(move |_: &gpui_base::input::Escape, _, cx| {
                 // Escape while recording stops and keeps the text; otherwise it stays the box's.
@@ -275,7 +287,7 @@ impl AppWindow {
             let body = div().id(SharedString::from(format!("comment-text-{key}"))).cursor_pointer().child(text)
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| this.open_text_comment(&edit_target, &edit_id, e.position(), window, cx)));
             let (delete_target, delete_id) = (target.clone(), id.clone());
-            let delete = self.act(cx, move |this, (): (), _, cx| this.delete_comment(&delete_target, &delete_id, cx));
+            let delete = self.act(cx, move |this, (): (), window, cx| this.run("canvas.pane_comment_delete", json!({"target": delete_target, "id": delete_id}), window, cx));
             let mut card = CommentCard::new(element_id, body).note("Waiting to send")
                 .action(button("delete", "Delete".into(), Variant::Ghost).on_click(move |_, window, cx| delete((), window, cx)));
             // A plan under review takes its comments back with the decision, from its own buttons.
@@ -325,7 +337,7 @@ impl AppWindow {
         cx.notify();
     }
 
-    fn save_comment_edit(&mut self, target: &Target, id: &CommentId, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn save_comment_edit(&mut self, target: &Target, id: &CommentId, window: &mut Window, cx: &mut Context<Self>) {
         self.voice_end_comment(id, cx);
         if self.canvas_state.text_comment_editor.as_ref().is_some_and(|(t, i)| t == target && i == id) {
             self.finish_text_comment(target, id, window, cx);
@@ -483,7 +495,7 @@ impl AppWindow {
         };
         let spot = comment_spot(&anchor, lines).map_or_else(String::new, |spot| format!(" {spot}"));
         let quote = quote.lines().collect::<Vec<_>>().join("\n> ");
-        self.ask_orchestrator(&format!("@{path}{spot}\n> {quote}\n\n"), window, cx);
+        self.run("chat.draft", json!({"text": format!("@{path}{spot}\n> {quote}\n\n")}), window, cx);
     }
 
     /// Puts `text` into the orchestrator's prompt box, after what is there, and shows it.

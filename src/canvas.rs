@@ -1212,7 +1212,7 @@ impl Document {
     }
 
     /// Law 14: the panes of every kept grid stand in its cells. One that closed, became a tab, was
-    /// pinned or went to another space leaves it, and a last one left goes back to its own place.
+    /// pinned or went to another space leaves it, and a last one left takes its own size back where it is.
     pub fn seat_grids(&mut self) {
         for mut grid in std::mem::take(&mut self.grids) {
             let gone: Vec<String> = grid.tree.leaves().into_iter().filter(|id| !self.panes.iter().any(|p|
@@ -1225,7 +1225,7 @@ impl Document {
             }
             if let crate::canophy::Split::Leaf(last) = &grid.tree {
                 let own = self.panes.iter().find(|p| p.id == *last && !gone.contains(last)).map(Pane::footprint);
-                if let Some(own) = own { self.scatter(&[(last.clone(), own)], &grid.before, true); }
+                if let Some(own) = own { self.gather(&[(last.clone(), own)], &grid.before); }
                 continue;
             }
             for (id, cell) in grid.cells() { self.seat(&id, cell); }
@@ -1263,6 +1263,26 @@ impl Document {
             let [x, y, w, h] = pane.footprint();
             let [x, y] = self.clear_spot([x, y], [w, h], pane.space.as_deref(), SEAT_GAP, |other| other == id || waiting.contains(&other));
             if let Some(pane) = self.panes.iter_mut().find(|p| p.id == id) { (pane.rect.x, pane.rect.y) = (x, y); }
+        }
+    }
+
+    /// Takes a grid apart where it stands, for a person who leaves it. Each pane takes back its own size and stacking from
+    /// `before`, and lands on the free spot nearest its cell, in cell order: the panes stay side
+    /// by side where the grid was.
+    pub fn gather(&mut self, cells: &[(String, Rect)], before: &[Stood]) {
+        // A pane that already left the grid (a tab now) just takes its old place back.
+        for stood in before.iter().filter(|s| !cells.iter().any(|(id, _)| *id == s.id)) { self.stand(stood); }
+        let mut waiting: Vec<&str> = cells.iter().map(|(id, _)| id.as_str()).collect();
+        for (id, cell) in cells {
+            waiting.retain(|other| other != id);
+            match before.iter().find(|s| s.id == *id) {
+                Some(stood) => self.stand(stood),
+                None => self.seat(id, *cell),
+            }
+            let Some(pane) = self.panes.iter().find(|p| p.id == *id) else { continue };
+            let [_, _, w, h] = pane.footprint();
+            let [x, y] = self.clear_spot([cell[0], cell[1]], [w, h], pane.space.as_deref(), SEAT_GAP, |other| other == id || waiting.contains(&other));
+            if let Some(pane) = self.panes.iter_mut().find(|p| p.id == *id) { (pane.rect.x, pane.rect.y) = (x, y); }
         }
     }
 
@@ -1384,7 +1404,7 @@ impl Document {
         Some(self.clear_spot([x + width + 24., y], [w, h], near.space.as_deref(), 24., |other| other == id))
     }
     /// A spot for `size` in the place `space`, `gap` clear of everything there, so nothing has to
-    /// give way: `at` itself when it is free, else the next free one to the right or below.
+    /// give way: `at` itself when it is free, else the nearest free one.
     /// `skip` names panes that do not count.
     pub fn clear_spot(&self, at: Point, size: Point, space: Option<&str>, gap: f32, skip: impl Fn(&str) -> bool) -> Point {
         let occupied: Vec<Rect> = self.panes.iter()
@@ -1394,9 +1414,7 @@ impl Document {
             .chain(self.spaces.iter().filter(|_| space.is_none()).map(|s| s.rect))
             .map(|[x, y, w, h]| [x - gap, y - gap, w + 2. * gap, h + 2. * gap])
             .collect();
-        let area = [at[0] - 24., at[1] - 24., 4. * (size[0] + 48.) + 48., 0.];
-        let spot = crate::canophy::free_spot(area, &occupied, size);
-        [spot[0], spot[1]]
+        crate::canophy::nearest_spot(at, size, &occupied)
     }
     /// Terminals saved collapsed open where they were when nothing lies there, else on a free spot.
     fn seat_collapsed(&mut self, collapsed: &[String]) {

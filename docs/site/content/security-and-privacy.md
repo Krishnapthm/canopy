@@ -17,7 +17,7 @@ Browser cookies and site data are deleted when canopy quits or starts, unless yo
 
 ## who can control the window
 
-`canopy` commands reach the window through a local socket in the app home. canopy limits what an agent may do by the terminal it asks from, and keeps some actions for you, such as approving a plan. These rules catch agent mistakes. They are not a security boundary against other programs on your Mac. See [who may run which command](actions-and-approvals#who-may-run-which-command).
+`canopy` commands reach the window through a local socket in the app home. canopy checks which program is calling and what it may do, and keeps some actions for you, such as approving a plan. That stops an agent's mistakes. It does not stop a program running as you that sets out to get around it, because that program can also read your files, type into terminals through herdr-core or edit `config.toml`. See [who may run which command](actions-and-approvals#who-may-run-which-command).
 
 canopy also adds to agent setups. It adds a [skill and hooks](teach-agents) for Claude Code and Codex, and a status line in `~/.claude/settings.json` to read plan limits.
 

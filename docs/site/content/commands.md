@@ -16,6 +16,25 @@ Pass named flags or one JSON object. Actions use the current selection unless yo
 name a target. Some close terminals, so read the description first.
 Mods add their own actions, which are not listed here.
 
+## `ui.look`
+
+For tests, in a window on a test home only: the accessibility tree as nodes [{id, role, label, value, bounds, focused, disabled, selected}], optionally those of one role and label. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `role` | no |
+| `label` | no |
+
+## `ui.press`
+
+For tests, in a window on a test home only: press the control with this id, or the one with this role and label. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `id` | no |
+| `role` | no |
+| `label` | no |
+
 ## `canvas.zoom_in`
 
 Zoom the canvas in one step.
@@ -52,13 +71,13 @@ No arguments.
 
 ## `canvas.tile`
 
-Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all) into one grid, or open the kept grid a selected pane is in. Drag a divider to resize its split. Toggle again to ungroup: every pane goes back to its place. canvas.fit_all zooms out and keeps the grid on the canvas.
+Toggle tile view. Fit the panes on the canvas (two or more selected ones, else all but pinned and popped out ones) into one grid and lock the camera and their places, or open the kept grid a selected pane is in. Drag a divider to resize its split. Toggle again to ungroup: the panes stay where the grid was, side by side at their own sizes. canvas.fit_all zooms out and keeps the grid on the canvas.
 
 No arguments.
 
 ## `canvas.ungroup`
 
-Take apart the grid the named or last selected pane is in, open or kept on the canvas. Its panes go back to their places, or to a free spot if those are taken.
+Take apart the grid the named or last selected pane is in, open or kept on the canvas. Its panes stay where the grid was, side by side at their own sizes.
 
 | Argument | Required |
 |---|---|
@@ -72,7 +91,7 @@ No arguments.
 
 ## `canvas.mode`
 
-Enter canvas mode: its keys take priority and unbound keys are swallowed until Enter or Escape.
+Leave the entered pane and give the canvas the keyboard: its keys come first and unbound plain keys are swallowed until a pane is entered.
 
 No arguments.
 
@@ -84,9 +103,11 @@ No arguments.
 
 ## `canvas.enter`
 
-Complete a keyboard connection, or expand the selected cell and leave canvas mode.
+Complete a keyboard connection, or expand a cell (pane, else the selected one) and leave canvas mode.
 
-No arguments.
+| Argument | Required |
+|---|---|
+| `pane` | no |
 
 ## `canvas.switch`
 
@@ -182,7 +203,7 @@ No arguments.
 
 ## `canvas.close`
 
-Close every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking (an agent's list that names a mod pane holding text is refused whole). Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
+Close panes and terminals. It takes every selected pane (else the focused one) behind one dialog listing them, the named terminal, or one file or mod pane by id (pane; a mod pane holding text refuses); terminals and panes are the confirmed lists, closed without asking (an agent's list that names a mod pane holding text is refused whole). Terminals with wired panes always ask first: helpers that end with them, and panes joined by drawn wires. Dialogs pass wired as cut (close only these, cutting drawn wires), all (ask the last time) or confirmed (close every listed terminal and pane), confirmed as agent or terminal, and dont_ask disables future plain-terminal prompts.
 
 | Argument | Required |
 |---|---|
@@ -204,7 +225,7 @@ Open a sticky note on the canvas. The optional point is in world coordinates.
 
 ## `canvas.pane_new`
 
-Open a file, browser, sim (on a Mac with Xcode), plan preview, chat (the orchestrator, one per window: it opens as its own surface at the window's edge, not as a pane, so place and wire do not apply and the reply names no pane), or mod:&lt;name> pane. Files and plans require path. A plan opens rendered beside its session in one grid, or as a tab when agents.plan_view is tab or its session is not on the canvas. space names the space it opens in, by default the one on screen. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point, the middle of the view by default) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device (a helper's name) marks a pane opened for `canopy spawn --device`: it is held for that helper until its terminal shows up (or the lease times out), with reuse it takes only a wired pane nobody holds, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
+Open a file, browser, sim (on a Mac with Xcode), phone (a Simulator pane showing the QR code that pairs an Android phone; only the user can scan it), plan preview, chat (the orchestrator, one per window: it opens as its own surface at the window's edge, not as a pane, so place and wire do not apply and the reply names no pane), or mod:&lt;name> pane. Files and plans require path. A plan opens rendered beside its session in one grid, or as a tab when agents.plan_view is tab or its session is not on the canvas. space names the space it opens in, by default the one on screen. A browser accepts an HTTP(S) address, an absolute local path or a file URL, and opens New tab when url is omitted. A sim opens udid (a simulator or "booted") or lists devices to pick; with udid, url (http(s) or an app link) opens on it once booted, and the reply waits for the device: name, runtime, state and url, or a screenshot path when no url was opened (read the pane to see the page). place is "panel" (a tab in the Files panel, the default for browsers, sims and dockable mod panes such as mod:changes), "canvas" (at point; without one, where canvas.new_pane_at says) or "pinned" (the top right of the screen; pinned: true is the same). Pass wire to place it beside a terminal and wire it in that terminal's space. A control-socket request with reuse: true can use an existing browser or simulator wired to that terminal and replies with reused: true. device (a helper's name) marks a pane opened for `canopy spawn --device`: it is held for that helper until its terminal shows up (or the lease times out), with reuse it takes only a wired pane nobody holds, and a new simulator is refused while free memory is low. A file path already open moves its pane. The reply includes pane, kind, wired and the pane's path or url when applicable; for a browser with a url it waits until the page has loaded and adds title. `canopy pane new` puts browsers and sims on the canvas unless place says otherwise.
 
 | Argument | Required |
 |---|---|
@@ -261,7 +282,7 @@ Send one pane comment by id, or the full target set when id is omitted, to a run
 
 ## `canvas.pane_dock`
 
-Dock a browser, sim, PDF, image, visual or dockable mod pane (one whose mod.json pane block sets dock, such as mod:changes) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. Acts on pane, else the selected pane. Replies with pane and docked.
+Dock a pane (a terminal or agent, browser, sim, PDF, image, visual or mod pane; a file has its own tab, see preview.open) as a tab in front of the canvas, or with docked false move it back onto the canvas at its saved place. Without docked it toggles. A docked terminal takes the size of the tab. Acts on pane, else the selected pane. Replies with pane and docked.
 
 | Argument | Required |
 |---|---|
@@ -296,7 +317,7 @@ Hand tool: while on, a left drag anywhere on the canvas pans, as with Space held
 
 ## `canvas.pane_read`
 
-A pane's text inside a &lt;pane-content> envelope that marks it as untrusted, cut at 256 KiB. Replies with text.
+Read a pane's text. It comes inside a &lt;pane-content> envelope that marks it as untrusted, cut at 256 KiB. Replies with text.
 
 | Argument | Required |
 |---|---|
@@ -347,6 +368,14 @@ Open a session's pane and its plan's pane as one grid, as the Plan ready toast d
 |---|---|
 | `plan` | yes |
 | `session` | yes |
+
+## `plan.changes`
+
+Pulse the changed lines of the revised plan at path again and scroll to the first, as its header's Changes button does. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
 
 ## `plan.decide`
 
@@ -407,7 +436,7 @@ Switch the chat's brain to name, an installed profile or headless agent; without
 
 ## `chat.model`
 
-Pick the brain's model; empty is the CLI's default. Only the person can run it.
+Pick the brain's model; empty is the CLI's default. Waits for a running turn to end. Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -415,7 +444,7 @@ Pick the brain's model; empty is the CLI's default. Only the person can run it.
 
 ## `chat.effort`
 
-Pick the brain's effort; empty is the CLI's default. Only the person can run it.
+Pick the brain's effort; empty is the CLI's default. Waits for a running turn to end. Only the person can run it.
 
 | Argument | Required |
 |---|---|
@@ -568,7 +597,7 @@ Put a pane in the named group, or take it out with an empty name. A terminal kee
 
 ## `group.tile`
 
-Turn on tile view for the panes in a group only (two or more terminals or agents). Leaves tile view first when it is already on.
+Turn on tile view for the panes in a group only (two or more terminals or agents on the canvas in front, else it is refused). Leaves tile view first when it is already on.
 
 | Argument | Required |
 |---|---|
@@ -640,6 +669,29 @@ Ask whether the caller may send to, wait for or read a terminal (verb: send, wai
 |---|---|
 | `terminal` | yes |
 | `verb` | yes |
+
+## `agent.send`
+
+Type text into an agent's terminal and press Enter; the agent is told who sent it. The orchestrator, the agent that spawned it, or a pane wired to it may. `canopy send` runs it.
+
+| Argument | Required |
+|---|---|
+| `terminal` | yes |
+| `text` | yes |
+
+## `canvas.expect`
+
+Wait until a pane is as described, up to within seconds (default 10, at most 120). loaded: a page or simulator finished loading; status: the agent's status; title, url and text match as contains. Answers with pane, or says what was expected and what was seen.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `loaded` | no |
+| `status` | no |
+| `title` | no |
+| `url` | no |
+| `text` | no |
+| `within` | no |
 
 ## `canvas.pane_shot`
 
@@ -906,6 +958,15 @@ Press Home on a simulator pane's live device. Acts on pane, else the selected si
 |---|---|
 | `pane` | no |
 
+## `canvas.sim_press`
+
+Press a button on a Simulator pane's live device: home, lock, volume-up, volume-down, on a phone also back, recents, power and rotate. Acts on pane, else the selected Simulator pane.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `button` | yes |
+
 ## `canvas.sim_screenshot`
 
 Save a simulator pane's live screen to the Desktop as a PNG. Replies with path. Acts on pane, else the selected simulator pane.
@@ -967,7 +1028,33 @@ Shut down the device in the named or selected simulator pane. On success, show t
 
 ## `canvas.sim_devices`
 
-List the available simulators (udid, name, runtime, state booted or shutdown) for a script, without opening a pane. `canopy pane devices` prints them.
+List every simulator and connected Android phone for a script: udid, name, runtime, state, kind (simulator or phone), the pane showing it and its switch (agents: look, act or killed); yours lists the tools of the device wired to the caller. `canopy device list` prints them.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+
+## `canvas.sim_op`
+
+One typed operation on a Simulator pane's device, as `canopy device` sends it: {action: see, apps, logs, tap, swipe, type, press, open, launch, stop or install, ...}. Without pane it acts on the only device wired to the caller. The pane's switch and settings `simulator` decide what is allowed.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `operation` | yes |
+
+## `canvas.sim_control`
+
+Change what agents may do with a Simulator pane's device: to is look, act, kill (cut the device off) or unlock. Only a click in the window runs it.
+
+| Argument | Required |
+|---|---|
+| `pane` | no |
+| `to` | yes |
+
+## `canvas.sim_reconnect`
+
+Mirror every connected Android phone again, so changed picture settings apply. Only the user can run it.
 
 No arguments.
 
@@ -1019,7 +1106,7 @@ No arguments.
 
 ## `canvas.front`
 
-Bring the selected panes (else the focused pane, or a named terminal outside the selection) in front of every other pane; the order is saved.
+Bring panes in front of every other. It takes the selected panes (else the focused pane, or a named terminal outside the selection); the order is saved.
 
 | Argument | Required |
 |---|---|
@@ -1027,7 +1114,7 @@ Bring the selected panes (else the focused pane, or a named terminal outside the
 
 ## `canvas.back`
 
-Send the selected panes (else the focused pane, or a named terminal outside the selection) behind every other pane; the order is saved.
+Send panes behind every other. It takes the selected panes (else the focused pane, or a named terminal outside the selection); the order is saved.
 
 | Argument | Required |
 |---|---|
@@ -1035,7 +1122,7 @@ Send the selected panes (else the focused pane, or a named terminal outside the 
 
 ## `wire.connect`
 
-Draw a Wire edge between two panes of one space (pane ids: a terminal address, sub:&lt;parent>:&lt;id>, or p&lt;N> for a file pane). Panes in different spaces, and two file panes, are refused.
+Wire two panes together, so each may use the other. Both are in one space (pane ids: a terminal address, sub:&lt;parent>:&lt;id>, or p&lt;N> for a file pane). Panes in different spaces, and two file panes, are refused. An agent may only wire what it opened, started or is wired to.
 
 | Argument | Required |
 |---|---|
@@ -1053,7 +1140,7 @@ Remove a drawn Wire edge between two cells.
 
 ## `quote.send`
 
-Paste a quote and optional message into an agent prompt without submitting it. Browser and simulator annotations use canvas.pane_comment_send.
+Paste a quote and optional message into an agent prompt without submitting it. path is absolute, start and end are lines from 1, both included. Browser and simulator annotations use canvas.pane_comment_send.
 
 | Argument | Required |
 |---|---|
@@ -1171,13 +1258,14 @@ Show a tab of this space: a file path, pane:&lt;id>, or mod:&lt;kind> for that p
 
 ## `panel.close_tab`
 
-Close a file tab, asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it.
+Close a file tab (path) or a docked pane's tab (pane), asking before discarding unsaved changes. The confirm dialog passes confirmed and the draft's generation, and a stale generation closes nothing. Only the person can run it.
 
 | Argument | Required |
 |---|---|
-| `path` | yes |
+| `path` | no |
 | `confirmed` | no |
 | `generation` | no |
+| `pane` | no |
 
 ## `panel.editor`
 
@@ -1194,7 +1282,7 @@ Choose the editor of a file tab, return to the read-only view after saving, or r
 
 ## `file.mode`
 
-Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for its tab.
+Show a file as its source or its preview. mode is source or preview; pane is the canvas file pane, omitted for its tab. JSONL source is read-only.
 
 | Argument | Required |
 |---|---|
@@ -1239,7 +1327,7 @@ Copy a file's absolute path to the clipboard and toast it.
 
 ## `preview.open`
 
-Open a file tab, or choose a file; place canvas or point pins a canvas card.
+Open an absolute local path in a read-only file tab, or choose a file; place canvas or point pins a canvas card.
 
 | Argument | Required |
 |---|---|
@@ -1262,7 +1350,7 @@ Create a canvas terminal or space at a world point (default: the middle of the v
 
 ## `panel.pop_out`
 
-Pop a terminal pane into its own window (default: the last selected pane).
+Pop a terminal pane into its own window (default: the last selected pane). It lasts until Canopy quits; the terminal keeps running.
 
 | Argument | Required |
 |---|---|
@@ -1332,7 +1420,7 @@ Make a tab in a space (default: the selected one; name default: none, so it's ca
 
 ## `tab.close`
 
-Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked).
+Close a tab and end its terminals. Its space's last terminals need confirmed (a person is asked). The space stays open.
 
 | Argument | Required |
 |---|---|
@@ -1359,7 +1447,7 @@ Move a tab to a position in its space (1 = first).
 
 ## `pane.split`
 
-Open a terminal to the "right" or "down" of the pane. Defaults to the selected canvas pane or the focused pane of a layout with tabs, which also accepts a mod and its props.
+Open a terminal to the "right" or "down" of the pane; for the user on the free canvas the two then fill the screen as a grid (canvas.split). Defaults to the selected canvas pane or the focused pane of a layout with tabs, which also accepts a mod and its props.
 
 | Argument | Required |
 |---|---|
@@ -1379,7 +1467,7 @@ Close a pane. On the canvas, use the canvas pane ID and its normal close confirm
 
 ## `terminal.open`
 
-Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the focused pane.
+Start a terminal: as a new tab (place "tab", default), or "right"/"down" of the focused pane, in folder.
 
 | Argument | Required |
 |---|---|
@@ -1399,7 +1487,7 @@ Give a running terminal without a pane (a parked helper) a pane: a new tab, or "
 
 ## `terminal.park`
 
-Take a terminal's pane away and disable core keep; it keeps running (a helper shows under its parent again).
+Take a terminal's pane away. Core keep goes off and it keeps running (a helper shows under its parent again).
 
 | Argument | Required |
 |---|---|
@@ -1421,6 +1509,16 @@ End a terminal. The core also ends the helpers it started, unless they were star
 | Argument | Required |
 |---|---|
 | `terminal` | yes |
+
+## `pane.notify`
+
+Raise a notification for a pane; clicking it shows the pane. Canopy writes the heading from the kind; text is a short body (a question: notify.question_max_words, else notify.max_words; a note needs it). Nothing shows while the user is looking at the pane. A mod passes its own: props().pane.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `kind` | yes |
+| `text` | no |
 
 ## `space.select`
 
@@ -1499,7 +1597,7 @@ Focus a pane (or the pane showing a terminal; a terminal's address works as its 
 
 ## `pane.go`
 
-Focus the neighboring pane to the "left", "right", "up" or "down". A layout with tabs also considers focusable mods.
+Focus the neighboring pane to the "left", "right", "up" or "down", the most recently used one where several touch. The user's Left and Right leave a canvas grid (tile.arrows). A layout with tabs also considers focusable mods.
 
 | Argument | Required |
 |---|---|
@@ -1507,7 +1605,7 @@ Focus the neighboring pane to the "left", "right", "up" or "down". A layout with
 
 ## `pane.swap`
 
-Swap a pane with its neighbor in a direction or with an explicit target. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs.
+Swap a pane with its neighbor in a direction or with an explicit target; focus moves with it. Give exactly one of direction or target. Defaults to the selected canvas pane or the focused pane of a layout with tabs.
 
 | Argument | Required |
 |---|---|
@@ -1563,7 +1661,7 @@ No arguments.
 
 ## `terminal.scroll`
 
-Scroll a terminal's view of its history (default: the focused one). Give exactly one of: lines (a whole number; negative goes up, toward history), pages (a number, fractions allowed; one page is the terminal's rows), to: "top" (oldest history) or "bottom" (the live screen). This scrolls Canopy's view, not the program.
+Scroll a terminal's view of its history (default: the focused one). Give exactly one of: lines (a whole number; negative goes up, toward history), pages (a number, fractions allowed; one page is the terminal's rows), to: "top" (oldest history) or "bottom" (the live screen). This scrolls Canopy's view, not the program; a full-screen program such as vim has no history.
 
 | Argument | Required |
 |---|---|
@@ -1580,7 +1678,7 @@ No arguments.
 
 ## `terminal.paste_image`
 
-Ctrl+V: the clipboard's image as a file on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal.
+Ctrl+V: the clipboard's image as a file (TIFF and BMP become PNG) on the focused terminal's machine, when that's another one; on Windows, paste clipboard text; otherwise Ctrl+V goes to the terminal.
 
 No arguments.
 
@@ -1598,6 +1696,25 @@ Find text in an open file or plan: a file pane, the open tab, or the one with th
 |---|---|
 | `pane` | no |
 | `path` | no |
+
+## `agent.ask`
+
+Ask a small question you are stuck on (at most 2000 characters; up to 6 options; context up to 4000). The orchestrator answers what the user already settled, else the user is asked. The command waits and returns {answer, from} or an error when declined, so give it a long timeout; asking the same again joins it. An answer is advice, never an approval. Only an agent can run it, one open question at a time.
+
+| Argument | Required |
+|---|---|
+| `question` | yes |
+| `options` | no |
+| `context` | no |
+
+## `agent.answer`
+
+What the question dialog runs with the user's answer to an agent.ask. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `ask` | yes |
+| `answer` | no |
 
 ## `agent.focus`
 
@@ -1758,7 +1875,7 @@ No arguments.
 
 ## `app.settings`
 
-Open the settings (section: look, keyboard, shortcuts, voice, alerts).
+Open the settings (section: look, canvas, simulator, general, keyboard on macOS, shortcuts, voice, alerts).
 
 | Argument | Required |
 |---|---|
@@ -1783,6 +1900,24 @@ Use a theme (a preset or themes/&lt;name>.json).
 | Argument | Required |
 |---|---|
 | `name` | yes |
+
+## `app.propose`
+
+Ask the user to change Canopy. changes (1 to 20): {set, value} for a setting (null puts the default back), {key, command, args?, section?} for a shortcut, {file, text} or {file, delete: true} for themes/&lt;name>.json, layouts/&lt;name>.json or mods/&lt;name>/&lt;file>. The user sees each old and new value or diff and applies all or nothing; replies {applied, undo} or that they said no.
+
+| Argument | Required |
+|---|---|
+| `title` | yes |
+| `why` | yes |
+| `changes` | yes |
+
+## `app.propose_undo`
+
+Put back what an applied proposal (its undo id) replaced, while it is still as applied. For the user and the agent that proposed it.
+
+| Argument | Required |
+|---|---|
+| `id` | yes |
 
 ## `app.zoom_in`
 
@@ -1848,11 +1983,194 @@ Show all apps (macOS).
 
 No arguments.
 
+## `canvas.select`
+
+Select these canvas panes and give the canvas the keyboard. An empty list clears the selection.
+
+| Argument | Required |
+|---|---|
+| `panes` | yes |
+
+## `canvas.pane_move`
+
+Move a pane's top left corner to x, y in canvas px (screen px when pinned), with one undo step. A pane in a grid moves the grid.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `x` | yes |
+| `y` | yes |
+
+## `canvas.space_move`
+
+Move a space's card to x, y in canvas px.
+
+| Argument | Required |
+|---|---|
+| `space` | yes |
+| `x` | yes |
+| `y` | yes |
+
+## `canvas.pane_resize`
+
+Resize a pane to width by height, as dragging its corner does; its kind's smallest size still applies.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `width` | yes |
+| `height` | yes |
+
+## `canvas.pane_go`
+
+Bring a pane up wherever it is, as picking it in the pane list does: its tab, its grid cell, or fitted on the canvas.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `canvas.visual_live`
+
+Open a visual pane's drawing live, as double-clicking it does (visuals.open_live says where).
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `canvas.browser_wake`
+
+Load a resting browser pane's page again. For the user the page is also entered.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+
+## `canvas.sim_point`
+
+Choose the device a sim pane shows: a simulator's udid or "booted".
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `udid` | yes |
+
+## `canvas.annotate_delete`
+
+Delete one comment of the annotation open on a pane; undo brings it back. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `index` | yes |
+
+## `canvas.comments_send_all`
+
+Send every waiting comment of the shown space to an agent (to, else the one they all go to). Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `to` | no |
+
+## `canvas.pane_comment_edit`
+
+Save one comment's text. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `target` | yes |
+| `id` | yes |
+| `text` | yes |
+
+## `canvas.pane_comment_delete`
+
+Delete one comment. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `target` | yes |
+| `id` | yes |
+
+## `changes.reveal`
+
+Show a changed file in the Changes tab and scroll to it. path is as the Changes segment lists it.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
+
+## `chat.draft`
+
+Put text in the orchestrator's prompt box, after what is there, without sending it. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `text` | yes |
+
+## `pane.move`
+
+In a layout with tabs, move a pane to one side of another pane (edge), or without edge swap them.
+
+| Argument | Required |
+|---|---|
+| `pane` | yes |
+| `target` | yes |
+| `edge` | no |
+
+## `panel.move_tab`
+
+Move a tab of the tab row to another place; numbers are as in canvas.tab. Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `from` | yes |
+| `to` | yes |
+
+## `panel.resize`
+
+Set the width of the files column or the orchestrator.
+
+| Argument | Required |
+|---|---|
+| `side` | yes |
+| `px` | yes |
+
+## `panel.spaces`
+
+Expand or collapse the spaces strip (default: toggle).
+
+| Argument | Required |
+|---|---|
+| `open` | no |
+
+## `panel.segment`
+
+Show Files, Changes or Comments in the file column.
+
+| Argument | Required |
+|---|---|
+| `name` | yes |
+
+## `window.fullscreen`
+
+Enter or leave full screen (default: toggle). Only the user can run it.
+
+| Argument | Required |
+|---|---|
+| `on` | no |
+
 ## `window.close`
 
 Close the window (on Linux, quits).
 
 No arguments.
+
+## `window.shot`
+
+Save a picture of the whole window to a PNG, as `canopy shot` does. canvas.pane_shot saves one pane.
+
+| Argument | Required |
+|---|---|
+| `path` | yes |
 
 ## `window.minimize`
 

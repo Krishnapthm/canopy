@@ -41,4 +41,4 @@ The agent reports its state to herdr-core. canopy shows **working** while the ag
 
 canopy is open source and written in Rust. It runs on macOS today. GPUI draws the window, libghostty-vt reads terminal output and QuickJS runs [mods](layouts-and-mods).
 
-[Browser panes](browser) use WebKit. canopy controls the [iOS simulator](simulator) through Xcode's `simctl` and uses Apple's Speech framework for [on-device dictation](voice).
+[Browser panes](browser) use WebKit. canopy controls the [iOS simulator](simulator) through Xcode's `simctl` and an Android phone through adb and scrcpy, and uses Apple's Speech framework for [on-device dictation](voice).

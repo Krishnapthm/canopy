@@ -6,7 +6,7 @@
 //! anything: keys, mods, menus and agents all run them.
 
 use gpui_base::FocusTrapElement as _;
-use crate::{canvas, hc::Core, notice};
+use crate::{canvas, caller::Source, hc::Core, notice};
 mod floats;
 mod chat_pane;
 mod chat_previews;
@@ -373,6 +373,11 @@ pub(crate) fn toast_json(t: &Toast) -> Value {
         if name == "chat.apply_now" { note["action"]["label"] = json!("Apply now"); }
         if name == "voice.download" { note["action"]["label"] = json!("Download"); }
         if name == "voice.setup" { note["action"]["label"] = json!("Open voice settings"); }
+        // Only its button undoes: a click elsewhere on the toast must not.
+        if name == "app.propose_undo" {
+            note["actions"] = json!([{"label": "Undo", "name": name, "args": args}]);
+            note.as_object_mut().map(|n| n.remove("action"));
+        }
         // A button of its own, shown on the closed toast too: a click elsewhere only opens the chat.
         if name == "chat.start_over" {
             note["actions"] = json!([{"label": "Start over", "name": name, "args": args}]);
@@ -466,8 +471,16 @@ pub struct AppWindow {
     agent_focused: Option<String>,
     /// A CLI of another build was already told.
     warned_build: bool,
+    /// `canopy run`: the last runs, and the `canvas.expect`s waiting to come true.
+    /// The finished run each terminal pane still shows (canvas_view/activity.rs).
+    activity: HashMap<String, canvas_view::activity::Activity>,
+    runs: canvas_view::Runs,
     /// Commands agents wait on the user's answer for, by dialog overlay id.
     asks: std::collections::HashMap<String, canvas_view::Ask>,
+    /// Questions not shown yet, oldest first: their overlay id and dialog.
+    ask_queue: std::collections::VecDeque<(String, Value)>,
+    /// Agents' own questions (`agent.ask`).
+    quiet: canvas_view::Quiet,
     /// Panes showing another terminal for now (pane → address), e.g. a sub-agent
     /// looked at in place of its parent. Not saved; the pane keeps its own.
     swapped: HashMap<String, String>,
@@ -668,6 +681,10 @@ impl AppWindow {
             agent_focused: None,
             warned_build: false,
             asks: Default::default(),
+            ask_queue: Default::default(),
+            quiet: Default::default(),
+            runs: Default::default(),
+            activity: Default::default(),
             swapped: HashMap::new(),
             float_drag: None,
             pane_drag: None,
@@ -802,7 +819,10 @@ impl AppWindow {
                 this.place_write = Some(t);
             }
         }));
-        cx.observe(&cx.entity(), |this, _, _| this.pane_rev += 1).detach();
+        cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
+            this.pane_rev += 1;
+            this.check_expects(window, cx);
+        }).detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if !window.is_window_active() {
                 this.close_menus(window, cx);
@@ -2529,6 +2549,12 @@ impl AppWindow {
                 live.insert(a.to_owned(), Value::Object(obj.clone()));
             }
         }
+        // A listing asked for before a terminal started does not know it yet; its own start brings another.
+        for (addr, record) in &self.live {
+            if record["starting"] == true && self.born.borrow().get(addr).is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+                live.entry(addr.clone()).or_insert_with(|| record.clone());
+            }
+        }
         let previous = std::mem::replace(&mut self.live, live);
         self.close_stale_asks(window, cx);
         self.closing_terminals.retain(|addr, completed| !*completed || self.live.contains_key(addr));
@@ -2569,8 +2595,8 @@ impl AppWindow {
                 && self.notice_labels.get(addr).map(String::as_str) != Some(label)
             {
                 self.notice_labels.insert(addr.clone(), label.to_owned());
-                // A sub-agent's hooks stay quiet; a note it chose to write is for the person.
-                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
+                // A sub-agent's hooks stay quiet; what it chose to send is for the person.
+                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.sent || n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
                     let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
                     notices.push((addr.clone(), notice, turn, visible.contains(addr) && self.window_active));
                 }
@@ -2607,8 +2633,10 @@ impl AppWindow {
                 self.snapshot_visuals(turned.into_iter().map(|(cwd, _)| cwd).collect(), window, cx);
             }
         }
-        self.notices.retain(|a, _| self.live.contains_key(a));
-        self.delivered.retain(|a, _| a == notice::CHAT || self.live.contains_key(a));
+        let panes = &self.canvas_state.doc.panes;
+        let known = |a: &String| self.live.contains_key(a) || a.strip_prefix(notice::PANE).is_some_and(|id| panes.iter().any(|p| p.id == id));
+        self.notices.retain(|a, _| known(a));
+        self.delivered.retain(|a, _| a == notice::CHAT || known(a));
         self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
         // Changes already made before Canopy started aren't news.
@@ -2758,14 +2786,60 @@ impl AppWindow {
         }
     }
 
-    /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
-    /// notification unless the person is looking at that agent (docs/site/content/notifications.md).
-    fn notice(&mut self, addr: &str, notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// `pane.notify`: a pane (a mod, or a terminal named by its pane) raises a typed notice.
+    fn pane_notify(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(pane), Some(kind)) = (Self::owned(a, "pane"), Self::arg(a, "kind").and_then(notice::Kind::parse)) else {
+            return self.fail("pane.notify needs a pane and a kind");
+        };
+        let text = match notice::check(kind, Self::arg(a, "text").unwrap_or_default(), &settings::get().notify) {
+            Ok(text) => text,
+            Err(error) => return self.fail(error),
+        };
+        let notice = notice::Notice { kind, turn: None, text, at: notice::now_ms(), sent: true };
+        let terminal = self.model.address_of(&pane).unwrap_or_else(|| pane.clone());
+        if self.live.contains_key(&terminal) {
+            let turn = self.live[&terminal].get("turn").and_then(Value::as_u64).unwrap_or(0);
+            let looking = self.window_active && self.visible_addresses().contains(&terminal);
+            self.chat_helper_notice(&terminal, kind, turn, window, cx);
+            self.notice(&terminal, notice, turn, looking, window, cx);
+        } else if let Some(found) = self.canvas_state.doc.panes.iter().find(|p| p.id == pane && p.boxed()) {
+            let looking = self.window_active && self.canvas_state.shows_pane(found) && self.pane_in_view(&pane);
+            self.notice(&format!("{}{pane}", notice::PANE), notice, 0, looking, window, cx);
+        } else {
+            self.fail(format!("no pane {pane:?}"));
+        }
+    }
+
+    /// Who a notice's heading names, and where they are; None when nothing on screen holds them.
+    fn notice_source(&self, addr: &str, sent: bool) -> Option<(String, Option<String>)> {
+        if let Some(id) = addr.strip_prefix(notice::PANE) {
+            let pane = self.canvas_state.doc.panes.iter().find(|p| p.id == id)?;
+            let place = pane.space.as_ref().and_then(|s| self.model.space(s)).map(|s| self.model.space_name(s, &self::home()));
+            let mut name = pane.mod_name().unwrap_or_else(|| pane.kind_name()).to_owned();
+            name[..1].make_ascii_uppercase();
+            return Some((name, place));
+        }
         // A sub-agent may have no pane of its own: it lives where its top agent does.
-        let Some(home) = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr))) else { return };
+        let home = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr)))?;
+        let name = self.live.get(addr)
+            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
+            .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
+            .unwrap_or_else(|| if sent { "A command".into() } else { "An agent".into() });
+        let place = self.model.space_of(&home).zip(self.model.tab_of(&home))
+            .map(|(p, c)| format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)));
+        Some((name, place))
+    }
+
+    /// A typed notice from a hook, `canopy notify` or a pane: sound, a settled tab coming back, and
+    /// one notification unless the person is looking at the sender (docs/site/content/notifications.md).
+    fn notice(&mut self, addr: &str, mut notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((name, place)) = self.notice_source(addr, notice.sent) else { return };
+        let cfg = &settings::get().notify;
+        // A label or a hook may carry more than the limit.
+        notice.text = notice.text.map(|t| notice::shorten(&t, notice.kind.max_words(cfg)));
         let event = notice::Event::Notice(notice.clone());
         let now = notice::now_ms();
-        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, &settings::get().notify);
+        let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, cfg);
         if decision == notice::Decision::Drop { return; }
         self.notices.entry(addr.to_owned()).or_default().record(&event, decision, turn, now);
         let needs_you = !matches!(notice.kind, notice::Kind::Finished | notice::Kind::Note);
@@ -2780,16 +2854,11 @@ impl AppWindow {
         }
         if decision == notice::Decision::Show { self.delivered.remove(addr); }
         if looking { return; }
-        let name = self.live.get(addr)
-            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
-            .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
-            .unwrap_or_else(|| "An agent".into());
-        let place = self.model.space_of(&home).zip(self.model.tab_of(&home))
-            .map(|(p, c)| format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)));
         let (title, level, body) = notice::copy(&notice, &name, place.as_deref());
+        let (command, args) = notice::jump(addr);
         let notification = json!({
             "title": title, "body": body, "level": level,
-            "action": { "name": "agent.focus", "args": { "terminal": addr } },
+            "action": { "name": command, "args": args },
         });
         self.deliver(addr, notification, decision == notice::Decision::Replace, window, cx);
     }
@@ -3066,7 +3135,9 @@ impl AppWindow {
         let argv = argv.unwrap_or_default();
         let size = self.spawn_size.take().or(size);
         self.require_document(on)?;
-        let labels = json!({ "herdr.space": crate::mirror::local(space, on), "herdr.tab": crate::mirror::local(ctx, on), "herdr.seen": "0" });
+        let mut labels = json!({ "herdr.space": crate::mirror::local(space, on), "herdr.tab": crate::mirror::local(ctx, on), "herdr.seen": "0" });
+        // The core knows no parent for a terminal the window starts, so an agent's is labelled.
+        if let Some((agent, _)) = self.lease_agent().filter(|_| on.is_none()) { labels[canvas_view::STARTER] = json!(agent); }
         let (addr, cwd) = run_following_folder(cwd, follow, on, |cwd| match self.core.run(argv.clone(), cwd.clone(), labels.clone(), on, size, crate::terminal::initial_display(window)) {
             // An agent on a machine without `sh` (Windows): in its PowerShell instead.
             Err(e) if on.is_some() && argv.first().map(String::as_str) == Some("sh") && format!("{e:#}").contains("not found") => {
@@ -3076,6 +3147,8 @@ impl AppWindow {
         })
         .map_err(|e| format!("cannot start a terminal: {e:#}"))?;
         self.born.borrow_mut().insert(addr.clone(), Instant::now());
+        // Known at once, with whose it is: the next request may name it before the core lists it.
+        self.live.entry(addr.clone()).or_insert_with(|| json!({"address": addr, "state": "live", "starting": true, "labels": labels}));
         // Follow the launch folder until the first live folder report arrives.
         if !cwd.is_empty() {
             self.cwds.insert(addr.clone(), cwd.clone());
@@ -3663,12 +3736,15 @@ impl AppWindow {
     fn dispatch(&mut self, name: &str, a: &Value, person: bool, window: &mut Window, cx: &mut Context<Self>) {
         let active_ctx = self.model.active_tab().map(|c| c.id.clone());
         match name {
+            name if canvas_view::ui_commands::NAMES.contains(&name) => self.ui_command(name, a, person, window, cx),
             "panel.close" | "canvas.tab" if !person && self.canvas_state.file_path().is_some_and(|path| self.canvas_state.dirty.contains_key(path)) => {
                 return self.fail("Save or discard the open Source draft first.");
             }
             "canvas.zoom_in" | "canvas.zoom_out" | "canvas.zoom_reset" | "canvas.fit" | "canvas.fit_all" | "panel.close" | "view.agents" | "view.all" | "view.terminals" => { self.canvas_command(name, window, cx); }
             "canvas.mode" | "canvas.leave" | "canvas.enter" | "canvas.go" | "canvas.space" | "canvas.switch" | "canvas.home" | "canvas.select_all" | "canvas.connect" | "canvas.nudge" | "canvas.new" | "canvas.agents" => return self.canvas_keyboard(name, a, person, window, cx),
             "canvas.arrange" => self.arrange_canvas(a, window, cx),
+            "canvas.expect" => self.expect(a, window, cx),
+            "ui.look" | "ui.press" => self.ui_test_command(name, a, window, cx),
             "canvas.tab" => {
                 let n = a["index"].as_u64().unwrap_or(0) as usize;
                 // A number key without a tab does nothing; an agent hears about it.
@@ -3677,7 +3753,12 @@ impl AppWindow {
             "canvas.tile" => self.group_panes(window, cx),
             "canvas.ungroup" => self.ungroup(a, window, cx),
             "canvas.pane_lease" | "canvas.pane_release" | "verify.report" => self.verify_command(name, a, window, cx),
-            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
+            "agent.ask" => self.agent_ask(a, window, cx),
+            "agent.answer" => {
+                if person { self.agent_answer(a, window, cx) } else { self.fail("only the user can answer an agent's question") }
+            }
+            "canvas.pane_list" | "group.set" | "group.tile" | "orchestrator.set" | "orchestrator.clear" | "orchestrator.run" | "config.get" | "config.set" | "agent.changes" | "agent.stop" | "agent.send" | "agent.check" => self.orchestrator_command(name, a, person, window, cx),
+            "app.propose" | "app.propose_undo" => self.propose_command(name, a, window, cx),
             "chat.hello" | "chat.send" | "chat.stop" | "chat.approve" | "chat.brain" | "chat.model" | "chat.effort" | "chat.project" | "chat.start_over" | "chat.terminal" | "chat.apply_now" | "chat.memory" | "chat.instructions" | "chat.api_key" | "chat.api_key_remove" | "chat.undo" | "chat.answer" | "chat.toggle" => {
                 if person { self.chat_command(name, a, window, cx) } else { self.fail("only the person can use the chat") }
             }
@@ -3714,6 +3795,7 @@ impl AppWindow {
             "canvas.pane_new" | "canvas.pane_set" | "canvas.pane_read" | "canvas.pane_shot" | "canvas.pane_open" | "canvas.pane_pin" | "canvas.pane_dock" | "canvas.pane_comment_add" | "canvas.pane_comment_send" | "canvas.pane_comment_target" | "canvas.comments_target" => self.pane_command(name, a, person, window, cx),
             "plan.show" => self.plan_show(a, person, window, cx),
             "plan.decide" => self.plan_decide(a, person, window, cx),
+            "plan.changes" => self.plan_changes(a, person, cx),
             "quote.send" => self.quote_send(a, person, window, cx),
             "canvas.browser_annotate" | "canvas.sim_annotate" | "canvas.annotate_send" | "canvas.annotate_action" => self.annotation_command(name, a, window, cx),
             "canvas.browser_back" | "canvas.browser_forward" | "canvas.browser_reload" | "canvas.browser_home" | "canvas.browser_pick" | "canvas.browser_shot" | "canvas.browser_external"
@@ -3774,7 +3856,10 @@ impl AppWindow {
             }
             "panel.close_tab" => {
                 if !person { return self.fail("only the person can close a file tab"); }
-                if let Some(path) = a["path"].as_str() {
+                if let Some(id) = a["pane"].as_str() {
+                    let Some(tab) = self.canvas_state.doc.panel.tabs.iter().find(|saved| saved.pane_id().is_some_and(|p| p == id)).cloned() else { return self.fail(format!("pane {id} has no tab")) };
+                    self.close_panel_tab(&tab, window, cx);
+                } else if let Some(path) = a["path"].as_str() {
                     let tab = canvas::PanelTab::doc(path.to_owned());
                     let state = &mut self.canvas_state;
                     let Some(saved) = state.doc.panel.tabs.iter().find(|saved| **saved == tab).cloned() else { return };
@@ -3968,6 +4053,11 @@ impl AppWindow {
             "tab.rename" => {
                 let Some(id) = Self::owned(a, "id").or(active_ctx) else { return self.fail("no tab to rename") };
                 let Some(name) = Self::arg(a, "name") else { return self.fail("tab.rename needs name (empty: its number)") };
+                // A terminal or pane id names the tab it is in.
+                let id = match self.model.tab(&id) {
+                    Some(_) => id,
+                    None => self.model.tab_of(&self.model.pane_of(&id).unwrap_or_else(|| id.clone())).map_or(id, |t| t.id.clone()),
+                };
                 let Some(c) = self.model.tab_mut(&id) else { return self.fail(format!("no tab {id:?}")) };
                 c.name = name.trim().to_owned();
             }
@@ -4234,6 +4324,7 @@ impl AppWindow {
                     self.fail(error);
                 }
             }
+            "pane.notify" => self.pane_notify(a, window, cx),
             // ---- agents
             "agent.focus" => {
                 let t = Self::arg(a, "terminal").unwrap_or_default().to_owned();
@@ -4450,6 +4541,12 @@ impl AppWindow {
             "app.update_check" => self.check_for_update(true, window, cx),
             "app.update" => if person { self.update_now(a, window, cx) } else { self.fail("only the person can update Canopy") },
             "app.quit" => cx.quit(),
+            "window.shot" => {
+                if self.shows_phone() { return self.fail("the window shows a real phone. Use canopy device see for a phone wired to you, or ask the user for a screenshot"); }
+                let path = Self::arg(a, "path").unwrap_or_default();
+                let saved = crate::control::save_shot(window, std::path::Path::new(path));
+                self.answer(saved.map(|()| json!({ "path": path })).map_err(|e| format!("cannot save screenshot: {e:#}")));
+            }
             "window.close" | "window.minimize" | "window.maximize" => return self.window_command(name, window, cx),
             // Hiding apps is macOS's (bound natively there).
             "app.hide" | "app.hide_others" | "app.show_all" => return,
@@ -4818,7 +4915,9 @@ impl AppWindow {
             }
             let o = self.overlays.remove(i);
             // A question closed without a yes is a no.
-            if let Some(ask) = self.asks.remove(&o.id) { self.answer_ask(ask, None, window, cx); }
+            if let Some(ask) = self.asks.remove(&o.id) { self.ask_closed(ask, window, cx); }
+            // After this one is gone.
+            if !self.ask_queue.is_empty() { cx.defer_in(window, Self::show_next_ask); }
             if self.win_drag.as_ref().is_some_and(|d| d.id == o.id) {
                 self.win_drag = None;
             }
@@ -4927,15 +5026,47 @@ impl AppWindow {
                 }
             }
             Request::Tell(tell) => self.tell(tell, window, cx),
-            Request::Control { cmd, reply } => {
+            Request::Unread(terminal) => self.quiet.unread(&terminal),
+            Request::Control { cmd, from, reply } => {
                 self.held_reply = Some(reply);
-                let answer = self.control(cmd, window, cx);
+                let source = self.source(from.as_deref(), cmd["caller"].as_str().filter(|c| !c.is_empty()));
+                let answer = self.control(cmd, source, window, cx);
                 if let Some(reply) = self.held_reply.take() { let _ = reply.send(answer); }
             }
         }
     }
 
-    fn control(&mut self, cmd: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+    /// Who sent a request: the terminal nearest above the calling process, and whether an agent
+    /// runs in it or started it. `claimed` counts only where the system cannot tell (`None`).
+    fn source(&self, from: Option<&[u32]>, claimed: Option<&str>) -> Source {
+        let runs = |pid: u32| self.live.iter().find(|(id, r)| !id.contains('/') && r["state"] != "finished" && r["pid"].as_u64() == Some(pid.into())).map(|(id, _)| id.as_str());
+        let terminal = match from {
+            Some(pids) => pids.iter().find_map(|pid| runs(*pid)),
+            None if claimed.is_none() => return Source::User(None),
+            None => claimed,
+        };
+        let Some(terminal) = terminal else {
+            return if crate::caller::test_home() { Source::User(None) } else { Source::Unknown };
+        };
+        let mut at = terminal;
+        for _ in 0..64 {
+            // Its parent is gone, so what started this shell is not known.
+            let Some(record) = self.live.get(at) else { return Source::Unknown };
+            if canvas_view::is_agent(record) { return Source::Agent(at.to_owned()); }
+            match canvas_view::started_by(record) {
+                Some(starter) => at = starter,
+                None => return Source::User(Some(terminal.to_owned())),
+            }
+        }
+        Source::Unknown
+    }
+
+    fn control(&mut self, mut cmd: Value, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        // `canopy shot` shows every pane at once: a command like any other, so an agent asks first.
+        if let Some(path) = cmd.get("shot").cloned() {
+            cmd["do"] = json!("window.shot");
+            cmd["args"] = json!({ "path": path });
+        }
         // A second launch (`raise`) is a plain socket write; every CLI request names its build.
         if cmd.get("raise").is_none()
             && let Some(other) = crate::control::other_build(cmd.get("build").and_then(Value::as_str))
@@ -4944,9 +5075,37 @@ impl AppWindow {
             let body = format!("It is {other}; this window is {}. Reinstall or restart so both match.", crate::control::shown_build(crate::control::build()));
             self.toast(Toast { title: "The canopy command is another build".into(), body: Some(body), level: Level::Warning, action: None }, window, cx);
         }
+        // `canopy test` asks first, and runs nothing anywhere else.
+        if cmd.get("test_home").is_some() { return json!({ "test_home": crate::caller::test_home() }); }
         if let Some(terminal) = cmd.get("ping").and_then(Value::as_str) {
             return json!({ "live": self.live.contains_key(terminal) });
         }
+        // What any process may ask: nothing about the user's panes, and nothing that changes one.
+        let safe = ["commands", "raise", "status"].iter().any(|k| cmd.get(*k).is_some()) && cmd.get("ls").is_none();
+        if source == Source::Unknown && cmd.get("do").is_none() && !safe { return json!({ "error": canvas_view::UNKNOWN_CALLER }); }
+        // `canopy run` (control.rs): the check before a list runs, its result, and reading it back.
+        if let Some(steps) = cmd.get("run_check") {
+            if cmd.get("test").is_some() && !crate::caller::test_home() {
+                return json!({"problems": ["canopy test only runs in a window on a test home"]});
+            }
+            let script = cmd.get("script");
+            let plan = self.run_check(steps, &source, script);
+            let begins = plan["run"].is_string() && script.is_none_or(|s| s["run"].is_null());
+            if let Source::Agent(terminal) = &source && begins { self.run_activity(terminal, None, window, cx); }
+            return plan;
+        }
+        if let Some(result) = cmd.get("run_record") {
+            let kept = self.run_record(result, &source);
+            // A script's steps come one at a time, then an empty list ends it: it shows once, whole.
+            let ended = result["steps"].as_array().is_some_and(Vec::is_empty);
+            let shown = match cmd.get("script") {
+                None => Some(result.clone()),
+                Some(_) => ended.then(|| self.run_show(result["run"].as_str().unwrap_or_default(), &source)),
+            };
+            if let (Source::Agent(terminal), Some(shown)) = (&source, shown) { self.run_activity(terminal, Some(&shown), window, cx); }
+            return kept;
+        }
+        if let Some(id) = cmd.get("run_show").and_then(Value::as_str) { return self.run_show(id, &source); }
         if let Some(name) = cmd.get("do").and_then(Value::as_str) {
             // Before any gate: each checks the command and arguments that will run.
             let (name, args) = match crate::commands::resolve(name, cmd.get("args").cloned().unwrap_or(Value::Null)) {
@@ -4954,23 +5113,16 @@ impl AppWindow {
                 Err(error) => return json!({ "error": error }),
             };
             let name = name.as_str();
-            // An agent's request names its terminal; no caller is the person at the window.
-            let caller = cmd.get("caller").and_then(Value::as_str).filter(|c| !c.is_empty());
-            if let Some(caller) = caller
-                && let Some(refused) = self.gate(caller, name, &args, window, cx)
-            {
-                return refused;
-            }
-            self.control_caller = caller.map(str::to_owned);
-            let reply = self.lease_gate(name, &args, window, cx).unwrap_or_else(|| self.run_as(name, args.clone(), false, window, cx));
+            let stopped = match &source {
+                Source::User(_) => None,
+                Source::Agent(caller) => self.gate(caller, name, &args, window, cx),
+                Source::Unknown => Some(self.gate_unknown(name, args.clone(), window, cx)),
+            };
+            if let Some(stopped) = stopped { return stopped; }
+            self.control_caller = source.terminal().map(str::to_owned);
+            let reply = self.run_checked(name, args, window, cx);
             self.control_caller = None;
             return reply;
-        }
-        if let Some(path) = cmd.get("shot").and_then(Value::as_str) {
-            return match crate::control::save_shot(window, std::path::Path::new(path)) {
-                Ok(()) => json!({ "path": path }),
-                Err(error) => json!({ "error": format!("cannot save screenshot: {error:#}") }),
-            };
         }
         if cmd.get("commands").is_some() {
             return crate::commands::listing();
@@ -6020,7 +6172,7 @@ fn sized(slot: Div, n: &Node, axis: Axis, total_weight: f32) -> Div {
 }
 
 /// What a terminal runs now (core's `foreground`), else what it started with.
-fn running_argv(rec: &serde_json::Map<String, Value>) -> Option<&Value> {
+pub(crate) fn running_argv(rec: &serde_json::Map<String, Value>) -> Option<&Value> {
     rec.get("foreground").and_then(|f| f.get("argv")).filter(|a| a.as_array().is_some_and(|a| !a.is_empty())).or_else(|| rec.get("argv"))
 }
 
@@ -7056,7 +7208,12 @@ mod tests {
     /// Runs `window::tests::<name>` alone in a test process of its own, on a
     /// fresh app home: a window takes process-wide things (the app home, the
     /// mods' request channel) that tests beside it would otherwise share.
-    pub(super) fn in_own_process(name: &str) {
+    pub(super) fn in_own_process(name: &str) { run_alone(name, &[]); }
+
+    /// [`in_own_process`] on a home the window takes for a test home (`caller::test_home`).
+    pub(super) fn in_test_home(name: &str) { run_alone(name, &[("CANOPY_TEST_HOME", "1")]); }
+
+    fn run_alone(name: &str, envs: &[(&str, &str)]) {
         // A counter, not the test name: macOS caps socket paths at 104 bytes and
         // the home holds canopy.sock under an already long temp dir.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -7071,6 +7228,7 @@ mod tests {
             .env("CANOPY_HOME", &home)
             .envs([("HOME", &user), ("USERPROFILE", &user)])
             .env("HERDR_TEST_WINDOW", name)
+            .envs(envs.iter().copied())
             .output()
             .unwrap();
         let _ = std::fs::remove_dir_all(&home);
@@ -7535,6 +7693,42 @@ export default class Probe extends View {
         });
     }
 
+    #[test]
+    fn panes_and_programs_raise_the_same_notice() {
+        in_own_process("pane_notices");
+    }
+
+    #[gpui::test]
+    fn pane_notices(cx: &mut TestAppContext) {
+        use serde_json::json;
+        if !running_alone("pane_notices") { return; }
+        let (view, cx) = open_window(cx, "neighbor", "", json!({"id":"root", "type":"block", "content":{"mod":"neighbor"}}));
+        view.update_in(cx, |this, window, cx| {
+            this.listed_once = true;
+            this.model.add_space("s1", "", "/tmp", crate::model::Tab::new("a", "", "pa", "t1"));
+            this.model.add_space("s2", "", "/tmp", crate::model::Tab::new("c", "", "pc", "t3"));
+            this.live.insert("t3".into(), json!({"state": "live", "pid": 3}));
+            let note = this.run_as("canvas.pane_new", json!({"kind":"mod:note"}), true, window, cx)["pane"].as_str().unwrap().to_owned();
+            // Looked at, nothing would show.
+            this.window_active = false;
+            let shown = |this: &super::AppWindow| -> Vec<serde_json::Value> {
+                this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
+                    .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props.clone()).collect()
+            };
+            for (pane, kind, text) in [("pc", "failed", "Build broke"), (note.as_str(), "finished", "")] {
+                let reply = this.run_as("pane.notify", json!({"pane": pane, "kind": kind, "text": text}), false, window, cx);
+                assert_eq!(reply.get("error"), None, "{reply}");
+            }
+            let toasts = shown(this);
+            assert_eq!((&toasts[0]["title"], &toasts[0]["body"]), (&json!("A command stopped with an error"), &json!("Build broke")));
+            assert_eq!(toasts[0]["action"], json!({"name": "agent.focus", "args": {"terminal": "t3"}}));
+            assert_eq!(toasts[1]["title"], "Note finished");
+            assert_eq!(toasts[1]["action"], json!({"name": "pane.focus", "args": {"pane": note}}));
+            assert!(this.run_as("pane.notify", json!({"pane": "nope", "kind": "failed"}), false, window, cx)["error"].is_string());
+            assert!(this.run_as("pane.notify", json!({"pane": "pc", "kind": "note"}), false, window, cx)["error"].is_string());
+        });
+    }
+
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn notifications_replace_wait_and_carry_a_helpers_note() {
@@ -7557,7 +7751,7 @@ export default class Probe extends View {
             this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
                 .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props["title"].as_str().unwrap_or_default().to_owned()).collect()
         };
-        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1 };
+        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1, sent: false };
         view.update_in(cx, |this, window, cx| {
             this.listed_once = true;
             this.window_active = false;
@@ -7568,12 +7762,12 @@ export default class Probe extends View {
             this.live.insert("t2".into(), json!({"state": "live", "pid": 2, "parent": "t1", "labels": label(&notice(Kind::Note, Some("Blocked: no key")))}));
             this.live.insert("t4".into(), json!({"state": "live", "pid": 4, "parent": "t1", "labels": label(&notice(Kind::Finished, None))}));
             this.tend_terminals(false, window, cx);
-            assert_eq!(toasts(this), ["Blocked: no key"], "a helper's note shows, its hooks stay quiet");
+            assert_eq!(toasts(this), ["An agent has a note"], "a helper's note shows, its hooks stay quiet");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
 
             this.notice("t1", notice(Kind::Finished, None), 1, false, window, cx);
             this.notice("t1", notice(Kind::Note, Some("Login fix done")), 1, false, window, cx);
-            assert_eq!(toasts(this), ["Login fix done"], "one event, one toast");
+            assert_eq!(toasts(this), ["An agent has a note"], "one event, one toast");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
         });
 

@@ -164,11 +164,12 @@ fn tile_keeps_the_given_order_and_lines_cards_along_the_bottom() {
 }
 
 #[test]
-fn free_spot_skips_occupied() {
-    assert_eq!(
-        free_spot([0., 0., 960., 640.], &[[24., 24., 160., 36.]], [160., 36.]),
-        [232., 24., 160., 36.]
-    );
+fn nearest_spot_takes_the_closest_free_side() {
+    assert_eq!(nearest_spot([500., 0.], [160., 36.], &[[0., 0., 160., 36.]]), [500., 0.], "free: kept");
+    assert_eq!(nearest_spot([10., 4.], [160., 36.], &[[0., 0., 160., 36.]]), [10., 36.], "below is nearest");
+    assert_eq!(nearest_spot([-140., 0.], [160., 36.], &[[0., 0., 160., 36.]]), [-160., 0.], "left, not only right");
+    let wall = [[0., -1000., 100., 2000.], [260., -1000., 100., 2000.]];
+    assert_eq!(nearest_spot([90., 0.], [160., 36.], &wall), [100., 0.], "a gap just wide enough");
 }
 
 #[test]
@@ -300,7 +301,7 @@ fn traits_keep_the_sizes_the_app_used() {
     assert_eq!(<[f32; 2]>::from(traits(&Kind::Pdf { path: String::new(), highlights: vec![] }).default), [560., 720.]);
     assert_eq!(<[f32; 2]>::from(traits(&unknown).default), [320., 240.]);
     assert_eq!((header_height(&browser), header_height(&unknown), header_height(&file)), (40., 40., 40.));
-    assert_eq!((traits(&terminal).content, traits(&browser).dockable, traits(&file).dockable), (Content::Grid, true, false));
+    assert_eq!((traits(&terminal).content, traits(&browser).tabs, traits(&file).tabs), (Content::Grid, super::TabUse::Default, super::TabUse::File));
 }
 
 #[test]

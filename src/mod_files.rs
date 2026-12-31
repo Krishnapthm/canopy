@@ -99,12 +99,21 @@ pub(crate) fn write(path: &Path, text: &str, expected: Option<&str>) -> Result<(
     result
 }
 
+/// Runs file work off the UI thread. In tests it runs here: GPUI's test executor refuses a wake
+/// from a thread of its own, and a headless test opens dialogs that read files (ui_test.rs).
+fn off_thread(work: impl FnOnce() + Send + 'static) {
+    #[cfg(test)]
+    work();
+    #[cfg(not(test))]
+    std::thread::spawn(work);
+}
+
 /// Reads off the UI thread: the text, or null when absent.
 pub fn read_with(
     read: impl FnOnce() -> Result<Option<String>, String> + Send + 'static,
 ) -> impl std::future::Future<Output = Result<HostValue, HostError>> + Send {
     let (tx, rx) = async_channel::bounded(1);
-    std::thread::spawn(move || {
+    off_thread(move || {
         let _ = tx.send_blocking(read());
     });
     async move {
@@ -123,7 +132,7 @@ pub fn write_text(
     expected: Option<String>,
 ) -> impl std::future::Future<Output = Result<HostValue, HostError>> + Send {
     let (tx, rx) = async_channel::bounded(1);
-    std::thread::spawn(move || {
+    off_thread(move || {
         let _ = tx.send_blocking(write(Path::new(&path), &text, expected.as_deref()));
     });
     async move {

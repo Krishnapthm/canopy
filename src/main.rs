@@ -32,6 +32,9 @@ mod mirror_sync;
 mod panes;
 mod plan_review;
 mod secret;
+mod android;
+mod device;
+mod device_cli;
 mod sim;
 #[cfg(target_os = "macos")]
 mod sim_live;
@@ -52,6 +55,7 @@ mod macos_check;
 mod mods;
 mod mod_files;
 mod process_cwd;
+mod propose;
 mod orch_cli;
 mod orchestrator;
 mod runtime;
@@ -63,6 +67,7 @@ mod work_hook;
 mod programs;
 mod quick_command;
 mod remote_shell;
+mod run;
 mod settings;
 mod setup;
 mod notice;
@@ -89,10 +94,13 @@ Usage:
   canopy ls                     spaces, their tabs and terminals, in the open window
   canopy ping                   report whether this terminal can reach its Canopy window by exit code
   canopy do <command> [args]    run a command: --name api --argv '[\"pi\"]', or one JSON object
+  canopy run [steps.json]       run a JSON list of steps in one go (stdin without a file); --js [script.js] runs a script; --show <run> prints one
+  canopy test <file|folder>...  run each run file against a window on a test home; exit 1 when one fails
+  canopy find <words...>        the commands that match, with their arguments
   canopy commands [--tools]     every command, its arguments, what it does (--tools: what an API brain's model is given)
   canopy status                 what the window shows, and any errors
   canopy shot [file.png]        save the last window frame (default: canopy-shot.png)
-  canopy hook session-end|wire|work|idle|notify|plan claude  report a session hook (JSON on stdin, best effort)
+  canopy hook session-end|wire|status|work|idle|visual|notify|plan claude|codex  report a session hook (JSON on stdin, best effort)
   canopy wire                   who you are, and the peers and panes wired to you
   canopy pane new file <path> [--wire|--no-wire] | read|shot|close <pane> | open <pane> <target>  canvas panes; auto-wired to caller
   canopy pane new browser <url> [--wire|--no-wire] | new sim [<device>] [--url <url>] [--wire|--no-wire]  reuse wired panes; --fresh or --place panel|canvas|pinned opens a separate pane
@@ -106,10 +114,11 @@ Usage:
   canopy send <terminal> <text>  message an agent, tier-checked (raw hc is not); with no window, only your parent
   canopy wait <terminal>        wait on an agent, tier-checked
   canopy read <terminal> [--lines <n>]  read an agent's output, tier-checked
-  canopy pane devices           the available iOS simulators: udid, name, runtime, state
+  canopy pane devices           the available simulators and phones: udid, name, runtime, state
+  canopy device list | tools | see | tap | swipe | type | press | open | launch | stop | install | apps | logs   use the simulator or Android phone wired to you
   canopy pane lease <pane> | release <pane>  hold a simulator or browser pane so no other agent drives it; give it back
   canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps \"<repro>\"]  report a check with evidence to the chat
-  canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
+  canopy notify [--kind question|permission|finished|usage|failed|note] [\"<text>\"]  notify the person: a task done, or you are blocked
   canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]|browser[:<url>]] [-- <message>]  start an agent beside this one, wired to it (--device: and leasing it a device)
   canopy visual ls [<name>] | show <name> [<version>] | check <name> | restore <name> <version>  list, open, check or bring back what agents drew in .canopy/visuals
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in a tab, else your editor
@@ -203,6 +212,10 @@ fn main() {
         std::process::exit(orch_cli::cli(&args[1..]));
     }
     if args.get(1).is_some_and(|s| s == "pane") { std::process::exit(panes::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "run") { std::process::exit(run::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "test") { std::process::exit(run::test::cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "find") { std::process::exit(run::find_cli(&args[2..])); }
+    if args.get(1).is_some_and(|s| s == "device") { std::process::exit(device_cli::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "verify") { std::process::exit(verify::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "update") { std::process::exit(update::cli(&args[2..])); }
     if args.get(1).is_some_and(|s| s == "skill") { std::process::exit(skill::cli(&args[2..])); }

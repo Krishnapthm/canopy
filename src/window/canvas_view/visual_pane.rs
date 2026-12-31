@@ -161,7 +161,7 @@ impl AppWindow {
         if card.page().is_none() && still.is_some() && let Some(target) = target(path) {
             return div().size_full().child(self.image_body(card, path, target, cx))
                 .capture_any_mouse_down(cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    if e.button == MouseButton::Left && e.click_count == 2 { this.go_live(&id, window, cx); }
+                    if e.button == MouseButton::Left && e.click_count == 2 { this.run("canvas.visual_live", json!({"pane": id}), window, cx); }
                 }))
                 .into_any_element();
         }
@@ -172,7 +172,7 @@ impl AppWindow {
                 None => div().text_color(c("muted-foreground")).child("Drawing…").into_any_element(),
             })
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                if e.click_count == 2 { this.go_live(&id, window, cx); }
+                if e.click_count == 2 { this.run("canvas.visual_live", json!({"pane": id}), window, cx); }
             }))
             .into_any_element();
         // Comments kept from an annotation stay on the still.

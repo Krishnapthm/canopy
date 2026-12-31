@@ -67,13 +67,13 @@ Settings for the whole app are under `[app]` in `config.toml`.
 | Key | Default | What it does |
 | --- | --- | --- |
 | `zoom` | `1.0` | Whole app scale (0.5..3). |
-| `run_in_background` | unset | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
+| `run_in_background` | `false` | On macOS, keep a Canopy Dock tile after Quit while terminals run. The menu bar icon shows whenever Canopy is open. |
 | `desktop_notifications` | `true` | Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background. |
 | `sounds` | `{ enabled = true }` | Attention sounds: enabled, done and blocked file overrides. |
 | `layout` | `"docked"` | The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/. |
-| `core` | unset | Core binary override, read at startup. |
+| `core` | unset | Core binary override, read at startup. Unset: PATH, the login shell's PATH, then the usual install folders. |
 | `ui_font` | unset | Panel font where the layout leaves it unset. |
-| `option_as_alt` | unset | macOS Option behavior: auto, off, on, left, right. |
+| `option_as_alt` | `"auto"` | macOS Option key in terminals: auto (Alt on US, US International, ABC and ABC-India layouts, else types characters), on, off, or only the left or right key. |
 
 <!-- /settings -->
 
@@ -83,8 +83,8 @@ These settings are under `[theme]` in `config.toml`.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `appearance` | unset | Follow system appearance, or force light or dark. |
+| `appearance` | `"system"` | Follow system appearance, or force light or dark. |
 | `name` | unset | Theme name or light/dark names; unset follows the layout. |
-| `colors` | unset | Theme color overrides by name. |
+| `colors` | `{}` | Theme color overrides by name. |
 
 <!-- /settings -->

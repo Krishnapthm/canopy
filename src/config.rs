@@ -186,7 +186,7 @@ const BRAINS_HELP: &str = r#"
 /// The file a fresh install gets: every section, every setting with its help and default,
 /// commented out, so the defaults can change in later versions.
 pub fn template() -> String {
-    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    let defaults = crate::settings::defaults();
     let mut sections: Vec<&str> = vec![];
     for spec in SPECS { if !sections.contains(&spec.section) { sections.push(spec.section); } }
     // Top-level keys must come before any table.
@@ -250,6 +250,10 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("changes", "files"),
     ("spaces", "spaces"),
     ("tile", "grid"),
+    ("simulator", "simulator"),
+    ("simulator.ios", "simulator"),
+    ("simulator.android", "simulator"),
+    ("plan", "plan-review"),
     ("browser", "browser"),
     ("visuals", "visuals"),
     ("agents", "teach-agents"),
@@ -263,6 +267,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("memory", "memory"),
     ("thread", "models"),
     ("notify", "notifications"),
+    ("run", "cli"),
     ("theme", "settings"),
     ("brain", "models"),
     ("voice", "voice"),
@@ -271,7 +276,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
 /// One section of config.toml as a Markdown table: every setting with its default and meaning.
 #[cfg(test)]
 fn settings_table(section: &str) -> String {
-    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    let defaults = crate::settings::defaults();
     let mut out = "| Key | Default | What it does |\n| --- | --- | --- |\n".to_owned();
     for spec in SPECS.iter().filter(|s| s.section == section) {
         let value = defaults.get(spec.key).filter(|v| !v.is_null()).and_then(|v| to_toml(v).ok())
@@ -325,6 +330,27 @@ pub fn keys(root: &Value, defaults: &Value) -> Result<Value, String> {
         }
     }
     Ok(Value::Object(out))
+}
+
+/// `text` with one `[keys.<section>]` binding set, or the override removed (`None`).
+pub fn with_key(text: &str, section: &str, keys: &str, action: Option<&Value>) -> Result<String, String> {
+    let mut doc = parse_doc(text)?;
+    let not_table = || format!("{FILE}: `keys.{section}` must be a table");
+    let all = table_mut(&mut doc, "keys")?;
+    let table = all.entry(section).or_insert_with(|| Item::Table(Table::new())).as_table_like_mut().ok_or_else(not_table)?;
+    match action {
+        Some(action) => {
+            let mut new = to_toml(action)?;
+            match table.get_mut(keys).and_then(Item::as_value_mut) {
+                Some(old) => { *new.decor_mut() = old.decor().clone(); *old = new; }
+                None => { table.insert(keys, Item::Value(new)); }
+            }
+        }
+        None => { table.remove(keys); }
+    }
+    if table.is_empty() { all.remove(section); }
+    if all.is_empty() { doc.remove("keys"); }
+    Ok(doc.to_string())
 }
 
 /// `text` with `[keys]` holding only how `bindings` differ from `defaults`. Edits the

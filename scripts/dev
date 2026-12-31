@@ -7,7 +7,7 @@ set -euo pipefail
 # tokens) would reach every agent in the window and hide their status.
 if [[ -z ${CANOPY_DEV_CLEAN:-} ]]; then
     keep=()
-    for v in HOME USER LOGNAME SHELL LANG TERM PATH TMPDIR SSH_AUTH_SOCK CANOPY_LOG HERDR_APP_LOG; do
+    for v in HOME USER LOGNAME SHELL LANG TERM PATH TMPDIR SSH_AUTH_SOCK CANOPY_LOG HERDR_APP_LOG CANOPY_BIN; do
         [[ -z ${!v+x} ]] || keep+=("$v=${!v}")
     done
     exec env -i CANOPY_DEV_CLEAN=1 "${keep[@]}" "$0"
@@ -21,10 +21,14 @@ root=${TMPDIR:-/tmp}/canopy-dev
 export CANOPY_HOME=$root/home HERDR_APP_HOME=$root/home HC_SESSION=canopy-dev HC_SOCKET=$root/c.sock
 export XDG_STATE_HOME=$root/state XDG_CONFIG_HOME=$root/config
 export CANOPY_NO_SOUND=1 HERDR_APP_NO_SOUND=1
+# A scratch home: this script, outside its terminals, may drive the window.
+export CANOPY_TEST_HOME=1
 # The agent skill install writes here, never the person's real harness folders.
 export CANOPY_SKILL_HOME=$root/skill-home
 [[ ${#HC_SOCKET} -le 80 ]] || { echo 'TMPDIR socket path too long; use TMPDIR=/tmp' >&2; exit 1; }
-[[ -x $repo/target/debug/canopy ]] || { echo 'debug app missing; build it separately' >&2; exit 1; }
+# CANOPY_BIN: another build, such as one in a shared target folder.
+bin=${CANOPY_BIN:-$repo/target/debug/canopy}
+[[ -x $bin ]] || { echo 'debug app missing; build it separately' >&2; exit 1; }
 hc=$(command -v hc) || { echo 'hc missing from PATH' >&2; exit 1; }
 [[ $hc == /* && -x $hc ]] || { echo 'hc must be an executable absolute path' >&2; exit 1; }
 umask 077
@@ -35,9 +39,24 @@ mkdir -p "$CANOPY_HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME"
 if [[ -f $root/owned/hc && -S $HC_SOCKET ]]; then
     if probe=$("$(<"$root/owned/hc")" ls 2>&1); then
         echo 'reusing the running scratch core' >&2
-        exec "$repo/target/debug/canopy"
+        exec "$bin"
     fi
     echo "scratch core not answering: $probe" >&2
+fi
+# macOS clears old files from TMPDIR but leaves folders, so a reservation can lose its record.
+# Take back a core that still answers; clear one nothing holds open.
+if [[ -d $root/owned && ! -e $root/owned/hc ]]; then
+    if [[ -S $HC_SOCKET ]] && "$hc" ls >/dev/null 2>&1; then
+        printf '%s\n' "$hc" >"$root/owned/hc"
+        echo 'reusing the running scratch core' >&2
+        exec "$bin"
+    fi
+    if [[ -S $HC_SOCKET && -n $(lsof -t "$HC_SOCKET" 2>/dev/null) ]]; then
+        echo 'the scratch core is running but not answering; try again in a moment' >&2
+        exit 1
+    fi
+    rm -f "$HC_SOCKET"
+    rmdir "$root/owned"
 fi
 mkdir "$root/owned" || { echo 'scratch core reserved; close its window and run scripts/dev-stop' >&2; exit 1; }
 if [[ -e $HC_SOCKET || -S $HC_SOCKET ]]; then
@@ -49,4 +68,4 @@ printf '%s\n' "$hc" >"$root/owned/hc"
 # Keep the reservation even on failure: dev-stop can stop a partially started core.
 "$hc" server start
 [[ -S $HC_SOCKET ]] || { echo 'core did not create the scratch socket' >&2; exit 1; }
-exec "$repo/target/debug/canopy"
+exec "$bin"

@@ -3,7 +3,7 @@ title: arranging panes in a grid
 description: Tile view, grids that stay on the canvas, and typing into several terminals at once.
 ---
 
-Tile view lays the panes on your canvas out as one grid of cells that fills the room between the two sides. canopy remembers where each pane stood, so you can put them all back, or keep the grid on the canvas as one block.
+Tile view lays the panes on your canvas out as one grid of cells that fills the room between the two sides. You can keep the grid on the canvas as one block, or take it apart again.
 
 ![Claude Code, Codex, a terminal and a browser in a grid in tile view](shots/tile-view)
 
@@ -11,7 +11,7 @@ Tile view lays the panes on your canvas out as one grid of cells that fills the 
 
 Press `Cmd+Shift+G`, click **Grid** in the toolbar, or choose **Tile view** from **All tabs and tools** at the end of the tab row.
 
-If you select two or more panes first, the grid holds those. Otherwise it holds the panes on the canvas, apart from popped out and pinned ones. A pane you open while the grid is up joins it. The canvas is locked while the grid is open, and wires are hidden.
+`Cmd+D` on a terminal opens one too, with the terminal and a new one beside it, and `Cmd+Shift+D` puts the new one below. If you select two or more panes first, the grid holds those. Otherwise it holds the panes on the canvas, apart from popped out and pinned ones. A pane you open while the grid is up joins it. The canvas is locked while the grid is open, and wires are hidden.
 
 ## working in the cells
 
@@ -21,6 +21,9 @@ A grid's cells take your clicks and scrolling without being entered first. The c
 - **Resize** by dragging a divider. `Cmd+Option+=`, or **Even out the grid** in the toolbar, splits it evenly again.
 - **Fill the grid with one pane** by pressing `Cmd+Shift+Enter`, and again to go back.
 - **Go to a pane** by pressing its number in the bottom list.
+- **Step out** with `Cmd+Option+Left` and `Right`, or the arrows beside the toolbar. They fit the next pane outside the grid, and the grid stays on the canvas. Step back onto one of its panes to open it again.
+
+`Cmd+Option+Up` and `Down` move between cells, and so do all four when no pane is outside. Set `tile.arrows` to `"stay"` to keep them inside the grid.
 
 The toolbar tucks away below the grid, with its top edge showing. Move the pointer to the bottom edge, or reach it with the keyboard, to bring it up over the cells. Set `tile.toolbar` to `"shown"` to keep it up.
 
@@ -31,11 +34,11 @@ How you leave decides where the panes end up.
 | To | Do this |
 | --- | --- |
 | Keep the grid on the canvas as one block | Pinch, hold `Cmd` and scroll, press `Cmd+Esc`, or click **Zoom out, keep the grid** in the toolbar |
-| Put each pane back where it was | Press `Cmd+Shift+G`, click **Grid**, or pick **Ungroup** in a pane's right-click menu |
+| Take it apart, with the panes side by side where the grid was | Press `Cmd+Shift+G`, click **Grid**, or pick **Ungroup** in a pane's right-click menu |
 
 Switching to another space keeps the grid, as zooming out does. Quitting canopy with a grid open saves it that way too.
 
-If you want zooming locked while in a grid, set `tile.zoom_out` to `"ungroup"`. Then zooming does not leave the grid, and switching spaces or quitting puts your panes back.
+If you want zooming locked while in a grid, set `tile.zoom_out` to `"ungroup"`. Then only **Grid** leaves it.
 
 ## a grid that stays on the canvas
 
@@ -44,7 +47,7 @@ A kept grid sits next to your other panes, and is still there after a restart. Y
 - **Open it again** by clicking any of its panes. Set `tile.open_on` to `"double_click"` to need two.
 - **Move it** by dragging any of its panes. The block moves whole and the others make room.
 - **Add to it** by selecting one of its panes together with others, or with another grid, then press `Cmd+Shift+G`. They become one grid, split evenly.
-- **Take it apart** by picking **Ungroup** in a pane's right-click menu, or open it and press `Cmd+Shift+G`. Each pane goes back to where it was, or to a free spot if that place is taken.
+- **Take it apart** by picking **Ungroup** in a pane's right-click menu, or open it and press `Cmd+Shift+G`. The panes stay where the grid was, side by side, each at its own size.
 
 ## typing into several terminals at once
 
@@ -61,11 +64,12 @@ Tile view is configured under `[tile]` in `config.toml`.
 | Key | Default | What it does |
 | --- | --- | --- |
 | `arrangement` | `"grid"` | Initial split arrangement: grid, columns (side by side), or rows (stacked). |
-| `close_dock` | `false` | Hide the file tree when entering tile view. |
+| `close_dock` | `false` | Hide the file tree, and go back from an open tab, when entering tile view. |
 | `pane_color` | `"off"` | How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom). |
 | `restore_dock` | `true` | Bring back the file tree and the tab that were open when leaving tile view. |
 | `toolbar` | `"tucked"` | Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown. |
-| `zoom_out` | `"keep"` | What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid, and its panes go back to their places). |
+| `arrows` | `"leave"` | What Left and Right (pane.go, the carousel's arrows) do in a grid: leave (go to the next pane outside it) or stay (walk its cells). With no pane outside, they walk the cells. |
+| `zoom_out` | `"keep"` | What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid). |
 | `open_on` | `"click"` | What opens a grid that was left on the canvas: a click on any of its panes, or a double_click. |
 | `divider_width` | `1.0` | Divider line width in px at zero gap (0..32). |
 | `divider_color` | `"border"` | Divider line color as a theme token or #rrggbb[aa]. |

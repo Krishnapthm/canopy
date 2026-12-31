@@ -17,15 +17,15 @@ The **+** is **New tab**, at the end of the tabs. To open new browsers and simul
 
 ## moving a pane between a tab and the canvas
 
-A browser, simulator, image, PDF or [mod](layouts-and-mods) pane such as **Changes** is either on the canvas or in a tab. **Open as tab** on the pane moves it into the tab row. In the tab, **Move to canvas** puts it back where it stood. On a browser or simulator tab the button is **Add to canvas**.
+A terminal, agent, browser, simulator, image, PDF or [mod](layouts-and-mods) pane such as **Changes** is either on the canvas or in a tab. **Open as tab** on the pane moves it into the tab row. In the tab, **Move to canvas** puts it back where it stood. On a browser or simulator tab the button is **Add to canvas**. A terminal keeps running and takes your typing while its tab shows. Its tab keeps the pane's header and right-click menu, and **Fit pane** there brings it back to the canvas, fitted.
 
-A text file can be in both places. **Open as tab** on its pane opens a tab and leaves the pane. **Move to canvas** under **⋯** on a file tab puts a pane on the canvas and keeps the tab. Terminals and agents stay on the canvas.
+A text file can be in both places. **Open as tab** on its pane opens a tab and leaves the pane. **Move to canvas** under **⋯** on a file tab puts a pane on the canvas and keeps the tab.
 
 ## switching and closing tabs
 
 Click a tab, or press `Cmd+1` to `Cmd+9`, where `Cmd+1` is **Canvas**. Drag a tab to change the order. **All tabs and tools**, the arrow at the end of the row, lists every tab.
 
-`Cmd+W`, or the close button on a tab, closes it. Closing the tab of a browser, simulator or other pane closes the pane itself, so move it to the canvas first if you want to keep it. A file stays on disk, and canopy asks before discarding unsaved changes.
+`Cmd+W`, or the close button on a tab, closes it. Closing the tab of a terminal, browser, simulator or other pane closes the pane itself, so move it to the canvas first if you want to keep it. A file stays on disk, and canopy asks before discarding unsaved changes.
 
 A browser pane you expand also gets a tab. Closing that one puts the page back in its pane.
 

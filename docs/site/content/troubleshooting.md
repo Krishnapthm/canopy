@@ -49,7 +49,7 @@ canopy shows none for the agent you are looking at. Otherwise check [which event
 
 ## when the simulator, a page or a PDF does not show
 
-- For a simulator, install Xcode and open it once.
+- For a simulator, install Xcode and open it once. For an Android phone, install [adb and scrcpy](simulator#opening-a-device).
 - For a blank page, check that your server is running, then click **Reload**.
 - For a PDF, note that password-protected files are not supported.
 

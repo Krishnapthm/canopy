@@ -18,6 +18,7 @@
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>
 #import <ImageIO/ImageIO.h>
+#import <VideoToolbox/VideoToolbox.h>
 #import <dlfcn.h>
 #import <mach/mach.h>
 #import <servers/bootstrap.h>
@@ -310,9 +311,27 @@ CVPixelBufferRef canopy_sim_take_surface(mach_port_t port, unsigned int timeout_
   return buffer;
 }
 
-// Writes `buffer` as a PNG (sRGB, opaque). 0 on success.
-int canopy_sim_save_png(CVPixelBufferRef buffer, const char *path) {
-  if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return 1;
+// `buffer` as +1 BGRA: itself, or a phone's video frame converted. NULL when it cannot be.
+static CVPixelBufferRef bgra(CVPixelBufferRef buffer) {
+  if (CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA) return CVPixelBufferRetain(buffer);
+  CVPixelBufferRef out = NULL;
+  VTPixelTransferSessionRef transfer = NULL;
+  if (CVPixelBufferCreate(NULL, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), kCVPixelFormatType_32BGRA, NULL, &out)) return NULL;
+  OSStatus failed = VTPixelTransferSessionCreate(NULL, &transfer);
+  if (!failed) {
+    failed = VTPixelTransferSessionTransferImage(transfer, buffer, out);
+    VTPixelTransferSessionInvalidate(transfer);
+    CFRelease(transfer);
+  }
+  if (failed) { CVPixelBufferRelease(out); return NULL; }
+  return out;
+}
+
+// Writes `source` as a PNG (sRGB, opaque). 0 on success.
+int canopy_sim_save_png(CVPixelBufferRef source, const char *path) {
+  CVPixelBufferRef buffer = bgra(source);
+  if (!buffer) return 1;
+  if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) { CVPixelBufferRelease(buffer); return 1; }
   size_t width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer), stride = CVPixelBufferGetBytesPerRow(buffer);
   CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
   CGContextRef bitmap = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), width, height, 8, stride, space, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
@@ -332,13 +351,16 @@ int canopy_sim_save_png(CVPixelBufferRef buffer, const char *path) {
   }
   if (bitmap) CGContextRelease(bitmap);
   CGColorSpaceRelease(space);
+  CVPixelBufferRelease(buffer);
   return result;
 }
 
-// Copies `buffer` into `out` as RGBA rows of width*4 bytes. 0 on success.
-int canopy_sim_copy_rgba(CVPixelBufferRef buffer, uint8_t *out, size_t capacity) {
+// Copies `source` into `out` as RGBA rows of width*4 bytes. 0 on success.
+int canopy_sim_copy_rgba(CVPixelBufferRef source, uint8_t *out, size_t capacity) {
+  CVPixelBufferRef buffer = bgra(source);
+  if (!buffer) return 1;
   size_t width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer);
-  if (capacity < width * height * 4 || CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return 1;
+  if (capacity < width * height * 4 || CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) { CVPixelBufferRelease(buffer); return 1; }
   const uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
   size_t stride = CVPixelBufferGetBytesPerRow(buffer);
   for (size_t row = 0; row < height; row++) {
@@ -352,6 +374,7 @@ int canopy_sim_copy_rgba(CVPixelBufferRef buffer, uint8_t *out, size_t capacity)
     }
   }
   CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+  CVPixelBufferRelease(buffer);
   return 0;
 }
 

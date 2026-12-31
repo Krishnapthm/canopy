@@ -1,10 +1,28 @@
 # Modified for Canopy.
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
+# One build folder for every worktree, and the Zig that ghostty needs, unless you set your own.
+export CARGO_TARGET_DIR := env("CARGO_TARGET_DIR", if os_family() == "unix" { `d=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && dirname "$d" || pwd` / "target" } else { justfile_directory() / "target" })
+export PATH := if os() == "macos" { `brew --prefix zig@0.16 2>/dev/null || true` / "bin:" + env("PATH") } else { env("PATH") }
+app := CARGO_TARGET_DIR / "debug" / if os_family() == "windows" { "canopy.exe" } else { "canopy" }
+
 default:
     @just --list
 
 check: test
+
+# The repository's rules (scripts/rules.ts), without a build.
+lint:
+    bun scripts/rules.ts
+
+# A new worktree has no ghostty source. The file protocol is for a submodule URL set to a local clone.
+[private, unix]
+prepare:
+    @[ -e vendor/ghostty/build.zig ] || git -c protocol.file.allow=always submodule update --init --depth 1
+
+[private, windows]
+prepare:
+    @if (-not (Test-Path vendor/ghostty/build.zig)) { git submodule update --init --depth 1 }
 
 notices:
     bun scripts/notices.ts
@@ -27,22 +45,27 @@ pre-release: test docs-check
     fi
     echo "review: the mod guide (defaults/AGENTS.md), README.md and docs/ describe the changes above."
 
-build:
+build: prepare
     cargo build --locked
 
 # Low priority (nice), so the machine stays usable. Pass a filter to run fewer: just test chat::
-test *filter: mod-test
+test *filter: lint mod-test prepare
     {{ if os_family() == "unix" { "nice -n 10 " } else { "" } }}cargo test --locked {{ filter }}
 
 mod-test:
-    bun test scripts/files.test.ts scripts/machine-add.test.ts scripts/picker.test.ts scripts/palette.test.ts scripts/shortcuts.test.ts scripts/worktree.test.ts scripts/toolbar.test.ts scripts/menu.test.ts scripts/toast.test.ts scripts/quick-commands.test.ts scripts/memory.test.ts scripts/orchestrator-eval.test.ts scripts/trace-view.test.ts scripts/note.test.ts scripts/icons.test.ts scripts/changelog.test.ts scripts/lowercase.test.ts
+    bun test scripts/
+
+# The isolated development window. Close it yourself.
+[unix]
+dev: build
+    CANOPY_BIN="{{ app }}" scripts/dev
 
 docs-generate: build
-    bun scripts/docs.ts generate
+    CANOPY_WRITE_DOCS=1 cargo test --locked reference_page
+    bun scripts/docs.ts generate "{{ app }}"
 
 docs-check: build
-    bun test scripts/docs.test.ts
-    bun scripts/docs.ts check
+    bun scripts/docs.ts check "{{ app }}"
 
 [linux]
 install:

@@ -8,7 +8,7 @@ use crate::brain::{ToolCallId, ToolReply};
 use crate::control::{Asker, Tell};
 use crate::orchestrator::{self, Answer, Change, Instructions, Wait, Canvas, FileWrite, Geometry, Layout, Look, MemoryEdit, Note, Open, Outcome, PaneId, PaneKind, Reverse, Row, Run, Scene, SpaceId, SpaceRow};
 use crate::programs::ProgramKey;
-use crate::tier::{self, Facts};
+use crate::tier;
 
 /// The most of a pane `look` returns.
 const LOOK_BYTES: usize = 6000;
@@ -17,6 +17,12 @@ const LOOK_BYTES: usize = 6000;
 pub(crate) const ROLE: &str = "canopy.role";
 /// The core label holding a terminal's group.
 pub(crate) const GROUP: &str = "canopy.group";
+/// The core label on a terminal an agent opened through the window: that agent's terminal.
+pub(in crate::window) const STARTER: &str = "canopy.starter";
+/// The terminal that started this one: the core's `parent`, else the label above.
+pub(in crate::window) fn started_by(record: &Value) -> Option<&str> {
+    record["parent"].as_str().or(record["labels"][STARTER].as_str()).filter(|t| !t.is_empty())
+}
 /// The longest one step of an `act` may take off the UI thread, as `canopy pane` waits for the
 /// same simulator commands. A step that stalls must not hold every later list.
 const ACT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -42,13 +48,55 @@ pub(crate) struct Ask {
     about: String,
     /// Counts the commands that waited on this, so an earlier one's timer leaves a later one be.
     waits: u32,
+    /// Set for an ordinary agent: a yes runs the command as that agent, not as the user.
+    agent: Option<AgentAsk>,
+    /// Set for `app.propose`: a yes writes exactly this.
+    proposal: Option<Box<super::propose::Ready>>,
 }
+
+#[derive(Clone, Default)]
+pub(crate) struct AgentAsk {
+    /// What Always allow remembers.
+    entry: Option<tier::AgentAllowed>,
+    /// The free pane offered for reuse. No other agent is offered it while this waits.
+    reuse: Option<String>,
+}
+
+/// How long `canopy pane list` may take to read every terminal's recent lines, and how many it
+/// reads at once. One busy terminal can take over a second, so in turn they add up.
+const READ_ALL: std::time::Duration = std::time::Duration::from_secs(5);
+const READERS: usize = 4;
+
+/// Reads each of `ids`, [`READERS`] at a time, all within `limit`. A read that fails or runs out
+/// of time says so in place of its text.
+fn read_all(ids: &[String], limit: std::time::Duration, read: impl Fn(&str, std::time::Duration) -> Result<String, String> + Sync) -> HashMap<String, String> {
+    let deadline = std::time::Instant::now() + limit;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let worker = || {
+        let mut out = vec![];
+        while let Some(id) = ids.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let text = if left.is_zero() { Err("not read in time".to_owned()) } else { read(id, left) };
+            out.push((id.clone(), text.unwrap_or_else(|e| format!("(cannot read: {e})"))));
+        }
+        out
+    };
+    std::thread::scope(|s| {
+        let readers: Vec<_> = (0..READERS.min(ids.len())).map(|_| s.spawn(worker)).collect();
+        readers.into_iter().flat_map(|r| r.join().unwrap_or_default()).collect()
+    })
+}
+
+/// What a process Canopy cannot place is told.
+pub(in crate::window) const UNKNOWN_CALLER: &str = "Canopy cannot tell which terminal this came from, so only ping, status and commands work. Run it in a Canopy terminal, or start the agent there. To be asked each time instead, set agents.unknown_callers = \"ask\" in config.toml";
 
 /// How long typing a late answer may take, off the UI thread.
 const TELL_TIME: std::time::Duration = std::time::Duration::from_secs(60);
 /// The most of one argument, and of all of them, an approval card shows.
 const SHOWN_VALUE: usize = 80;
 const SHOWN_LINE: usize = 240;
+/// How many questions one asker may have waiting: past it, the next command is refused.
+const WAITING_ASKS: usize = 3;
 
 /// The user's answer as the asking command reads it, with the line typed into its terminal when
 /// it has stopped reading: `about` and ids only, never the result's or the agent's words.
@@ -74,12 +122,24 @@ fn answer_to(asker: &Asker, about: &str, result: Option<Value>) -> Value {
 }
 
 /// `text` on one line of plain text, cut at `max` characters with `…`.
-fn plain(text: &str, max: usize) -> String {
+pub(super) fn plain(text: &str, max: usize) -> String {
     // Controls and the invisible characters that reorder or hide text.
     let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
     let mut out: String = text.chars().take(max).map(|c| if hidden(c) { '?' } else { c }).collect();
     if text.chars().nth(max).is_some() { out.push('…'); }
     out
+}
+
+/// The first thing a command's description says, without what is in brackets.
+fn does(about: &str) -> String {
+    let first = about.split_once(". ").map_or(about, |(first, _)| first).trim_end_matches('.');
+    let mut depth = 0u32;
+    let plain: String = first.chars().filter(|c| match c {
+        '(' => { depth += 1; false }
+        ')' => { depth = depth.saturating_sub(1); false }
+        _ => depth == 0,
+    }).collect();
+    plain.split_whitespace().collect::<Vec<_>>().join(" ").replace(" ,", ",").replace(" ;", ";").replace(" :", ":")
 }
 
 /// What an approval card says is approved: the command, then each argument it was given.
@@ -92,6 +152,16 @@ fn shown_command(command: &str, args: &Value) -> String {
         format!("{line} · {name}: {}", plain(&value, SHOWN_VALUE))
     });
     plain(&line, SHOWN_LINE)
+}
+
+/// The orchestrator's and an unknown program's question: who is named in the title, who asks in
+/// the detail, and what the choice means.
+fn run_question(who: &str, by: &str, choice: &str, name: &str, args: &Value, always: Option<String>, destructive: bool) -> Value {
+    json!({
+        "title": format!("Let {who} run {name}?"),
+        "detail": format!("{by} asks to run {}\n{choice}", shown_command(name, args)),
+        "destructive": destructive, "accept": "Allow", "dontAsk": always.is_some(), "dontAskLabel": always,
+    })
 }
 
 /// Why an agent may not start the program its command names: it may ask for a plain shell (no
@@ -119,7 +189,7 @@ fn installed_agents() -> Result<Vec<(String, Vec<String>)>, String> {
 }
 
 /// What a pane is called in the list, for kinds that have no terminal name.
-fn pane_title(pane: &canvas::Pane) -> String {
+pub(super) fn pane_title(pane: &canvas::Pane) -> String {
     let file = |path: &str| std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
     match &pane.kind {
         canvas::Kind::File { path, .. } | canvas::Kind::Image { path } | canvas::Kind::Pdf { path, .. } => file(path),
@@ -139,7 +209,7 @@ fn reopening(pane: &canvas::Pane) -> Option<(Open, bool)> {
         canvas::Kind::File { path, role } => Some((Open::File(path.clone()), *role == canvas::FileRole::Doc)),
         // One address comes back: not the other tabs, a fixed size or the local file it shows.
         canvas::Kind::Browser { viewport, source, .. } => Some((Open::Browser(pane.url().unwrap_or_default().to_owned()), viewport.is_none() && source.is_none())),
-        canvas::Kind::Sim { udid } => (!udid.is_empty()).then(|| (Open::Sim(Some(udid.clone())), true)),
+        canvas::Kind::Sim { udid } => (crate::device::Id::parse(udid).platform() == Some(crate::device::Platform::Ios)).then(|| (Open::Sim(Some(udid.clone())), true)),
         canvas::Kind::Mod { kind, .. } if kind == "mod:note" => Some((Open::Note, true)),
         canvas::Kind::Terminal { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Mod { .. } | canvas::Kind::Visual { .. } => None,
     }
@@ -155,82 +225,447 @@ impl AppWindow {
         self.live.iter().filter(|(_, r)| r["labels"][ROLE] == ORCHESTRATOR).map(|(a, _)| a.clone()).min()
     }
 
-    /// Whether `addr` is `ancestor` or started by it, through the core's `parent`.
+    /// Whether `addr` is `ancestor` or started by it.
     fn descends(&self, addr: &str, ancestor: &str) -> bool {
         let mut at = addr;
         for _ in 0..64 {
             if at == ancestor { return true; }
-            match self.live.get(at).and_then(|r| r["parent"].as_str()) { Some(p) => at = p, None => return false }
+            match self.live.get(at).and_then(started_by) { Some(p) => at = p, None => return false }
         }
         false
     }
 
-    fn facts_for(&self, caller: &str, target: Option<&str>) -> Facts {
-        let edges = || crate::wire::all(&self.canvas_state.doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
-        Facts {
-            caller_is_orchestrator: self.orchestrator().as_deref() == Some(caller),
-            target_is_own: target.is_some_and(|t| self.descends(t, caller)),
-            target_is_wired: target.is_some_and(|t| crate::wire::neighbors(&edges(), caller).iter().any(|n| n == t)),
+    /// Whether `id` is `caller`'s: itself, or what it opened or spawned, transitively.
+    fn owns(&self, id: &str, caller: &str) -> bool {
+        // A sub-agent's cell is its parent's.
+        let id = id.strip_prefix("sub:").and_then(|rest| rest.split(':').next()).unwrap_or(id);
+        self.descends(id, caller) || self.canvas_state.opened.get(id).is_some_and(|by| self.descends(by, caller))
+    }
+
+    /// The panes and terminals a request names, each as it stands to `caller`.
+    fn reach(&self, caller: &str, name: &str, args: &Value) -> (Vec<String>, Vec<tier::Target>) {
+        let mut ids: Vec<String> = tier::named(name, args, caller).into_iter().map(|id| self.model.address_of(&id).unwrap_or_else(|| id.into_owned())).collect();
+        // A terminal or pane id names the tab it is in.
+        if name == "tab.rename" && let Some(id) = args["id"].as_str() && (self.live.contains_key(id) || self.canvas_state.doc.panes.iter().any(|p| p.id == id)) {
+            ids.push(id.to_owned());
+        }
+        // Opening a file that is already open moves its pane to the caller and wires it there.
+        if matches!(name, "canvas.pane_new" | "preview.open") && let Some(path) = args["path"].as_str()
+            && let Ok(path) = std::path::Path::new(path).canonicalize() {
+            let dir = crate::visual::Visual::parse(&path).map(|v| v.dir());
+            let path = path.to_string_lossy();
+            let doc = &self.canvas_state.doc;
+            ids.extend(doc.panes.iter().filter(|p| !doc.docked(&p.id) && (p.path() == Some(&path)
+                    || dir.as_deref().is_some_and(|dir| super::visual_pane::shows(p, dir))
+                    || matches!(&p.kind, canvas::Kind::Browser { source: Some(source), .. } if *source == path)))
+                .map(|p| p.id.clone()));
+        }
+        // A comment's own pane is inside its `target` object: never taken for one of the caller's.
+        let unread = name.starts_with("canvas.pane_comment_") && args["target"].is_object();
+        let unread = unread.then_some(tier::Target { tier: tier::Tier::Outside, terminal: false });
+        if ids.is_empty() { return (ids, unread.into_iter().collect()); }
+        let edges = crate::wire::all(&self.canvas_state.doc, |k| self.live.get(k).and_then(|r| r["parent"].as_str()).map(str::to_owned));
+        let peers = crate::wire::neighbors(&edges, caller);
+        let targets = ids.iter().map(|id| tier::Target {
+            tier: if self.owns(id, caller) { tier::Tier::Own } else if peers.contains(id) { tier::Tier::Wired } else { tier::Tier::Outside },
+            terminal: self.live.contains_key(id),
+        }).chain(unread).collect();
+        (ids, targets)
+    }
+
+    /// What the rules say of `caller` running `name`, asking and telling nobody: `canopy run`
+    /// checks a whole list with it. The bool: an ordinary agent must ask the user first. Err: why
+    /// it never runs, and whether the user is told.
+    pub(in crate::window) fn may_run(&self, caller: &str, name: &str, args: &Value) -> Result<(tier::Effect, bool), (String, bool)> {
+        // Asking a question is itself a question: it never needs a yes first.
+        if name == "agent.ask" { return Ok((tier::Effect::Creates, false)); }
+        // Holds with the orchestrator off too: starting a program is never a tier's to grant.
+        if let Some(error) = start_refusal(args, installed_agents) { return Err((error, true)); }
+        // A mod's own command says nothing about itself: it counts as a change.
+        let (authority, effect) = crate::commands::find(name).map_or((None, tier::Effect::Changes), |c| (Some(c.authority), c.effect));
+        let key = args["key"].as_str().filter(|_| name == "config.set");
+        if let Some(key) = key.filter(|k| orchestrator::never_set(k)) { return Err((format!("only the user can change {key}"), false)); }
+        // Told to the user only when it is theirs alone: they can do nothing about an agent's slip.
+        let refuse = |refusal: tier::Refusal| (refusal.message(name, caller), refusal == tier::Refusal::UserOnly);
+        if self.orchestrator().as_deref() == Some(caller) {
+            // It may run anything but what is the user's; what it asks about is `tier::asks`.
+            return if authority == Some(tier::Authority::User) { Err(refuse(tier::Refusal::UserOnly)) } else { Ok((effect, false)) };
+        }
+        // It turns off the user's close question for good.
+        if name == "canvas.close" && args["dont_ask"] == true { return Err((format!("{name}: only the user can turn the close question off (dont_ask)"), true)); }
+        let (ids, targets) = self.reach(caller, name, args);
+        let widens = match name {
+            // A wire gives each end rights over the other, so only the user joins what is not all the agent's.
+            "wire.connect" => targets.iter().any(|t| t.tier != tier::Tier::Own),
+            // Typing into a plain shell runs commands, which the agent's own CLI would have asked about.
+            "agent.send" => ids.iter().any(|id| !self.live.get(id).is_some_and(is_agent)),
+            // A mod's command may do anything: quick-commands.run runs a line the agent could have written.
+            _ => authority.is_none(),
+        };
+        match tier::agent_rule(authority, effect, tier::unnamed(name, args), &targets, self.person.agents_confirm) {
+            tier::Verdict::Run => Ok((effect, widens)),
+            tier::Verdict::Ask => Ok((effect, true)),
+            tier::Verdict::Refuse(refusal) => Err(refuse(refusal)),
         }
     }
 
     /// Checks a request that names a caller. `None`: run it. `Some(reply)`: it was refused (the
-    /// reply says which rule) or the person was asked first.
+    /// reply says which rule) or the user was asked first.
     pub(in crate::window) fn gate(&mut self, caller: &str, name: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
         // The chat's own brain does not come this way: its two tools are checked in src/orchestrator.
         // A plain shell in Canopy also has $HC_TERMINAL_ID: what you type there is you, not an agent.
         if !self.live.get(caller).is_some_and(is_agent) { return None; }
-        // Holds with the orchestrator off too: starting a program is never a tier's to grant.
-        if let Some(error) = start_refusal(args, installed_agents) { return Some(self.refuse(caller, name, error, window, cx)); }
-        let command = crate::commands::find(name)?;
-        // Off, agents run commands unchecked, except those only the person runs: orchestrator.run
-        // would otherwise run any command with the person's rights.
-        if !self.person.orchestrator_enabled && command.authority != tier::Authority::User { return None; }
-        let targets = tier::targets(args);
-        let tier = targets.iter().map(|t| tier::tier(Some(self.facts_for(caller, Some(t)))))
-            .max().unwrap_or_else(|| tier::tier(Some(self.facts_for(caller, None))));
-        let target = targets.first().map(String::as_str);
-        if let Err(error) = tier::decide(command.name, command.authority, tier, Some(caller), target) {
-            return Some(self.refuse(caller, command.name, error, window, cx));
-        }
-        let key = args["key"].as_str().filter(|_| command.name == "config.set");
-        if tier == tier::Tier::Orchestrator && key.is_some_and(orchestrator::never_set) {
-            return Some(json!({"error": format!("only the user can change {}", key.unwrap_or_default())}));
-        }
-        let guarded = key.is_some_and(orchestrator::guarded);
-        let kind = tier::kind(command.name, key);
-        if !tier::asks(self.person.orchestrator_confirm, tier, command.effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
-        let args = match self.pinned(command.name, args.clone()) {
-            Ok(args) => args,
-            Err(error) => return Some(self.refuse(caller, command.name, error, window, cx)),
+        // These ask the user themselves, and show what they are about.
+        if matches!(name, "app.propose" | "app.propose_undo" | "agent.ask") { return None; }
+        let (effect, ask) = match self.may_run(caller, name, args) {
+            Ok(allowed) => allowed,
+            Err((error, false)) => return Some(json!({"error": error})),
+            Err((error, true)) => return Some(self.refuse(caller, name, error, window, cx)),
         };
-        let asker = Asker::of(caller, &self.live[caller]);
-        let request = (command.name.to_owned(), args);
-        // Killed and tried again: the same question waits on, and one yes runs it once.
-        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
-            return Some(self.hold_ask(id, window, cx));
+        if self.orchestrator().as_deref() != Some(caller) {
+            if ask { return self.ask_for_agent(caller, name, args, effect, window, cx); }
+            return (name == "canvas.pane_new").then(|| self.offer_reuse(caller, args, window, cx)).flatten();
         }
-        let args = &request.1;
-        let who = self.terminal_name(caller);
+        let key = args["key"].as_str().filter(|_| name == "config.set");
+        let guarded = key.is_some_and(orchestrator::guarded);
+        let kind = tier::kind(name, key);
+        if !tier::asks(self.person.orchestrator_confirm, tier::Tier::Orchestrator, effect, &kind, guarded, &self.person.orchestrator_allow) { return None; }
+        let args = match self.pinned(name, args.clone()) {
+            Ok(args) => args,
+            Err(error) => return Some(json!({"error": error})),
+        };
         let allow = tier::Allowed::try_from(kind).ok().filter(|_| !guarded);
         let choice = match &allow {
             _ if guarded => "It changes a guarded setting, so Canopy asks every time.".to_owned(),
             Some(allow) => format!("Allow it once, or choose Always allow to stop asking about {} (orchestrator.allow).", allow.covers()),
             None => "Allow it once.".to_owned(),
         };
-        // Ids that name something here, so typing them back types nothing else.
-        let ids: Vec<String> = tier::targets(args).into_iter().chain(args["id"].as_str().map(str::to_owned))
-            .filter(|id| crate::caller::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
-        let about = if ids.is_empty() { command.name.to_owned() } else { format!("{} on {}", command.name, ids.join(", ")) };
+        let asker = Asker::of(caller, &self.live[caller]);
+        let who = self.terminal_name(caller);
+        let destructive = guarded || effect == tier::Effect::Destroys;
+        let always = allow.map(|a| format!("Always allow {}", a.covers()));
+        let props = run_question(&who, "The orchestrator", &choice, name, &args, always, destructive);
+        Some(self.ask_first(asker, props, name, args, None, window, cx))
+    }
+
+    /// An ordinary agent's command that needs the user's yes, unless one "Always allow" covers it.
+    fn ask_for_agent(&mut self, caller: &str, name: &str, args: &Value, effect: tier::Effect, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
+        let args = match self.pinned(name, args.clone()) {
+            Ok(args) => args,
+            Err(error) => return Some(json!({"error": error})),
+        };
+        // Only the user opens a dialog that runs commands: a yes would not change that, so run and refuse.
+        if self.dialog_named(name, &args).is_some() { return None; }
+        // A phone or a leased device is refused as before: a yes would not get past it.
+        let outer = self.control_caller.replace(caller.to_owned());
+        let refused = self.device_gate(name, &args, true).or_else(|| self.lease_gate(name, &args, window, cx));
+        self.control_caller = outer;
+        if refused.is_some() { return refused; }
+        let entry = self.allowance(caller, name, &args);
+        if entry.as_ref().is_some_and(|e| self.person.agents_allow.contains(e)) { return None; }
+        let asker = Asker::of(caller, &self.live[caller]);
+        let props = self.plain_question(caller, name, &args, entry.is_some(), effect == tier::Effect::Destroys);
+        let agent = Some(AgentAsk { entry, reuse: None });
+        Some(self.ask_first(asker, props, name, args, agent, window, cx))
+    }
+
+    /// An ordinary agent's question in plain words: who and what, what the command does, and the
+    /// command itself in small print.
+    fn plain_question(&self, caller: &str, name: &str, args: &Value, always: bool, destructive: bool) -> Value {
+        let (ids, _) = self.reach(caller, name, args);
+        // What is not the agent's own is what is asked about; `agents.confirm` also asks about its own.
+        let mut about: Vec<&String> = ids.iter().filter(|id| !self.owns(id, caller)).collect();
+        if about.is_empty() { about = ids.iter().filter(|id| *id != caller).collect(); }
+        let target = about.split_first().map(|(first, rest)| {
+            let first = self.shown_target(first);
+            if rest.is_empty() { first } else { format!("{first} and {} more", rest.len()) }
+        });
+        let who = self.terminal_name(caller);
+        let what = match args["verb"].as_str().filter(|_| name == "agent.check") {
+            Some("read") => "Read what is on its screen".to_owned(),
+            Some("wait") => "Wait until its turn ends".to_owned(),
+            _ => crate::commands::find(name).map_or_else(|| format!("Run {name}"), |c| does(c.about)),
+        };
+        let record = &self.live[caller];
+        let program = record["program"]["name"].as_str().or(record["program"]["key"].as_str()).unwrap_or("this agent");
+        let cwd = record["cwd"].as_str().unwrap_or_default();
+        let folder = std::path::Path::new(cwd).file_name().and_then(|f| f.to_str()).unwrap_or(cwd);
+        let with = target.as_ref().map(|t| format!(" with {t}")).unwrap_or_default();
+        json!({
+            "title": match &target { Some(t) => format!("Let {who} use {t}?"), None => format!("Let {who} change Canopy?") },
+            "detail": format!("{what}."),
+            "fine": shown_command(name, args),
+            "destructive": destructive, "accept": "Allow", "dontAsk": always,
+            "dontAskLabel": format!("Always allow {} in {} to do this{with}", plain(program, SHOWN_VALUE), plain(folder, SHOWN_VALUE)),
+        })
+    }
+
+    /// What a question calls `id`: its header's title, then the id.
+    pub(super) fn shown_target(&self, id: &str) -> String {
+        let name = match self.canvas_state.doc.panes.iter().find(|p| p.id == id) {
+            Some(pane) => match &pane.kind {
+                canvas::Kind::Terminal { .. } => self.header_name(pane),
+                canvas::Kind::Browser { page, .. } if page.url.is_empty() => "the blank page".into(),
+                canvas::Kind::Browser { .. } => self.browser_title(pane).0,
+                canvas::Kind::Sim { udid } if udid.is_empty() => "the empty simulator".into(),
+                canvas::Kind::Sim { .. } => self.sim_device(pane).map_or_else(|| pane_title(pane), |d| d.name.clone()),
+                canvas::Kind::Mod { .. } => self.mod_pane_hint(pane).map_or_else(|| pane_title(pane), |hint| hint.label.clone()),
+                canvas::Kind::File { .. } | canvas::Kind::Image { .. } | canvas::Kind::Pdf { .. } | canvas::Kind::Visual { .. } => pane_title(pane),
+            },
+            None if self.live.contains_key(id) => self.terminal_name(id),
+            None => String::new(),
+        };
+        let (name, id) = (plain(&name, SHOWN_VALUE), plain(id, SHOWN_VALUE));
+        if name.is_empty() || name == id { id } else { format!("{name} ({id})") }
+    }
+
+    /// What "Always allow" would remember for this request: the targets that are not the agent's
+    /// own, else the paths and names it acts on. `None`: it cannot be named, so it asks each time.
+    pub(in crate::window) fn allowance(&self, caller: &str, name: &str, args: &Value) -> Option<tier::AgentAllowed> {
+        use crate::commands::Type;
+        let record = self.live.get(caller)?;
+        // An allowed wire would come back after the user removed it.
+        if args["target"].is_object() || name == "wire.connect" || crate::commands::find(name).is_none() { return None; }
+        let agent = format!("{}@{}", record["program"]["key"].as_str()?, record["cwd"].as_str()?);
+        let (ids, targets) = self.reach(caller, name, args);
+        let mut acts_on: Vec<&str> = ids.iter().zip(&targets).filter(|(_, t)| t.tier != tier::Tier::Own).map(|(id, _)| id.as_str()).collect();
+        if acts_on.is_empty() { acts_on = ids.iter().map(String::as_str).collect(); }
+        if acts_on.is_empty() {
+            let command = crate::commands::find(name)?;
+            for a in command.args {
+                let value = &args[a.name];
+                if value.is_null() { continue; }
+                match a.ty {
+                    // What it acts on is inside: no short name for it.
+                    Type::Object | Type::TextOrObject | Type::Any | Type::List(_) => return None,
+                    Type::Text | Type::Path | Type::Url | Type::Id | Type::Space | Type::OneOf(_) => acts_on.extend(value.as_str()),
+                    _ => {}
+                }
+            }
+        }
+        tier::AgentAllowed::new(&agent, name, &acts_on)
+    }
+
+    /// Adds one entry to `agents.allow` in config.toml.
+    pub(super) fn agents_allow(&mut self, entry: tier::AgentAllowed) -> Result<(), String> {
+        if self.person.agents_allow.contains(&entry) { return Ok(()); }
+        let mut allow = self.person.agents_allow.clone();
+        allow.push(entry);
+        settings::set_setting("agents.allow", &json!(allow))?;
+        self.person.agents_allow = allow;
+        Ok(())
+    }
+
+    // ---- a free pane instead of a new one -------------------------------------------------
+
+    /// Whether `pane` sits unused beside `caller`: same space, no wire, no lease, not loading, no
+    /// unsent comment and not already offered.
+    fn free_for(&self, caller: &str, pane: &canvas::Pane) -> bool {
+        let doc = &self.canvas_state.doc;
+        let id = pane.id.as_str();
+        // A page docked from Home carries the root space's id, a pane on its canvas none.
+        let home = self.canvas_state.home_dock_space().map(|s| s.0.as_str());
+        let place = |p: &canvas::Pane| p.space.clone().filter(|s| Some(s.as_str()) != home);
+        let space = doc.panes.iter().find(|p| p.id == caller).and_then(place);
+        let noted = self.annotation_comment_target(id).is_some_and(|t| {
+            self.canvas_state.comment_sets.get(&t).is_some_and(|s| !s.comments.is_empty()) || self.canvas_state.comment_drafts.contains_key(&t)
+        });
+        place(pane) == space && crate::wire::neighbors(&doc.wires, id).is_empty() && self.leases.holder(id).is_none()
+            && !self.page_loading(id) && !self.sim_loading(id) && !self.canvas_state.annotations.contains_key(id) && !noted
+            && !self.asks.values().any(|ask| ask.agent.as_ref().and_then(|a| a.reuse.as_deref()) == Some(id))
+    }
+
+    /// The free browser or simulator pane that would do for this open: the same address or a
+    /// blank page, or the same device. `None` when a wired one does already, or nothing fits.
+    fn suitable_free(&self, caller: &str, args: &Value) -> Option<String> {
+        if args["reuse"] != true || args["wire"] != caller || !args["device"].is_null() { return None; }
+        let doc = &self.canvas_state.doc;
+        let url = args["url"].as_str().map(super::browser::browser_target_url).transpose().ok()?.unwrap_or_default();
+        let sim = (args["kind"] == "sim").then(|| args["udid"].as_str().map(crate::sim::Target::parse));
+        let target = match &sim {
+            Some(sim) => pane_commands::ReuseTarget::Sim(sim.as_ref()),
+            None if args["kind"] == "browser" => pane_commands::ReuseTarget::Browser(&url),
+            None => return None,
+        };
+        let me = crate::comments::AgentAddr(caller.to_owned());
+        let skip = |id: &str| self.leases.refuses(id, crate::lease::Who::Agent(caller));
+        // A wired match is taken as before; an unclear one is the open's own error.
+        if !matches!(pane_commands::wired_pane(doc, &me, target, false, &skip), Ok(None)) { return None; }
+        doc.panes.iter().filter_map(|pane| {
+            let fit = match (&sim, &pane.kind) {
+                (None, canvas::Kind::Browser { page, .. }) if !url.is_empty() && pane_commands::same_browser_address(&page.url, &url) => 2,
+                (None, canvas::Kind::Browser { page, .. }) if page.url.is_empty() => 1,
+                (Some(wanted), canvas::Kind::Sim { udid }) if !self.is_phone(&pane.id) => match wanted {
+                    Some(crate::sim::Target::Udid(wanted)) if udid == wanted => 2,
+                    Some(crate::sim::Target::Booted) if self.sim_device(pane).is_some_and(|d| d.booted) => 2,
+                    _ if udid.is_empty() => 1,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            self.free_for(caller, pane).then_some((fit, &pane.id))
+        }).rev().max_by_key(|(fit, _)| *fit).map(|(_, id)| id.clone())
+    }
+
+    /// Asks "Use it" or "Open a new one" before an agent opens a page or simulator beside a free
+    /// one. `None`: nothing to ask, open as usual.
+    fn offer_reuse(&mut self, caller: &str, args: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Value> {
+        self.held_reply.as_ref()?;
+        let asker = Asker::of(caller, &self.live[caller]);
+        let request = ("canvas.pane_new".to_owned(), args.clone());
+        // Killed and tried again: the same question waits on.
+        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
+            return Some(self.hold_ask(id, window, cx));
+        }
+        let pane = self.suitable_free(caller, args)?;
+        // Too many waiting already: a new pane needs no question.
+        if self.crowded(&asker) { return None; }
+        let name = self.shown_target(&pane);
+        let who = self.terminal_name(caller);
+        let kind = if args["kind"] == "sim" { "simulator" } else { "browser" };
+        let props = json!({
+            "title": format!("Use {name} for {who}?"),
+            "detail": format!("{who} is opening a {kind}. This one is free. Using it wires it to {who}."),
+            "accept": "Use it", "cancel": "Open a new one",
+        });
+        let agent = Some(AgentAsk { entry: None, reuse: Some(pane) });
+        let ask = Ask { reply: None, asker, about: format!("canvas.pane_new ({kind})"), request, waits: 0, agent, proposal: None };
+        Some(self.enqueue(ask, props, window, cx))
+    }
+
+    fn crowded(&self, asker: &Asker) -> bool {
+        self.asks.values().filter(|ask| ask.asker == *asker).count() >= WAITING_ASKS
+    }
+
+    /// Puts a question in line, shows it if none is up, and holds the command for its answer.
+    fn enqueue(&mut self, ask: Ask, mut props: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
         let id = mods::new_overlay_id();
-        self.open_overlay(id.clone(), json!({"mod":"confirm","kind":"dialog","width":400,"props":{
-            "title": format!("Let {who} run {}?", command.name),
-            "detail": format!("The orchestrator asks to run {}\n{choice}", shown_command(command.name, args)),
-            "destructive": guarded || command.effect == tier::Effect::Destroys, "accept": "Allow", "dontAsk": allow.is_some(),
-            "dontAskLabel": allow.map(|a| format!("Always allow {}", a.covers())),
-            "command": {"name": "orchestrator.run", "args": {"command": command.name, "args": args, "ask": id}}}}), window, cx);
-        self.asks.insert(id.clone(), Ask { reply: None, asker, request, about, waits: 0 });
-        Some(self.hold_ask(id, window, cx))
+        let (command, args) = &ask.request;
+        props["command"] = json!({"name": "orchestrator.run", "args": {"command": command, "args": args, "ask": id}});
+        self.asks.insert(id.clone(), ask);
+        self.ask_queue.push_back((id.clone(), json!({"mod":"confirm","kind":"dialog","width":props["width"].as_u64().unwrap_or(400),"props":props})));
+        self.show_next_ask(window, cx);
+        self.hold_ask(id, window, cx)
+    }
+
+    /// Puts an agent's own question (quiet.rs) in the same one-at-a-time line.
+    pub(super) fn queue_question(&mut self, id: String, asker: Asker, spec: Value, window: &mut Window, cx: &mut Context<Self>) {
+        let ask = Ask { reply: None, asker, about: "agent.ask".into(), request: ("agent.ask".into(), Value::Null), waits: 0, agent: None, proposal: None };
+        self.asks.insert(id.clone(), ask);
+        self.ask_queue.push_back((id, spec));
+        self.show_next_ask(window, cx);
+    }
+
+    /// One question at a time: opens the oldest waiting one once none is up, and tells the dialog
+    /// how many wait behind it. A question no longer asked (answered, or its agent gone) is skipped.
+    pub(in crate::window) fn show_next_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_queue.retain(|(id, _)| self.asks.contains_key(id));
+        if !self.overlays.iter().any(|o| self.asks.contains_key(&o.id))
+            && let Some((id, spec)) = self.ask_queue.pop_front() {
+            self.open_overlay(id, spec, window, cx);
+        }
+        mods::set_shared("confirm.waiting".into(), json!(self.ask_queue.len()));
+    }
+
+    /// A question closed without a yes: a no, except that a declined reuse opens a new pane.
+    pub(in crate::window) fn ask_closed(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        if ask.request.0 == "agent.ask" { return self.question_declined(&ask.asker); }
+        if !ask.agent.as_ref().is_some_and(|a| a.reuse.is_some()) { return self.answer_ask(ask, None, window, cx); }
+        // After the dialog is gone.
+        cx.defer_in(window, |this, window, cx| this.run_for_asker(ask, false, window, cx));
+    }
+
+    /// Runs a command for the agent that sent it, past the gate: the device's switch and lease
+    /// still hold, and a pane it makes is remembered as its own.
+    pub(in crate::window) fn run_checked(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let agent = self.lease_agent();
+        if let Some(refused) = self.device_gate(name, &args, agent.is_some()).or_else(|| self.lease_gate(name, &args, window, cx)) { return refused; }
+        let before = self.canvas_state.doc.panes.len();
+        let reply = self.run_as(name, args, false, window, cx);
+        if let Some((caller, _)) = agent {
+            for pane in self.canvas_state.doc.panes.iter().skip(before).filter(|p| p.terminal().is_none()) {
+                self.canvas_state.opened.insert(pane.id.clone(), caller.clone());
+            }
+        }
+        reply
+    }
+
+    /// Runs what the user answered as the asking agent, never as the user, and gives it the
+    /// reply. `yes` only matters to a reuse question.
+    fn run_for_asker(&mut self, ask: Ask, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, mut args) = ask.request.clone();
+        let caller = ask.asker.terminal.clone();
+        if let Some(pane) = ask.agent.as_ref().and_then(|a| a.reuse.clone()) {
+            if !yes {
+                if let Some(map) = args.as_object_mut() { map.remove("reuse"); }
+            } else if self.canvas_state.doc.panes.iter().find(|p| p.id == pane).is_some_and(|p| self.free_for(&caller, p))
+                && self.canvas_state.doc.connect(&pane, &caller) {
+                // Wired, the ordinary open finds it.
+                self.canvas_changed(cx);
+            }
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let held = self.held_reply.replace(tx);
+        let outer = self.control_caller.replace(caller);
+        let now = self.run_checked(&name, args, window, cx);
+        self.control_caller = outer;
+        // Still held: the command answered here. Taken: it answers through `rx`.
+        let answered = self.held_reply.take().is_some();
+        self.held_reply = held;
+        if answered { return self.answer_ask(ask, Some(now), window, cx); }
+        let waited = cx.background_executor().spawn(async move { rx.recv().unwrap_or_else(|_| json!({"error": "the command did not answer"})) });
+        cx.spawn_in(window, async move |this, cx| {
+            let reply = waited.await;
+            let _ = this.update_in(cx, |this, window, cx| this.answer_ask(ask, Some(reply), window, cx));
+        }).detach();
+    }
+
+    /// A command from a process Canopy cannot place (`agents.unknown_callers`): refused, or the
+    /// user is asked about each one. What only the user decides is never asked.
+    pub(in crate::window) fn gate_unknown(&mut self, name: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        if self.person.agents_unknown_callers == crate::settings::UnknownCallers::Refuse { return json!({"error": UNKNOWN_CALLER}); }
+        let Some(command) = crate::commands::find(name) else { return json!({"error": UNKNOWN_CALLER}) };
+        let key = args["key"].as_str().filter(|_| name == "config.set");
+        if command.authority == tier::Authority::User || key.is_some_and(orchestrator::never_set) {
+            return json!({"error": format!("{name}: only the user at the window can run this")});
+        }
+        if let Some(error) = start_refusal(&args, installed_agents) { return json!({"error": error}); }
+        let args = match self.pinned(name, args) { Ok(args) => args, Err(error) => return json!({"error": error}) };
+        let choice = "Canopy cannot tell which program this is. Allow it only if you just ran it yourself.";
+        let props = run_question("an unknown program", "A program outside Canopy's terminals", choice, name, &args, None, true);
+        self.ask_first(Asker::outside(), props, name, args, None, window, cx)
+    }
+
+    /// Holds a command for the user's yes or no, asked with the confirm dialog's `props`.
+    #[allow(clippy::too_many_arguments)]
+    fn ask_first(&mut self, asker: Asker, props: Value, name: &str, args: Value, agent: Option<AgentAsk>, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let request = (name.to_owned(), args);
+        // Killed and tried again: the same question waits on, and one yes runs it once.
+        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
+            return self.hold_ask(id, window, cx);
+        }
+        if self.crowded(&asker) {
+            return json!({"error": format!("{name}: {WAITING_ASKS} of your questions already wait for the user. Wait for their answers before you ask for more")});
+        }
+        let args = &request.1;
+        // Ids that name something here, so typing them back types nothing else.
+        let ids: Vec<String> = tier::named(name, args, "").into_iter().map(|id| id.into_owned()).filter(|id| !id.is_empty()).chain(args["id"].as_str().map(str::to_owned))
+            .filter(|id| crate::caller::valid_id(id) && (self.live.contains_key(id) || self.model.tab(id).is_some() || self.model.space(id).is_some() || self.canvas_state.doc.panes.iter().any(|p| &p.id == id))).collect();
+        let about = if ids.is_empty() { name.to_owned() } else { format!("{name} on {}", ids.join(", ")) };
+        self.enqueue(Ask { reply: None, asker, request, about, waits: 0, agent, proposal: None }, props, window, cx)
+    }
+
+    /// Asks the user about a proposal (propose.rs). The same again waits on the same question.
+    pub(super) fn ask_proposal(&mut self, caller: Option<&str>, args: Value, ready: Box<super::propose::Ready>, props: Value, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        let asker = caller.and_then(|c| Some(Asker::of(c, self.live.get(c).filter(|r| is_agent(r))?))).unwrap_or_else(Asker::outside);
+        let request = ("app.propose".to_owned(), args);
+        if let Some(id) = self.asks.iter().find(|(_, ask)| ask.asker == asker && ask.request == request).map(|(id, _)| id.clone()) {
+            return self.hold_ask(id, window, cx);
+        }
+        if self.crowded(&asker) {
+            return json!({"error": format!("app.propose: {WAITING_ASKS} of your questions already wait for the user. Wait for their answers before you ask for more")});
+        }
+        self.enqueue(Ask { reply: None, asker, request, about: "app.propose".into(), waits: 0, agent: None, proposal: Some(ready) }, props, window, cx)
     }
 
     /// Tells an agent why its command was not run, and the person with it.
@@ -272,7 +707,11 @@ impl AppWindow {
     /// Keeps the asking command waiting for `orchestrator.ask_wait`, then lets it go with a note;
     /// the answer reaches it either way. Returns what a request nobody holds is told.
     fn hold_ask(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) -> Value {
-        let later = "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do, while you are still running there. Nothing runs if the window closes first.";
+        let later = if self.asks.get(&id).is_some_and(|ask| ask.asker.is_outside()) {
+            "the user has not answered yet and the command has not run. It runs if they allow it while the window is open."
+        } else {
+            "the user has not answered yet and the command has not run. Do not retry: Canopy types the answer into your terminal when they do, while you are still running there. Nothing runs if the window closes first."
+        };
         let reply = self.held_reply.take();
         if let Some(reply) = &reply { let _ = reply.send(json!({"waiting": true})); }
         let Some(ask) = self.asks.get_mut(&id) else { return json!({"asked": later}) };
@@ -291,14 +730,18 @@ impl AppWindow {
 
     /// Closes the dialogs of agents that are gone: nothing they asked for runs.
     pub(in crate::window) fn close_stale_asks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let stale: Vec<String> = self.asks.iter().filter(|(_, ask)| !self.live.get(&ask.asker.terminal).is_some_and(|r| ask.asker.still_in(r))).map(|(id, _)| id.clone()).collect();
+        self.close_stale_questions();
+        let stale: Vec<String> = self.asks.iter().filter(|(_, ask)| !ask.asker.is_outside() && !self.live.get(&ask.asker.terminal).is_some_and(|r| ask.asker.still_in(r))).map(|(id, _)| id.clone()).collect();
         for id in stale {
             // Taken first: closing the dialog must not answer it.
             let Some(ask) = self.asks.remove(&id) else { continue };
             if let Some(reply) = &ask.reply { let _ = reply.send(json!({"error": "the agent that asked is gone; nothing was run", "approved": false})); }
             self.close_overlay(&id, window, cx);
-            self.toast(Toast { title: format!("Closed a question about {}", ask.request.0), body: Some("The agent that asked is gone. Nothing was run.".into()), level: Level::Info, action: None }, window, cx);
+            let about = if ask.request.0 == "agent.ask" { "Closed an agent's question".to_owned() } else { format!("Closed a question about {}", ask.request.0) };
+            self.toast(Toast { title: about, body: Some("The agent that asked is gone. Nothing was run.".into()), level: Level::Info, action: None }, window, cx);
         }
+        // A waiting one that went leaves the count, and the next one may show.
+        self.show_next_ask(window, cx);
     }
 
     /// Gives the asking agent the user's answer: to the waiting command, else typed into its
@@ -317,6 +760,7 @@ impl AppWindow {
     /// Types a late answer into its asker's terminal, when the same agent still runs there and
     /// waits on no prompt of its own; says so otherwise. Every late answer comes through here.
     pub(in crate::window) fn tell(&mut self, Tell { asker, text }: Tell, window: &mut Window, cx: &mut Context<Self>) {
+        if asker.is_outside() { return; }
         let to = asker.terminal.clone();
         let refused = if !self.live.get(&to).is_some_and(|r| is_agent(r) && asker.still_in(r)) { Some("the agent that asked no longer runs there") }
             else if self.model.status(&to) == Some("blocked") { Some("it is waiting on a prompt, which the text would answer") }
@@ -351,10 +795,34 @@ impl AppWindow {
             "config.set" => self.config_set(a),
             "agent.changes" => match self.agent_changes(a, person, window, cx) { Some(r) => r, None => return },
             "agent.stop" => self.agent_stop(a, cx),
+            "agent.send" => match self.agent_send(a, window, cx) { Some(r) => r, None => return },
             "agent.check" => Ok(json!({"ok": true})),
             other => Err(format!("{other} is not an orchestrator command")),
         };
         self.answer(r);
+    }
+
+    /// `agent.send`: types the message off the UI thread, in the caller's name. `None` once the
+    /// held reply will carry the result.
+    fn agent_send(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Option<Result<Value, String>> {
+        let (terminal, text) = (a["terminal"].as_str().unwrap_or_default().to_owned(), a["text"].as_str().unwrap_or_default().to_owned());
+        let from = self.control_caller.clone();
+        let reply = self.held_reply.take();
+        let sent = cx.background_executor().spawn({
+            let terminal = terminal.clone();
+            async move { crate::runtime::send_as(from.as_deref(), &terminal, &text) }
+        });
+        if let Some(reply) = reply {
+            cx.background_executor().spawn(async move {
+                let _ = reply.send(sent.await.map_or_else(|e| json!({"error": e}), |()| json!({})));
+            }).detach();
+            return None;
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let Err(error) = sent.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| this.command_error("agent.send", &error, window, cx));
+        }).detach();
+        Some(Ok(json!({"ok": true})))
     }
 
     // ---- pane list ----------------------------------------------------------------------
@@ -375,7 +843,7 @@ impl AppWindow {
             let terminal = matches!(pane.kind, canvas::Kind::Terminal { .. });
             let group = if terminal { self.label_of(&pane.id, GROUP) } else { doc.groups.get(&pane.id).map(String::as_str) };
             if only.is_some_and(|g| group != Some(g)) { continue; }
-            let name = if terminal { self.terminal_name(&pane.id) } else { pane_title(pane) };
+            let name = if terminal { self.header_name(pane) } else { pane_title(pane) };
             let project = pane.space.as_deref().and_then(|s| self.model.space(s)).map(|s| self.model.space_name(s, &home()));
             let parent = self.live.get(&pane.id).and_then(|r| r["parent"].as_str()).map(str::to_owned);
             if terminal && lines > 0 { reads.push(pane.id.clone()); }
@@ -389,12 +857,13 @@ impl AppWindow {
         }
         let core = self.core.clone();
         let finish = move |mut rows: Vec<Value>| {
+            let texts = read_all(&reads, READ_ALL, |id, left| {
+                let reply = core.call_timeout("terminal.read", json!({"terminal": id, "lines": lines}), left).map_err(|e| format!("{e:#}"))?;
+                Ok(reply["text"].as_str().unwrap_or_default().to_owned())
+            });
             for row in &mut rows {
                 let id = row["pane"].as_str().unwrap_or_default().to_owned();
-                if reads.contains(&id) {
-                    let text = core.read(&id, lines).unwrap_or_else(|e| format!("(cannot read: {e})"));
-                    row["recent"] = json!(canvas::envelope(&id, "terminal", &[], &text));
-                }
+                if let Some(text) = texts.get(&id) { row["recent"] = json!(canvas::envelope(&id, "terminal", &[], text)); }
             }
             json!({"panes": rows})
         };
@@ -527,17 +996,37 @@ impl AppWindow {
     fn orchestrator_run(&mut self, a: &Value, window: &mut Window, cx: &mut Context<Self>) -> Result<Value, String> {
         let name = a["command"].as_str().ok_or("orchestrator.run needs command")?.to_owned();
         // Taken first, so closing the dialog afterwards does not read as a no.
-        let ask = match a["ask"].as_str() {
-            Some(id) => Some(self.asks.remove(id).ok_or("that question was already answered")?),
+        let mut ask = match a["ask"].as_str() {
+            Some(id) => {
+                let ask = self.asks.remove(id).ok_or("that question was already answered")?;
+                self.close_overlay(id, window, cx);
+                Some(ask)
+            }
             None => None,
         };
-        if a["dont_ask"] == true {
+        if let Some(mut ask) = ask.take_if(|ask| ask.proposal.is_some()) && let Some(ready) = ask.proposal.take() {
+            let reply = self.apply_proposal(*ready, a["dont_ask"] == true, window, cx);
+            self.answer_ask(ask, Some(reply), window, cx);
+            return Ok(json!({"ok": true}));
+        }
+        if let Some((ask, agent)) = ask.as_ref().and_then(|ask| Some((ask, ask.agent.clone()?))) {
+            if a["dont_ask"] == true && let Some(entry) = agent.entry && let Err(e) = self.agents_allow(entry) {
+                self.toast(Toast { title: format!("Could not save agents.allow for {}", ask.request.0), body: Some(e), level: Level::Error, action: None }, window, cx);
+            }
+        } else if a["dont_ask"] == true {
             let command = crate::commands::find(&name).ok_or_else(|| format!("no command {name}"))?;
             // Failing to remember must not drop the answer the agent waits for.
             if let Err(e) = self.orchestrator_allow(&[&tier::kind(command.name, a["args"]["key"].as_str())]) {
                 self.toast(Toast { title: "Could not save orchestrator.allow".into(), body: Some(e), level: Level::Error, action: None }, window, cx);
             }
         }
+        let ask = match ask {
+            Some(ask) if ask.agent.is_some() => {
+                self.run_for_asker(ask, true, window, cx);
+                return Ok(json!({"ok": true}));
+            }
+            ask => ask,
+        };
         let reply = self.run_as(&name, a["args"].clone(), true, window, cx);
         if let Some(ask) = ask { self.answer_ask(ask, Some(reply.clone()), window, cx); }
         match reply["error"].as_str() { Some(e) => Err(e.to_owned()), None => Ok(reply) }
@@ -633,6 +1122,7 @@ impl AppWindow {
     /// A simulator pane by its device, once that is known.
     fn sim_name(&self, pane: &canvas::Pane) -> Option<String> {
         let device = self.sim_device(pane)?;
+        if self.is_phone(&pane.id) { return Some(format!("Android phone {}", device.name)); }
         Some(format!("simulator {} ({})", device.name, if device.booted { "booted" } else { "off" }))
     }
 
@@ -673,8 +1163,16 @@ impl AppWindow {
         // A lookup has changed nothing yet, so a stopped turn drops it; the rest already happened.
         let lookup = wait == Wait::Devices;
         let waited = match wait {
+            Wait::Propose(args) => {
+                let said = self.chat_propose(args, window, cx);
+                cx.background_executor().spawn(async move { said.await.map(Answer::Proposed) })
+            }
             Wait::Type(pane, text) => cx.background_executor().spawn(async move { crate::runtime::send_cli(&pane.0, &text).map(|()| Answer::Typed) }),
             Wait::Interrupt(pane) => cx.background_executor().spawn(async move { crate::runtime::interrupt_cli(&pane.0).map(|()| Answer::Interrupted) }),
+            Wait::Phones => {
+                let person = self.person.clone();
+                cx.background_executor().spawn(async move { crate::android::ready_phones(&person).map(Answer::Phones) })
+            }
             Wait::Devices => cx.background_executor().spawn(async move { crate::sim::devices().map(Answer::Devices) }),
             Wait::Shutdown(pane) => {
                 let udid = self.canvas_state.doc.panes.iter().find(|p| p.id == pane.0).and_then(|p| p.sim()).unwrap_or_default().to_owned();
@@ -725,7 +1223,7 @@ impl AppWindow {
                 Ok(text) => ToolReply::ok(text.to_owned()),
                 Err(e) => ToolReply::error(e),
             },
-            Ok(Look::Sims) => return self.look_sims(call, window, cx),
+            Ok(Look::Devices) => return self.look_devices(call, window, cx),
         };
         self.look_reply(call, reply, cx);
     }
@@ -761,10 +1259,20 @@ impl AppWindow {
         }).detach();
     }
 
-    fn look_sims(&mut self, call: ToolCallId, window: &mut Window, cx: &mut Context<Self>) {
+    fn look_devices(&mut self, call: ToolCallId, window: &mut Window, cx: &mut Context<Self>) {
+        let person = self.person.clone();
         let read = cx.background_executor().spawn(async move {
-            if !crate::sim::available() { return Err("simulators need a Mac with Xcode".to_owned()); }
-            crate::sim::devices().map(|devices| devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid)).collect::<Vec<_>>().join("\n"))
+            let mut lines = match crate::sim::available().then(crate::sim::devices) {
+                Some(Ok(devices)) => devices.iter().map(|d| format!("{} ({}) {} {}", d.name, d.runtime, if d.booted { "booted" } else { "off" }, d.udid)).collect(),
+                Some(Err(e)) => vec![e],
+                None => vec!["simulators need a Mac with Xcode".to_owned()],
+            };
+            match crate::android::ready_phones(&person) {
+                Ok(phones) if phones.is_empty() => lines.push("No Android phone is connected: open kind phone shows the code that pairs one.".into()),
+                Ok(phones) => lines.extend(phones.iter().map(|p| format!("{} (Android phone) connected {}", p.name, p.id))),
+                Err(e) => lines.push(e),
+            }
+            Ok::<_, String>(lines.join("\n"))
         });
         cx.spawn_in(window, async move |this, cx| {
             let reply = read.await.map_or_else(ToolReply::error, |text| ToolReply::ok(cut(&text)));
@@ -777,7 +1285,8 @@ impl AppWindow {
     fn run_held(&mut self, command: &str, args: Value, window: &mut Window, cx: &mut Context<Self>) -> impl FnOnce() -> Value + Send + 'static {
         let (tx, rx) = std::sync::mpsc::channel();
         self.held_reply = Some(tx);
-        let now = self.run_as(command, args, false, window, cx);
+        // The chat's brain is an agent too: a device's switch holds for it.
+        let now = self.device_gate(command, &args, true).unwrap_or_else(|| self.run_as(command, args, false, window, cx));
         // Still held: the command answered here. Taken: the answer comes through `rx`.
         let now = self.held_reply.take().map(|_| now);
         move || match now { Some(reply) => reply, None => rx.recv().unwrap_or_else(|_| json!({"error": "the pane did not answer"})) }
@@ -898,6 +1407,8 @@ impl Canvas for Hands<'_, '_> {
             Open::Note => json!({"kind": "mod:note", "place": "canvas"}),
             Open::Mod(name) => json!({"kind": format!("mod:{name}"), "place": "canvas"}),
             Open::Sim(udid) => json!({"kind": "sim", "udid": udid, "place": "canvas"}),
+            Open::Phone(None) => json!({"kind": "phone", "place": "canvas"}),
+            Open::Phone(id) => json!({"kind": "sim", "udid": id, "place": "canvas"}),
         };
         let mut args = args;
         if let Some(space) = self.space() { args["space"] = json!(space); }
@@ -1227,6 +1738,12 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
+    fn a_question_leaves_out_what_a_description_has_in_brackets() {
+        assert_eq!(super::does("End a terminal (its (whole) tree); keep the tab. Replies with ok."), "End a terminal; keep the tab");
+        assert_eq!(super::does("Close a pane."), "Close a pane");
+    }
+
+    #[test]
     fn an_agent_starts_only_installed_agents_and_plain_shells() {
         let agents = || Ok(vec![("claude".to_owned(), vec!["claude".to_owned()])]);
         let refused = |args: Value| start_refusal(&args, agents);
@@ -1237,6 +1754,25 @@ mod tests {
             assert!(refused(json!({"argv": argv})).is_some(), "{argv}");
         }
         assert!(refused(json!({"argv": ["claude"], "task": "--settings=/tmp/x"})).unwrap().contains("flag"));
+    }
+
+    #[test]
+    fn terminals_are_read_together_within_one_limit() {
+        use std::time::Duration;
+        let ids: Vec<String> = (0..12).map(|n| format!("t{n}")).collect();
+        let (now, most) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+        let texts = super::read_all(&ids, Duration::from_secs(5), |id, _| {
+            use std::sync::atomic::Ordering::SeqCst;
+            most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+            std::thread::sleep(Duration::from_millis(2));
+            now.fetch_sub(1, SeqCst);
+            if id == "t3" { Err("gone".into()) } else { Ok(id.to_owned()) }
+        });
+        assert_eq!((texts.len(), texts["t7"].as_str(), texts["t3"].as_str()), (12, "t7", "(cannot read: gone)"));
+        assert!((2..=super::READERS).contains(&most.into_inner()));
+        // Past the limit nothing more is read, and each terminal still gets a line.
+        let late = super::read_all(&ids, Duration::ZERO, |_, _| panic!("read after the limit"));
+        assert!(late.len() == 12 && late["t0"].contains("not read in time"));
     }
 
     #[gpui::test]

@@ -7,12 +7,15 @@ use serde_json::{Map, Value, json};
 
 use super::{FileWrite, PaneKind, Scene, changed_lines, plan_instructions};
 use crate::canvas::Hue;
+use crate::commands::Type;
 use crate::programs::ProgramKey;
 use crate::sim::Device;
 use crate::tier::{self, Confirm, Effect, Gate, Origin, Tier};
 
 /// Settings the orchestrator never writes: they name a program Canopy runs.
-const NEVER_SET: &[&str] = &["app.core"];
+const NEVER_SET: &[&str] = &["app.core", "agents.allow"];
+/// Sections it never writes: `simulator` decides what agents may do to a real phone.
+const NEVER_SET_SECTIONS: &[&str] = &["simulator"];
 /// Sections that change what agents may do or where data goes: setting one asks the user first.
 const GUARDED: &[&str] = &["orchestrator", "agents", "brain", "memory", "updates", "trace", "voice"];
 /// Settings outside those sections that ask too: each weakens what keeps pages apart.
@@ -25,7 +28,8 @@ pub fn guarded(key: &str) -> bool {
 
 /// Whether the orchestrator may not write `key` at all (see [`NEVER_SET`]).
 pub fn never_set(key: &str) -> bool {
-    NEVER_SET.contains(&crate::settings::dotted(key).as_deref().unwrap_or(key))
+    let key = crate::settings::dotted(key).unwrap_or_else(|| key.to_owned());
+    NEVER_SET.contains(&key.as_str()) || NEVER_SET_SECTIONS.iter().any(|s| key.strip_prefix(s).is_some_and(|k| k.starts_with('.')))
 }
 
 /// Whether `name` is one of `act`'s actions.
@@ -43,56 +47,39 @@ pub(super) const MANY: usize = 3;
 /// The most instruction files one helper is given.
 const MOST_USED: usize = 3;
 
-/// The kind of one argument, as the schema and the parser read it.
-#[derive(Clone, Copy)]
-enum Field {
-    Pane,
-    Panes,
-    Text,
-    /// Text that may be empty.
-    Name,
-    List,
-    Kind,
-    Layout,
-    Change,
-    /// A switch, such as sync's `off`.
-    Flag,
-    Mode,
-    Any,
-}
-
 /// One action of the table: its name, what the model is told, and its arguments
 /// (name, kind, required).
 struct Spec {
     name: &'static str,
     about: &'static str,
-    fields: &'static [(&'static str, Field, bool)],
+    fields: &'static [(&'static str, Type, bool)],
 }
 
 const ACTIONS: &[Spec] = &[
-    Spec { name: "open", about: "Open a pane or a space, or voice: the user's form to set up dictation. path: file. url: browser. mod: mod. device: a sim's name or udid, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Field::Kind, true), ("path", Field::Text, false), ("url", Field::Text, false), ("folder", Field::Text, false), ("name", Field::Text, false), ("device", Field::Text, false), ("mod", Field::Text, false)] },
-    Spec { name: "go", about: "Take the user to a pane (any space) or a space (id, name or \"$n\"). One of the two.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
-    Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Field::Pane, false), ("space", Field::Text, false)] },
-    Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Field::Layout, true)] },
-    Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Field::Panes, true), ("name", Field::Text, true)] },
-    Spec { name: "wire", about: "Connect two panes. A sim wired to an agent is the one it drives.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
-    Spec { name: "set", about: "Change a setting by section.name, e.g. canvas.color (#rrggbb), theme.appearance (system, light, dark), terminal.font_size. look setting <word> lists others.", fields: &[("key", Field::Text, true), ("value", Field::Any, true)] },
-    Spec { name: "delegate", about: "Start a helper agent in the shown space: for another project go there earlier in the list, never tell a helper to cd. brief: the work and what done looks like; omit if the user gave no task, never invent one. model: only if the user names one. use: instruction files for it.", fields: &[("agent", Field::Text, true), ("name", Field::Text, true), ("brief", Field::Text, false), ("model", Field::Text, false), ("use", Field::List, false)] },
-    Spec { name: "message", about: "Send a running agent a message: pane, or panes for several. Models are delegate's model, never a slash command.", fields: &[("pane", Field::Pane, false), ("panes", Field::Panes, false), ("text", Field::Text, true)] },
-    Spec { name: "interrupt", about: "Cancel the turn a working agent is on. The agent keeps running.", fields: &[("pane", Field::Pane, true)] },
-    Spec { name: "stop", about: "End an agent and close its pane. To cancel only its turn: interrupt.", fields: &[("pane", Field::Pane, true)] },
-    Spec { name: "sync", about: "Sync input: the user's typing goes to all the panes (2+ terminals in the shown space), or off: true.", fields: &[("panes", Field::Panes, false), ("off", Field::Flag, false)] },
-    Spec { name: "unwire", about: "Remove the wire between two panes.", fields: &[("from", Field::Pane, true), ("to", Field::Pane, true)] },
-    Spec { name: "note", about: "Write in a note: add keeps its text, replace overwrites. look reads it.", fields: &[("pane", Field::Pane, true), ("text", Field::Text, true), ("mode", Field::Mode, true)] },
-    Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Field::Text, true)] },
-    Spec { name: "memory", about: "Change a remembered fact; an empty new forgets it. old: words of that fact.", fields: &[("old", Field::Text, true), ("new", Field::Name, true)] },
-    Spec { name: "rules", about: "Change how you behave (\"always\", \"from now on\", \"call me X\"; facts go to remember). file: rules or an instruction's name. old: exact text to replace, else new is added. Empty new removes (no old: deletes the file). description: new files only.", fields: &[("file", Field::Text, true), ("old", Field::Text, false), ("new", Field::Name, true), ("description", Field::Text, false)] },
-    Spec { name: "rename", about: "Name a terminal pane (its tab) or a space; an empty name is automatic.", fields: &[("target", Field::Text, true), ("name", Field::Name, true)] },
-    Spec { name: "pane", about: "Change how a pane shows. color (with change color): a name, #rrggbb or none. shutdown: a sim's device off.", fields: &[("pane", Field::Pane, true), ("change", Field::Change, true), ("color", Field::Text, false)] },
+    Spec { name: "open", about: "Open a pane or a space, or voice: the user's form to set up dictation. path: file. url: browser. mod: mod. phone: the user's Android phone, live, or the QR code that pairs one. For a phone, open and wire only this, no sim. device: a sim or phone name, usually left out. folder: for terminal or space (~/, absolute or relative), must exist. A new space shows one terminal; a folder's open space is shown instead.", fields: &[("kind", Type::OneOf(&KINDS), true), ("path", Type::Text, false), ("url", Type::Text, false), ("folder", Type::Text, false), ("name", Type::Text, false), ("device", Type::Text, false), ("mod", Type::Text, false)] },
+    Spec { name: "go", about: "Take the user to a pane (any space) or a space (id, name or \"$n\"). One of the two.", fields: &[("pane", Type::Pane, false), ("space", Type::Text, false)] },
+    Spec { name: "close", about: "Close a pane, or a space with all in it. A tab is its terminal pane.", fields: &[("pane", Type::Pane, false), ("space", Type::Text, false)] },
+    Spec { name: "arrange", about: "Lay out the panes.", fields: &[("layout", Type::OneOf(&LAYOUTS), true)] },
+    Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Type::List(&Type::Pane), true), ("name", Type::Text, true)] },
+    Spec { name: "wire", about: "Connect two panes. A sim wired to an agent is the one it drives.", fields: &[("from", Type::Pane, true), ("to", Type::Pane, true)] },
+    Spec { name: "set", about: "Change a setting by section.name, e.g. canvas.color (#rrggbb), theme.appearance (system, light, dark), terminal.font_size. look setting <word> lists others.", fields: &[("key", Type::Text, true), ("value", Type::Any, true)] },
+    Spec { name: "delegate", about: "Start a helper agent in the shown space: for another project go there earlier in the list, never tell a helper to cd. brief: the work and what done looks like; omit if the user gave no task, never invent one. model: only if the user names one. use: instruction files for it.", fields: &[("agent", Type::Text, true), ("name", Type::Text, true), ("brief", Type::Text, false), ("model", Type::Text, false), ("use", Type::List(&Type::Text), false)] },
+    Spec { name: "message", about: "Send a running agent a message: pane, or panes for several. Models are delegate's model, never a slash command.", fields: &[("pane", Type::Pane, false), ("panes", Type::List(&Type::Pane), false), ("text", Type::Text, true)] },
+    Spec { name: "interrupt", about: "Cancel the turn a working agent is on. The agent keeps running.", fields: &[("pane", Type::Pane, true)] },
+    Spec { name: "stop", about: "End an agent and close its pane. To cancel only its turn: interrupt.", fields: &[("pane", Type::Pane, true)] },
+    Spec { name: "sync", about: "Sync input: the user's typing goes to all the panes (2+ terminals in the shown space), or off: true.", fields: &[("panes", Type::List(&Type::Pane), false), ("off", Type::Flag, false)] },
+    Spec { name: "unwire", about: "Remove the wire between two panes.", fields: &[("from", Type::Pane, true), ("to", Type::Pane, true)] },
+    Spec { name: "note", about: "Write in a note: add keeps its text, replace overwrites. look reads it.", fields: &[("pane", Type::Pane, true), ("text", Type::Text, true), ("mode", Type::OneOf(&MODES), true)] },
+    Spec { name: "remember", about: "Save a fact the user asked you to remember.", fields: &[("text", Type::Text, true)] },
+    Spec { name: "memory", about: "Change a remembered fact; an empty new forgets it. old: words of that fact.", fields: &[("old", Type::Text, true), ("new", Type::Name, true)] },
+    Spec { name: "rules", about: "Change how you behave (\"always\", \"from now on\", \"call me X\"; facts go to remember). file: rules or an instruction's name. old: exact text to replace, else new is added. Empty new removes (no old: deletes the file). description: new files only.", fields: &[("file", Type::Text, true), ("old", Type::Text, false), ("new", Type::Name, true), ("description", Type::Text, false)] },
+    Spec { name: "rename", about: "Name a terminal pane (its tab) or a space; an empty name is automatic.", fields: &[("target", Type::Text, true), ("name", Type::Name, true)] },
+    Spec { name: "pane", about: "Change how a pane shows. color (with change color): a name, #rrggbb or none. shutdown: a sim's device off.", fields: &[("pane", Type::Pane, true), ("change", Type::OneOf(&CHANGES), true), ("color", Type::Text, false)] },
+    Spec { name: "propose", about: "Ask the user to change keys, themes, layouts, mods or a guarded setting (others: set). They see the diff and apply or cancel. changes: {set, value}, {key, command}, {file: themes/x.json|layouts/x.json|mods/<name>/<file>, text: the whole file} or {file, delete: true}.", fields: &[("title", Type::Text, true), ("why", Type::Text, true), ("changes", Type::List(&Type::Object), true)] },
 ];
 
 /// `open`'s kinds; `sim`, the last, only on a Mac with Xcode.
-const KINDS: [&str; 8] = ["terminal", "file", "browser", "space", "note", "mod", "voice", "sim"];
+const KINDS: [&str; 9] = ["terminal", "file", "browser", "space", "note", "mod", "voice", "phone", "sim"];
 const CHANGES: [&str; 8] = ["color", "pin", "unpin", "dock", "undock", "pop_out", "bring_back", "shutdown"];
 const LAYOUTS: [&str; 4] = ["tile", "tidy", "row", "column"];
 const MODES: [&str; 2] = ["add", "replace"];
@@ -106,14 +93,14 @@ pub(super) fn schema(sims: bool) -> Value {
         for (name, field, _) in spec.fields {
             if *name == "device" && !sims { continue; }
             props.insert((*name).into(), match field {
-                Field::Pane | Field::Text | Field::Name => json!({"type": "string"}),
-                Field::Panes | Field::List => json!({"type": "array", "items": {"type": "string"}}),
-                Field::Kind => json!({"enum": &KINDS[..KINDS.len() - usize::from(!sims)]}),
-                Field::Layout => json!({"enum": LAYOUTS}),
-                Field::Change => json!({"enum": &CHANGES[..CHANGES.len() - usize::from(!sims)]}),
-                Field::Flag => json!({"type": "boolean"}),
-                Field::Mode => json!({"enum": MODES}),
-                Field::Any => json!({}),
+                Type::Pane | Type::Text | Type::Name => json!({"type": "string"}),
+                Type::List(Type::Object) => json!({"type": "array", "items": {"type": "object"}}),
+                Type::List(_) => json!({"type": "array", "items": {"type": "string"}}),
+                // Without simulators, their kind and change are not offered.
+                Type::OneOf(words) => json!({"enum": words.iter().filter(|w| sims || !matches!(**w, "sim" | "shutdown")).collect::<Vec<_>>()}),
+                Type::Flag => json!({"type": "boolean"}),
+                Type::Any => json!({}),
+                Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole | Type::TextOrObject => unreachable!("no action has such a field"),
             });
         }
         let required: Vec<&str> = std::iter::once("do").chain(spec.fields.iter().filter(|f| f.2).map(|f| f.0)).collect();
@@ -146,6 +133,9 @@ pub enum Open {
     Mod(String),
     /// A simulator by name or udid; `None`: the one [`pick_sim`] picks.
     Sim(Option<String>),
+    /// An Android phone by name or id; `None`: the one connected, else a pane showing the code
+    /// that pairs one ([`pick_phone`]).
+    Phone(Option<String>),
 }
 
 /// What `rename` names. A `$n` may turn out to be a space.
@@ -168,11 +158,17 @@ pub enum Change {
 }
 
 /// The device `asked` names in `devices` (booted first), by udid or name. None asked: the booted
-/// one, else the one used last, else the first.
+/// one, else the one used last, else the first. "iPhone" or "iPad" alone asks for any of that kind.
 pub fn pick_sim<'a>(devices: &'a [Device], asked: Option<&str>) -> Result<&'a Device, String> {
+    // `max_by_key` takes the last of equals: reversed, so none used means the first.
+    let usual = |kind: &str| {
+        let of_kind = || devices.iter().filter(|d| d.name.starts_with(kind));
+        of_kind().find(|d| d.booted).or_else(|| of_kind().rev().max_by_key(|d| &d.last_used))
+    };
     let found = match asked.map(str::trim) {
-        // `max_by_key` takes the last of equals: reversed, so none used means the first.
-        None | Some("booted") => devices.iter().find(|d| d.booted).or_else(|| devices.iter().rev().max_by_key(|d| &d.last_used)),
+        None | Some("booted") => usual(""),
+        Some(word) if word.eq_ignore_ascii_case("iphone") => usual("iPhone"),
+        Some(word) if word.eq_ignore_ascii_case("ipad") => usual("iPad"),
         Some(word) => devices.iter().find(|d| d.udid == word).or_else(|| devices.iter().find(|d| d.name.eq_ignore_ascii_case(word))),
     };
     found.ok_or_else(|| {
@@ -182,6 +178,23 @@ pub fn pick_sim<'a>(devices: &'a [Device], asked: Option<&str>) -> Result<&'a De
             Some(_) | None => "there are no simulators: add one in Xcode".into(),
         }
     })
+}
+
+/// A connected Android phone Canopy may show now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadyPhone { pub id: String, pub name: String }
+
+/// The phone `asked` names, else the only one. `Ok(None)`: none is connected, so one is to be paired.
+fn pick_phone<'a>(phones: &'a [ReadyPhone], asked: Option<&str>) -> Result<Option<&'a ReadyPhone>, String> {
+    let names = || phones.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+    match (phones, asked.map(str::trim).filter(|w| !w.is_empty())) {
+        ([], _) => Ok(None),
+        ([phone], None) => Ok(Some(phone)),
+        (_, None) => Err(format!("several phones are connected: name one in device: {}", names())),
+        // Never another phone than the one asked for.
+        (_, Some(word)) => phones.iter().find(|p| p.id == word || p.name.to_lowercase().contains(&word.to_lowercase())).map(Some)
+            .ok_or_else(|| format!("no phone \"{word}\" is connected. Connected: {}", names())),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -230,6 +243,8 @@ pub enum Action {
     OpenSpace { folder: PathBuf, name: Option<String> },
     /// The voice setup form. Only the user fills it in, so no key passes through a model.
     VoiceSetup,
+    /// `app.propose`'s arguments: the user applies or cancels it on a card of its own.
+    Propose(Value),
     Go { to: GoTo },
     Close { pane: Ref },
     CloseSpace { space: SpaceId },
@@ -365,25 +380,34 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             if *required { return Err(format!("{verb} needs {key}")); }
             continue;
         };
+        // Stricter than a command's arguments: a model's blank text or empty pane list is refused,
+        // and `value` takes no object.
         let good = match field {
-            Field::Pane | Field::Text => value.as_str().is_some_and(|s| !s.trim().is_empty()),
-            Field::Panes => value.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_string)),
-            Field::Name => value.is_string(),
-            Field::List => value.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
-            Field::Change => value.as_str().is_some_and(|s| CHANGES.contains(&s)),
-            Field::Kind => value.as_str().is_some_and(|s| KINDS.contains(&s)),
-            Field::Layout => value.as_str().is_some_and(|s| LAYOUTS.contains(&s)),
-            Field::Flag => value.is_boolean(),
-            Field::Mode => value.as_str().is_some_and(|s| MODES.contains(&s)),
-            Field::Any => value.is_string() || value.is_number() || value.is_boolean() || value.is_array(),
+            Type::Pane | Type::Text => value.as_str().is_some_and(|s| !s.trim().is_empty()),
+            Type::List(Type::Pane) => field.accepts(value) && value.as_array().is_some_and(|a| !a.is_empty()),
+            Type::Any => !value.is_object(),
+            Type::Name | Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Flag | Type::List(_) | Type::Point | Type::OneOf(_) | Type::Object | Type::TextOrWhole | Type::TextOrObject => field.accepts(value),
         };
         if !good {
-            let hint = match field { Field::Kind => KINDS.join(", "), Field::Layout => LAYOUTS.join(", "), Field::Panes => "a list of pane ids".into(), Field::Pane | Field::Text | Field::Name => "text".into(), Field::List => "a list of names".into(), Field::Change => CHANGES.join(", "), Field::Flag => "true or false".into(), Field::Mode => MODES.join(", "), Field::Any => "a value".into() };
+            let hint = match field {
+                Type::List(Type::Pane) => "a list of pane ids".into(),
+                Type::List(Type::Object) => "a list of changes".into(),
+                Type::List(_) => "a list of names".into(),
+                Type::OneOf(words) => words.join(", "),
+                Type::Flag => "true or false".into(),
+                Type::Any => "a value".into(),
+                Type::Pane | Type::Text | Type::Name | Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole | Type::TextOrObject => "text".into(),
+            };
             return Err(format!("{verb}: {key} must be {hint}"));
         }
     }
     let a = Args { at, map };
     Ok(match verb {
+        "propose" => {
+            let mut args = a.map.clone();
+            args.remove("do");
+            Action::Propose(args.into())
+        }
         "go" => Action::Go { to: match (a.text("pane"), a.text("space")) {
             (Some(_), None) => GoTo::Pane(a.pane("pane")?),
             (None, Some(space)) => GoTo::Space(space_ref(at, &space, scene)?),
@@ -395,7 +419,7 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             only("path", &["file"])?;
             only("url", &["browser"])?;
             only("folder", &["terminal", "space"])?;
-            only("device", &["sim"])?;
+            only("device", &["sim", "phone"])?;
             only("mod", &["mod"])?;
             let title = a.text("name").map(|n| name(&n)).transpose()?;
             let dir = a.text("folder").map(|f| folder(&f, here, &crate::mods::home())).transpose()?;
@@ -408,6 +432,7 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
                 "note" => Open::Note,
                 "mod" => Open::Mod(a.text("mod").map(|m| m.trim_start_matches("mod:").to_owned()).ok_or("open mod needs mod")?),
                 "sim" => Open::Sim(a.text("device")),
+                "phone" => Open::Phone(a.text("device")),
                 _ => Open::Terminal(dir),
             };
             Action::Open { what, name: title }
@@ -577,7 +602,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 Open::Terminal(Some(dir)) => folder(dir)?,
                 Open::Sim(_) if !scene.simulators => return Err(fail("simulators need a Mac with Xcode".into())),
                 Open::Mod(name) if !scene.mods.contains(name) => return Err(fail(format!("no pane mod \"{name}\". Installed: {}", scene.mods.join(", ")))),
-                Open::Terminal(None) | Open::File(_) | Open::Browser(_) | Open::Note | Open::Mod(_) | Open::Sim(_) => {}
+                Open::Terminal(None) | Open::File(_) | Open::Browser(_) | Open::Note | Open::Mod(_) | Open::Sim(_) | Open::Phone(_) => {}
             },
             Action::CloseSpace { space } => {
                 let Some(found) = scene.spaces.iter().find(|s| s.id == space.0) else { return Err(fail(format!("no space \"{}\"", space.0))) };
@@ -650,7 +675,7 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 agent(pane, "interrupt", true)?;
                 if scene.of(pane).is_some_and(|row| row.status.as_deref() != Some("working")) { return Err(fail("that agent is not working: there is no turn to interrupt".into())); }
             }
-            Action::Sync { panes: None } | Action::VoiceSetup => {}
+            Action::Sync { panes: None } | Action::VoiceSetup | Action::Propose(_) => {}
             Action::Sync { panes: Some(panes) } => {
                 if panes.len() < 2 { return Err(fail("sync needs 2 or more different panes".into())); }
                 for pane in panes {
@@ -691,7 +716,7 @@ impl Action {
     fn reselects(&self) -> bool {
         match self {
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Delegate { .. } | Action::Stop { .. } => true,
-            Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => false,
+            Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } | Action::Propose(_) => false,
         }
     }
 
@@ -718,7 +743,7 @@ impl Action {
             Action::Note { .. } if self.replaces_words(scene) => Effect::Destroys,
             Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => Effect::Changes,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
-                | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => Effect::Changes,
+                | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } | Action::Propose(_) => Effect::Changes,
         }
     }
 
@@ -727,7 +752,7 @@ impl Action {
         match self {
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup => "open", Action::Go { .. } => "go", Action::Close { .. } | Action::CloseSpace { .. } => "close", Action::Rename { .. } => "rename", Action::Pane { .. } => "pane", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
             Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
-            Action::Stop { .. } => "stop", Action::Interrupt { .. } => "interrupt", Action::Sync { .. } => "sync", Action::Unwire { .. } => "unwire", Action::Note { .. } => "note", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules",
+            Action::Stop { .. } => "stop", Action::Interrupt { .. } => "interrupt", Action::Sync { .. } => "sync", Action::Unwire { .. } => "unwire", Action::Note { .. } => "note", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules", Action::Propose(_) => "propose",
         }
     }
 
@@ -760,7 +785,7 @@ impl Action {
             Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => true,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
                 | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. }
-                | Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => false,
+                | Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } | Action::Propose(_) => false,
         }
     }
 
@@ -771,6 +796,8 @@ impl Action {
         match origin {
             Origin::Typed => false,
             Origin::Spoken => destroys || self.recipients() >= MANY,
+            // No tool runs in a relayed question's turn.
+            Origin::Relay => true,
             Origin::Report => destroys || !matches!(self, Action::Message { .. } | Action::Wire { .. }),
         }
     }
@@ -787,6 +814,8 @@ impl Action {
     /// Whether the user is asked before this runs.
     pub fn asks(&self, scene: &Scene, gate: Gate) -> bool {
         let Gate { origin, policy, allow } = gate;
+        // Its card is the question, whoever started the turn.
+        if matches!(self, Action::Propose(_)) { return false; }
         if self.origin_asks(scene, origin) { return true; }
         // A closed space does not come back, a slash command can change the agent's own settings,
         // and an allowance for notes is not one for the user's words: only confirm = never.
@@ -804,7 +833,9 @@ impl Action {
         match self {
             Action::Open { what: Open::Note, .. } => "open a note".into(),
             Action::VoiceSetup => "open voice setup".into(),
+            Action::Propose(args) => format!("propose a change: {}", args["title"].as_str().unwrap_or_default()),
             Action::Open { what: Open::Mod(name), .. } => format!("open a {name} pane"),
+            Action::Open { what: Open::Phone(_), .. } => "open the Android phone".into(),
             Action::Open { what: Open::Sim(device), .. } => format!("open the simulator {}", device.as_deref().unwrap_or("that is booted")),
             Action::CloseSpace { space: id } => format!("close space {} and everything in it", space(id)),
             Action::Rename { what, name } => {
@@ -1040,10 +1071,14 @@ pub enum Wait {
     Type(PaneId, String),
     /// Cancel the turn of the pane's agent.
     Interrupt(PaneId),
+    /// List the Android phones that are ready.
+    Phones,
     /// List the simulators.
     Devices,
     /// Shut down the device in the simulator pane.
     Shutdown(PaneId),
+    /// Check an `app.propose` and ask the user.
+    Propose(Value),
 }
 
 /// What a [`Wait`] came back with.
@@ -1052,8 +1087,11 @@ pub enum Answer {
     Typed,
     Interrupted,
     Devices(Vec<Device>),
+    Phones(Vec<ReadyPhone>),
     /// The device that was shut down, and whether the orchestrator had booted it (`ours`).
     Shutdown { udid: String, ours: bool },
+    /// What the proposal was told first: its problems, or that the user is asked.
+    Proposed(Value),
 }
 
 /// What one action came to: done, or something the caller has to wait for first.
@@ -1084,11 +1122,12 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
     let done = |words: String, reverse: Option<Reverse>| Ok(Applied::Done(Done { reverse: reverse.into_iter().collect(), words, ..Done::default() }));
     match action {
         Action::Open { what: Open::Sim(_), .. } => Ok(Applied::Wait(Wait::Devices)),
+        Action::Open { what: Open::Phone(_), .. } => Ok(Applied::Wait(Wait::Phones)),
         Action::Open { what, name } => {
             let (pane, was_open) = canvas.open(what, name.as_deref())?;
             let words = match what {
                 Open::Terminal(_) => "opened a terminal".into(), Open::File(path) => format!("opened {path}"), Open::Browser(_) => "opened a browser".into(),
-                Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(),
+                Open::Note => "opened a note".into(), Open::Mod(name) => format!("opened a {name} pane"), Open::Sim(_) => "opened a simulator".into(), Open::Phone(_) => "opened the phone".into(),
             };
             let reverse = (!was_open).then(|| Reverse::Close(pane.clone())).into_iter().collect();
             Ok(Applied::Done(Done { reverse, made: Some(Made::Pane(pane)), words, ..Done::default() }))
@@ -1108,6 +1147,7 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
             let terminal = canvas.terminal_of(&space);
             Ok(Applied::Done(Done { made: Some(Made::Space(space, terminal)), reverse, words, ..Done::default() }))
         }
+        Action::Propose(args) => Ok(Applied::Wait(Wait::Propose(args.clone()))),
         Action::VoiceSetup => {
             canvas.voice_setup()?;
             done("opened voice setup".into(), None)
@@ -1367,7 +1407,7 @@ impl Run {
             let Some(Ok(id)) = panes.get(self.sent.len()).map(|to| resolve(to, &self.made)) else { return };
             let error = match result {
                 Ok(Answer::Typed) => None,
-                Ok(Answer::Interrupted | Answer::Devices(_) | Answer::Shutdown { .. }) => Some("that answer is not for this action".to_owned()),
+                Ok(Answer::Interrupted | Answer::Devices(_) | Answer::Phones(_) | Answer::Shutdown { .. } | Answer::Proposed(_)) => Some("that answer is not for this action".to_owned()),
                 Err(e) => Some(e),
             };
             self.sent.push(Sent { name: canvas.label(&id), pane: id.0, error });
@@ -1383,9 +1423,21 @@ impl Run {
                 let pane = canvas.open_sim(device)?;
                 Ok(Done { words: format!("opened {}", device.name), reverse: vec![Reverse::Close(pane.clone())], made: Some(Made::Pane(pane)), ..Done::default() })
             }
+            (Action::Open { what: Open::Phone(asked), .. }, Answer::Phones(phones)) => {
+                let phone = pick_phone(&phones, asked.as_deref())?;
+                let (pane, was_open) = canvas.open(&Open::Phone(phone.map(|p| p.id.clone())), None)?;
+                let words = phone.map_or_else(|| "opened a pane with the QR code that pairs a phone".to_owned(), |p| format!("opened {}", p.name));
+                Ok(Done { words, reverse: (!was_open).then(|| Reverse::Close(pane.clone())).into_iter().collect(), made: Some(Made::Pane(pane)), ..Done::default() })
+            }
             (Action::Pane { pane, .. }, Answer::Shutdown { udid, ours }) => {
                 let id = resolve(pane, &self.made)?;
                 Ok(Done { words: format!("shut down {}", canvas.label(&id)), reverse: vec![Reverse::Boot { pane: id, udid, ours }], ..Done::default() })
+            }
+            (Action::Propose(args), Answer::Proposed(reply)) => {
+                if let Some(error) = reply["error"].as_str() { return Err(error.to_owned()); }
+                let title = args["title"].as_str().unwrap_or_default();
+                let words = if reply["applied"] == true { format!("applied {title}") } else { format!("asked the user to apply {title}; nothing changes unless they do") };
+                Ok(Done { words, ..Done::default() })
             }
             _ => Err("that answer is not for this action".into()),
         });

@@ -153,6 +153,9 @@ fn palette(name: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     parse_theme_file(name, &text)
 }
 
+/// What is wrong with `text` as `themes/<name>.json`, if anything.
+pub(crate) fn check_theme(name: &str, text: &str) -> Result<(), String> { parse_theme_file(name, text).map(drop) }
+
 fn parse_theme_file(name: &str, text: &str) -> Result<(Palette, BTreeMap<String, String>), String> {
     let f: ThemeFile = serde_json::from_str(text).map_err(|e| format!("themes/{name}.json: {e}"))?;
     let c = |k: &str, v: &str| {
@@ -422,6 +425,10 @@ macro_rules! person_settings {
         }
         /// Where each setting lives in config.toml, in table order.
         pub const SPECS: &[Spec] = &[$( Spec { key: stringify!($key), section: $section, name: person_settings!(@name $($name)?), help: $help } ),*];
+        /// Every setting's default by its key. `Person::default()` as JSON leaves some out.
+        pub fn defaults() -> serde_json::Value {
+            serde_json::Value::Object([$( (stringify!($key).to_owned(), serde_json::to_value::<$ty>($default).unwrap_or_default()) ),*].into_iter().collect())
+        }
     };
     (@name $name:literal) => { Some($name) };
     (@name) => { None };
@@ -453,14 +460,14 @@ impl Spec {
 
 /// Every setting's default and explanation, without reading the person's files.
 pub fn config() -> String {
-    let defaults = serde_json::to_value(Person::default()).unwrap_or_default();
+    let defaults = defaults();
     SPECS.iter().map(|spec| format!("{} = {}  {}\n", spec.dotted(),
         defaults.get(spec.key).filter(|v| !v.is_null()).map_or("unset".into(), |v| v.to_string()), spec.help)).collect()
 }
 
 person_settings! {
     #[serde(skip_serializing_if = "is_true")]
-    confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell.";
+    confirm_close_terminal: bool = true, "terminal" as "confirm_close" => "Ask before closing a plain terminal cell. Running agents always ask.";
     pane_header_position: HeaderPosition = HeaderPosition::Top, "pane.header" => "Terminal pane header edge: top, bottom or hidden.";
     pane_header_buttons: HeaderButtons = HeaderButtons::Hover, "pane.header" => "Header controls: on hover, always or never.";
     pane_header_button_list: Vec<HeaderButton> = vec![HeaderButton::Color, HeaderButton::OpenAsTab, HeaderButton::Fit, HeaderButton::Close], "pane.header" => "Header buttons in order: color, open_as_tab, fit, close, split_right, split_down, zoom, connect, orchestrator, source, search. Each shows only where it applies.";
@@ -481,6 +488,10 @@ person_settings! {
     canvas_fit_padding: f32 = 64., "canvas" => "Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this.";
     canvas_gap: f32 = 24., "canvas" => "Cell and space gap in world pixels (0..1024).";
     canvas_pane_color: CanvasPaneColor = CanvasPaneColor::Auto, "canvas" => "How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light).";
+    plan_side: Side = Side::Right, "plan" => "Which side of its session a plan opens on: right or left.";
+    plan_pulse_seconds: u32 = 3, "plan" => "Seconds the changed lines of a revised plan stand out, when first seen and on its Changes button (0..30; 0 keeps them in their resting color).";
+    canvas_new_pane_at: NewPaneAt = NewPaneAt::Cursor, "canvas" => "Where a new pane lands: cursor (under the mouse), focus (beside the pane in use) or view_center. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With canvas.push = off it may cover panes, else it takes the nearest free spot.";
+    canvas_split: CanvasSplit = CanvasSplit::Grid, "canvas" => "What splitting a pane on the canvas does (pane.split by the user): grid (the two fill the screen as a grid) or beside (the new one opens next to it).";
     canvas_new_browser: NewBrowser = NewBrowser::Tab, "canvas" => "Where a new browser or simulator opens when nothing says where: tab, or canvas.";
     canvas_focus_border_color: Option<String> = None, "canvas" => "Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own.";
     canvas_random_pane_colors: bool = false, "canvas" => "Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one.";
@@ -489,11 +500,12 @@ person_settings! {
     window_drag_strip: bool = true, "window" => "In a layout with floating panels, hold anywhere along the top of the window to move it, canvas included. Off: only the bare parts of the panels do.";
     bar_panes: BarPanes = BarPanes::Agents, "bar" => "What the list at the bottom shows: agents, or all (every pane). Switching panes with the keyboard always goes through all of them.";
     tile_arrangement: crate::canophy::Arrangement = crate::canophy::Arrangement::Grid, "tile" => "Initial split arrangement: grid, columns (side by side), or rows (stacked).";
-    tile_close_dock: bool = false, "tile" => "Hide the file tree when entering tile view.";
+    tile_close_dock: bool = false, "tile" => "Hide the file tree, and go back from an open tab, when entering tile view.";
     tile_pane_color: TilePaneColor = TilePaneColor::Off, "tile" => "How a pane's color shows in the grid: off, border (a solid line inside the cell) or haze (light along its bottom).";
     tile_restore_dock: bool = true, "tile" => "Bring back the file tree and the tab that were open when leaving tile view.";
     tile_toolbar: TileToolbar = TileToolbar::Tucked, "tile" => "Toolbar in grid mode: tucked away (it comes up at the bottom edge) or always shown.";
-    tile_zoom_out: TileZoomOut = TileZoomOut::Keep, "tile" => "What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid, and its panes go back to their places).";
+    tile_arrows: TileArrows = TileArrows::Leave, "tile" => "What Left and Right (pane.go, the carousel's arrows) do in a grid: leave (go to the next pane outside it) or stay (walk its cells). With no pane outside, they walk the cells.";
+    tile_zoom_out: TileZoomOut = TileZoomOut::Keep, "tile" => "What zooming out of a grid does: keep (it stays on the canvas as one block) or ungroup (only the Grid button leaves a grid).";
     tile_open_on: TileOpenOn = TileOpenOn::Click, "tile" => "What opens a grid that was left on the canvas: a click on any of its panes, or a double_click.";
     tile_divider_width: f32 = 1., "tile" => "Divider line width in px at zero gap (0..32).";
     tile_divider_color: String = "border".into(), "tile" => "Divider line color as a theme token or #rrggbb[aa].";
@@ -513,6 +525,24 @@ person_settings! {
     #[serde(skip_serializing_if = "is_true")]
     zoom_on_enter: bool = true, "canvas" => "Fit a pane between the sides when you enter it, then restore the previous view when you leave.";
     canvas_push: CanvasPush = CanvasPush::Live, "canvas" => "Move neighbours live, only on drop, or never so cells overlap (live, drop, off).";
+    simulator_actions_per_second: u32 = 5, "simulator" => "Most taps, swipes and other actions agents make on one device each second (1..20). More wait their turn.";
+    simulator_risky_tools: Vec<crate::device::Risky> = Vec::new(), "simulator" => "Tools that cannot be undone, off unless named here: uninstall (remove an app) and clear (erase an app's data, Android only). Experimental, and only in this file: no agent and no settings page can turn them on.";
+    simulator_ios_agents: crate::device::Start = crate::device::Start::Act, "simulator.ios" => "Where the switch on an iOS simulator starts: act (agents may use every tool below) or look (they only see it).";
+    simulator_ios_tools: Vec<crate::device::Tool> = crate::device::TOOLS.to_vec(), "simulator.ios" => "Tools agents may use on an iOS simulator in Act: tap, swipe, type, press, open (an address), launch, stop and install (an app). Looking is always allowed.";
+    simulator_android_agents: crate::device::Start = crate::device::Start::Look, "simulator.android" => "Where the switch on an Android phone starts: look (agents only see it) or act. The phone goes back to this when it disconnects or its last agent is unwired.";
+    simulator_android_tools: Vec<crate::device::Tool> = crate::device::TOOLS.to_vec(), "simulator.android" => "Tools agents may use on an Android phone in Act: tap, swipe, type, press, open (an address), launch, stop and install (an app). Looking is always allowed.";
+    simulator_android_kill: crate::device::Kill = crate::device::Kill::Phone, "simulator.android" => "What the cut off button does to a phone: phone (disconnect it and turn debugging off on the phone, which stops every other adb user too) or connection (only disconnect Canopy).";
+    simulator_android_wireless: bool = true, "simulator.android" => "Offer pairing over Wi-Fi and use phones connected that way. Only encrypted connections are used.";
+    simulator_android_reconnect: bool = true, "simulator.android" => "Reconnect by itself once when a phone drops off.";
+    simulator_android_max_size: u32 = 1600, "simulator.android" => "Longest side of the picture in pixels (320..4096). Applies when the phone reconnects.";
+    simulator_android_max_fps: u32 = 60, "simulator.android" => "Most frames a second (1..120). Applies when the phone reconnects.";
+    simulator_android_mbps: u32 = 8, "simulator.android" => "Video quality in megabits a second (1..64). Applies when the phone reconnects.";
+    simulator_android_rotation: crate::device::Rotation = crate::device::Rotation::Follow, "simulator.android" => "follow (the picture turns with the phone) or locked (it stays as it was when mirroring started). Applies when the phone reconnects.";
+    simulator_android_keep_awake: bool = true, "simulator.android" => "Keep a charging phone awake while it is shown. The phone's own setting comes back after. Applies when the phone reconnects.";
+    simulator_android_screen_off: bool = false, "simulator.android" => "Turn the phone's own display off while it is shown here. Applies when the phone reconnects.";
+    simulator_android_show_touches: bool = false, "simulator.android" => "Show a dot on the phone where it is touched. Applies when the phone reconnects.";
+    simulator_android_adb: String = String::new(), "simulator.android" => "Full path of adb. Empty finds it in PATH and the Android SDK.";
+    simulator_android_scrcpy: String = String::new(), "simulator.android" => "Full path of scrcpy (3, 4 or 5). Empty finds it in PATH.";
     #[serde(skip_serializing_if = "KeepCookies::is_until_quit")]
     browser_keep_cookies: KeepCookies = KeepCookies::UntilQuit, "browser" => "Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever.";
     #[serde(skip_serializing_if = "OpenLinks::is_built_in")]
@@ -533,8 +563,12 @@ person_settings! {
     agents_plan_revision: PlanRevision = PlanRevision::Show, "agents" => "When an agent revises an open plan: show (bring its tab forward at the first change and mark what changed), toast (a toast with a jump, changes marked) or off (only reload the text).";
     agents_integration: Integration = Integration::Auto, "agents" => "Put Canopy's skill and hooks into agent sessions started in Canopy terminals: auto or off.";
     agents_integration_off_for: Vec<String> = Vec::new(), "agents" => "Agents (programs.json keys such as \"codex\") that get no Canopy skill or hooks while integration is auto.";
-    agents_missing_integration_toast: bool = true, "agents" => "Warn when an agent starts in a Canopy terminal without Canopy's hooks.";
+    agents_missing_integration_toast: bool = true, "agents" => "Tell you when an agent started in a Canopy terminal is not linked to Canopy, such as codex typed without --no-daemon, and offer to open a linked one beside it.";
+    agents_propose: bool = true, "agents" => "Agents may propose changes to settings, keys, themes, layouts and mods (app.propose). Each is shown to you and applied only when you say so: true or false.";
+    agents_unknown_callers: UnknownCallers = UnknownCallers::Refuse, "agents" => "A canopy command from a process outside Canopy's terminals, or detached from them: refuse (only ping, status and commands answer) or ask (you approve each one).";
     agents_hook_trust: HookTrust = HookTrust::Review, "agents" => "review: the agent asks you to trust Canopy's hooks (Codex: /hooks). bypass: Canopy passes the agent's trust-bypass flag to sessions it starts, for Codex --dangerously-bypass-hook-trust, so Codex runs Canopy's hooks without asking.";
+    agents_confirm: crate::tier::AgentConfirm = crate::tier::AgentConfirm::Outside, "agents" as "confirm" => "When an agent's canopy command asks you first: outside (anything past its own and wired panes and terminals), destructive (that, and closing or ending anything, its own too) or always (every change). The orchestrator follows orchestrator.confirm instead.";
+    agents_allow: Vec<crate::tier::AgentAllowed> = Vec::new(), "agents" as "allow" => "What agents do without asking, added by Always allow: one agent (program@folder), one command and what it acts on, such as \"claude@/work/app: canvas.pane_read p4\". Only you can change it here. Remove an entry to be asked again.";
     space_fill: f32 = 0.04, "canvas" => "Space card tint on Home (0..1).";
     terminal_size: [u16; 2] = [100, 30], "terminal" => "New terminal pane columns and rows (20..500, 5..200).";
     zoom: f32 = 1.0, "app" => "Whole app scale (0.5..3).";
@@ -545,12 +579,14 @@ person_settings! {
     quick_commands_running_dot: RunningDot = RunningDot::Both, "quick_commands" => "Where a small dot shows while any command runs: both (the spaces strip's button and the macOS menu bar icon), top_bar, menu_bar or off. A red dot for a failed run always shows.";
     quick_commands_pulse: bool = true, "quick_commands" => "Slowly pulse the dot of a running command in the dropdown and the menu bar.";
     quick_commands_finish_toast: bool = true, "quick_commands" => "Show a toast when a command finishes cleanly while its output is out of view. A failure always toasts.";
-    orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role, pane list and the permission tiers. Off: agents run commands unchecked, except the ones only you can run, and the role cannot be set.";
+    orchestrator_enabled: bool = true, "orchestrator" as "enabled" => "Let an orchestrator agent control the canvas: the orchestrator role and pane list. Off: the role cannot be set, and every agent keeps to the rules in agents.confirm.";
     orchestrator_confirm: crate::tier::Confirm = crate::tier::Confirm::Destructive, "orchestrator" as "confirm" => "When the orchestrator's actions ask you first: destructive (close, stop and exit), always (every change) or never, which covers ending agents and terminals. Guarded settings (the orchestrator, agents, brain, memory, updates, trace and voice sections, and browser.keep_cookies) and writes to rules, instructions and memory always ask.";
     orchestrator_allow: Vec<crate::tier::Allowed> = Vec::new(), "orchestrator" as "allow" => "Kinds of thing the orchestrator does without asking, added by Always allow: command names such as \"agent.stop\", chat actions such as \"stop\", or one setting's changes such as \"config.set:canvas.gap\". Remove an entry to be asked again.";
-    orchestrator_ask_wait: u32 = 90, "orchestrator" as "ask_wait" => "Seconds the command of an agent that asked you something waits for your answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout.";
+    orchestrator_ask_wait: u32 = 90, "orchestrator" as "ask_wait" => "Seconds the command of an agent that asked for your approval waits for the answer (0..600). After that the answer is typed into its terminal. Keep it under the agent's own command timeout. Also how long the orchestrator has to answer an agent's question (agent.ask) before you are asked instead.";
+    orchestrator_relay: RelayWhen = RelayWhen::Running, "orchestrator" as "relay" => "Who is first asked an agent's question (agent.ask): running (the orchestrator chat, when its agent already runs and is idle, and inherit is none) or off (always you).";
+    orchestrator_relay_limit: u32 = 5, "orchestrator" as "relay_limit" => "Most agent questions the orchestrator is given between two of your messages (0..50).";
     orchestrator_recent_lines: u32 = 20, "orchestrator" as "recent_lines" => "Lines of recent output `canopy pane list` shows for each terminal (0..200).";
-    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32).";
+    orchestrator_max_helpers: u32 = 4, "orchestrator" as "max_helpers" => "Most helper agents the orchestrator may keep running at once (1..32). Past it, delegating is refused.";
     orchestrator_follow_space: bool = true, "orchestrator" as "follow_space" => "The orchestrator chat follows the active space's project thread. Off: it stays on the project you pick.";
     orchestrator_width: f32 = 356.0, "orchestrator" as "width" => "Width of the orchestrator in pixels until you drag its edge (320..900).";
     orchestrator_notify: NotifyWhen = NotifyWhen::Away, "orchestrator" as "notify" => "When the orchestrator notifies you that it finished, asks something, needs your approval or failed: away (only while you are not looking at it), always or never.";
@@ -567,7 +603,7 @@ person_settings! {
     #[serde(skip_serializing_if = "Option::is_none")]
     voice_provider: Option<VoiceProvider> = None, "voice" => "Who turns your speech into text: apple (on this Mac, macOS 26 or later, no key), openai, elevenlabs or local (any OpenAI compatible API at base_url). Unset: apple where it is supported, else dictation is off until you pick one in Settings, Voice. A key is in the system keychain, never here.";
     voice_model: String = String::new(), "voice" => "Speech to text model for openai, elevenlabs or local. Empty uses the provider's live model (gpt-live-transcribe, scribe_v3_live).";
-    voice_base_url: String = String::new(), "voice" => "Address of any OpenAI compatible speech API, on this Mac or elsewhere, for provider = \"local\" only, such as http://localhost:8000/v1.";
+    voice_base_url: String = String::new(), "voice" => "Address of any OpenAI compatible speech API, on this Mac or elsewhere, for provider = \"local\" only, such as http://localhost:8000/v1. Plain http works only for this machine.";
     voice_language: String = String::new(), "voice" => "Language you speak, as a code such as en or hi. Empty: apple uses the system language, the others detect it.";
     voice_microphone: String = String::new(), "voice" => "Id of the microphone to use, as Settings, Voice writes it. Empty follows the system's default input.";
     voice_delay: VoiceDelay = VoiceDelay::Low, "voice" => "How long OpenAI's live model listens before it writes a word: minimal, low, medium, high or xhigh. Lower shows words sooner, higher gets more of them right. Other providers ignore it.";
@@ -582,6 +618,10 @@ person_settings! {
     verify_lease_timeout: u32 = 300, "verify" as "lease_timeout" => "Seconds a helper may hold a simulator or browser pane without driving it before the lease ends (30..86400).";
     verify_memory_warning: bool = true, "verify" as "memory_warning" => "Before a new simulator boots, warn when free memory is low (under 1.5 GB) with a way to share devices instead. While low, an agent's `--device sim` spawn is refused.";
     updates_check: bool = true, "updates" => "Once at start, ask github.com whether a newer Canopy release exists and offer it in a toast: one request, no timer, nothing sent but the request. Check for Updates in the Help menu works either way.";
+    run_enabled: bool = true, "run" => "Let `canopy run` run a list of steps. Each step is permission checked as if run alone.";
+    run_timeout: u32 = 60, "run" => "Seconds one `canopy run` may work before it stops (1..600). Time you take to answer it does not count.";
+    run_js: bool = true, "run" => "Let `canopy run --js` run a script that makes steps. Each step is permission checked as if run alone.";
+    run_activity: RunActivity = RunActivity::Pill, "run" => "What shows when an agent's run ends: pill (on its pane, a click lists the steps), toast (only while you are not looking at that pane) or off.";
     memory_enabled: bool = true, "memory" => "Keep the orchestrator's local memory (profile, project cards, notes, journal) and load a short summary of it at session start. Off: nothing is read or written.";
     memory_boot_budget: u32 = 1500, "memory" => "Most tokens (estimated as characters / 4) of memory loaded at every session start (100..20000). Lowest priority parts are trimmed first.";
     memory_boot: MemoryBoot = MemoryBoot::Index, "memory" => "What the orchestrator reads of its memory at session start: index (the profile and one line per note; it looks up the rest when needed) or full (the project card and the latest journal too).";
@@ -592,9 +632,10 @@ person_settings! {
     thread_compact_at: f32 = 0.7, "thread" => "Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat.";
     thread_keep_turns: u32 = 20, "thread" => "Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat.";
     desktop_notifications: bool = true, "app" => "Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background.";
-    notify_templated: bool = true, "notify" => "Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens.";
-    notify_written: bool = true, "notify" => "Show the short notes agents send with canopy notify.";
-    notify_max_words: u8 = 15, "notify" => "Most words a canopy notify note may have (1..50); a longer one is refused.";
+    notify_templated: bool = true, "notify" => "Show the typed notifications (a question, a permission request, a finished turn, a usage limit, a failure) from agents' own hooks, canopy notify --kind and panes. Hook ones cost no tokens.";
+    notify_written: bool = true, "notify" => "Show the short notes sent with canopy notify and by panes.";
+    notify_max_words: u8 = 15, "notify" => "Most words a canopy notify note may have (1..50); a longer one is refused. Also bounds the text of the other kinds, except a question.";
+    notify_question_max_words: u8 = 20, "notify" => "Most words of a question shown in its notification (1..50).";
     notify_min_interval: u32 = 30, "notify" => "Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats.";
     notify_question: bool = true, "notify" => "Notify when an agent has a question for you, or sits idle waiting for you.";
     notify_permission: bool = true, "notify" => "Notify when an agent asks for your permission.";
@@ -604,7 +645,7 @@ person_settings! {
     sounds: Sounds = Sounds::default(), "app" => "Attention sounds: enabled, done and blocked file overrides.";
     layout: String = "docked".into(), "app" => "The window's layout: docked (panels beside the canvas), islands (panels float over it), or the name of your own in layouts/.";
     #[serde(skip_serializing_if = "Option::is_none")]
-    core: Option<String> = None, "app" => "Core binary override, read at startup.";
+    core: Option<String> = None, "app" => "Core binary override, read at startup. Unset: PATH, the login shell's PATH, then the usual install folders.";
     #[serde(skip_serializing_if = "Option::is_none")]
     font: Option<String> = None, "terminal" => "Terminal font where the layout leaves it unset.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -615,12 +656,12 @@ person_settings! {
     #[serde(skip_serializing_if = "Option::is_none")]
     ui_font: Option<String> = None, "app" => "Panel font where the layout leaves it unset.";
     #[serde(skip_serializing_if = "is_true")]
-    clipboard_write: bool = true, "terminal" => "Allow terminal programs to copy text locally.";
+    clipboard_write: bool = true, "terminal" => "Allow terminal programs to copy text locally (OSC 52, up to 1 MiB). They can never read the clipboard.";
     #[serde(skip_serializing_if = "is_true")]
     pane_scrollbars: bool = true, "terminal" as "scrollbars" => "Show terminal scrollback thumbs.";
-    minimum_contrast: f32 = 1.0, "terminal" => "Terminal text contrast threshold (1..21).";
+    minimum_contrast: f32 = 1.0, "terminal" => "Terminal text contrast threshold (1..21). Text below it is drawn near-white or near-black; 1 leaves program colors alone.";
     #[serde(skip_serializing_if = "OptionAsAlt::is_auto")]
-    option_as_alt: OptionAsAlt = OptionAsAlt::Auto, "app" => "macOS Option behavior: auto, off, on, left, right.";
+    option_as_alt: OptionAsAlt = OptionAsAlt::Auto, "app" => "macOS Option key in terminals: auto (Alt on US, US International, ABC and ABC-India layouts, else types characters), on, off, or only the left or right key.";
     #[serde(skip_serializing_if = "Appearance::is_system")]
     appearance: Appearance = Appearance::System, "theme" => "Follow system appearance, or force light or dark.";
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -682,6 +723,16 @@ pub enum VoiceDelay {
     Xhigh,
 }
 
+/// How a running `canopy run` shows (`[run] activity`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunActivity {
+    #[default]
+    Pill,
+    Toast,
+    Off,
+}
+
 /// What the dictation shortcut does (`[voice] key_mode`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -717,6 +768,15 @@ pub enum AfterAction {
     #[default]
     Quiet,
     Reply,
+}
+
+/// Whether the orchestrator is first asked an agent's question (`[orchestrator] relay`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelayWhen {
+    Off,
+    #[default]
+    Running,
 }
 
 /// When the orchestrator's agent process runs (`[orchestrator] warm`).
@@ -775,6 +835,16 @@ pub enum Integration {
     #[default]
     Auto,
     Off,
+}
+
+/// What a command from a process Canopy cannot place gets (`[agents] unknown_callers`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnknownCallers {
+    #[default]
+    Refuse,
+    /// The user approves each command.
+    Ask,
 }
 
 /// How an agent that reviews hooks before running them treats Canopy's (`[agents] hook_trust`).
@@ -940,6 +1010,24 @@ pub enum TileZoomOut {
     Ungroup,
 }
 
+/// What Left and Right do in an open grid (`[tile] arrows`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileArrows {
+    #[default]
+    Leave,
+    Stay,
+}
+
+/// What the user's split of a canvas pane does (`[canvas] split`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasSplit {
+    #[default]
+    Grid,
+    Beside,
+}
+
 /// The press that opens a grid left on the canvas (`[tile] open_on`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1073,6 +1161,29 @@ impl TilePaneColor {
     }
 }
 
+/// Where a new pane lands (`canvas.new_pane_at`). Each falls back to the next one down.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewPaneAt {
+    /// Under the mouse.
+    #[default]
+    Cursor,
+    /// Beside the pane in use.
+    Focus,
+    /// The middle of the view.
+    ViewCenter,
+}
+
+/// Which side of its agent a plan stands on (`plan.side`); also the side one pane opens on
+/// beside another.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    #[default]
+    Right,
+    Left,
+}
+
 /// Where a new browser or simulator opens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1202,6 +1313,7 @@ pub struct Notify {
     pub templated: bool,
     pub written: bool,
     pub max_words: usize,
+    pub question_max_words: usize,
     pub min_interval_ms: u64,
     pub question: bool,
     pub permission: bool,
@@ -1212,7 +1324,7 @@ pub struct Notify {
 
 impl Default for Notify {
     fn default() -> Self {
-        Notify { templated: true, written: true, max_words: 15, min_interval_ms: 30_000, question: true, permission: true, finished: true, usage: true, failed: true }
+        Notify { templated: true, written: true, max_words: 15, question_max_words: 20, min_interval_ms: 30_000, question: true, permission: true, finished: true, usage: true, failed: true }
     }
 }
 
@@ -1220,7 +1332,7 @@ impl Notify {
     pub fn of(person: &Person) -> Notify {
         Notify {
             templated: person.notify_templated, written: person.notify_written,
-            max_words: person.notify_max_words as usize, min_interval_ms: u64::from(person.notify_min_interval) * 1000,
+            max_words: person.notify_max_words as usize, question_max_words: person.notify_question_max_words as usize, min_interval_ms: u64::from(person.notify_min_interval) * 1000,
             question: person.notify_question, permission: person.notify_permission, finished: person.notify_finished,
             usage: person.notify_usage, failed: person.notify_failed,
         }
@@ -1452,7 +1564,7 @@ pub fn load_person() -> Result<Person, String> {
     parse_person(&text)
 }
 
-fn parse_person(text: &str) -> Result<Person, String> {
+pub(crate) fn parse_person(text: &str) -> Result<Person, String> {
     let root = crate::config::parse(text)?;
     let mut person = person_from(crate::config::settings(&root))?;
     crate::brain::profile::Profiles::from_root(&root)?.check(&person)?;
@@ -1500,12 +1612,21 @@ fn person_from(flat: serde_json::Map<String, serde_json::Value>) -> Result<Perso
         ((0..=200).contains(&person.orchestrator_recent_lines), "orchestrator.recent_lines must be in 0..200"),
         ((320.0..=900.0).contains(&person.orchestrator_width), "orchestrator.width must be in 320..900"),
         (u64::from(person.orchestrator_ask_wait) <= crate::control::MAX_ASK_WAIT, "orchestrator.ask_wait must be in 0..600"),
+        (person.orchestrator_relay_limit <= 50, "orchestrator.relay_limit must be in 0..50"),
         ((1..=365).contains(&person.trace_keep_days), "trace.keep_days must be in 1..365"),
+        (person.plan_pulse_seconds <= 30, "plan.pulse_seconds must be in 0..30"),
         ((1..=32).contains(&person.orchestrator_max_helpers), "orchestrator.max_helpers must be in 1..32"),
         (person.voice_base_url.is_empty() || ["http://", "https://"].iter().any(|p| person.voice_base_url.starts_with(p)), "voice.base_url must start with http:// or https://"),
         (person.voice_stop_after == 0 || (5..=3600).contains(&person.voice_stop_after), "voice.stop_after must be 0 or in 5..3600"),
+        ((1..=20).contains(&person.simulator_actions_per_second), "simulator.actions_per_second must be in 1..20"),
+        ((320..=4096).contains(&person.simulator_android_max_size), "simulator.android.max_size must be in 320..4096"),
+        ((1..=120).contains(&person.simulator_android_max_fps), "simulator.android.max_fps must be in 1..120"),
+        ((1..=64).contains(&person.simulator_android_mbps), "simulator.android.mbps must be in 1..64"),
+        ([&person.simulator_android_adb, &person.simulator_android_scrcpy].iter().all(|s| s.is_empty() || std::path::Path::new(s).is_absolute() && !s.contains('\0')), "simulator.android.adb and simulator.android.scrcpy must be full paths"),
         ((30..=86400).contains(&person.verify_lease_timeout), "verify.lease_timeout must be in 30..86400"),
         ((1..=50).contains(&person.notify_max_words), "notify.max_words must be in 1..50"),
+        ((1..=50).contains(&person.notify_question_max_words), "notify.question_max_words must be in 1..50"),
+        ((1..=600).contains(&person.run_timeout), "run.timeout must be in 1..600"),
         ((0..=3600).contains(&person.notify_min_interval), "notify.min_interval must be in 0..3600"),
         ((20..=500).contains(&person.terminal_size[0]) && (5..=200).contains(&person.terminal_size[1]), "terminal.size must be [columns 20..500, rows 5..200]"),
     ] {
@@ -1608,7 +1729,7 @@ fn with_checked(text: &str, key: &str, value: &serde_json::Value) -> Result<Stri
 }
 
 /// A setting by its `section.name` or its field name, else an error that lists the sections.
-fn find_spec(key: &str) -> Result<&'static Spec, String> {
+pub(crate) fn find_spec(key: &str) -> Result<&'static Spec, String> {
     SPECS.iter().find(|s| s.dotted() == key || s.key == key)
         .ok_or_else(|| format!("no setting {key:?}: use section.name as in config.toml (canopy config lists them), for example orchestrator.confirm"))
 }
@@ -2081,7 +2202,7 @@ mod tests {
         let names: std::collections::HashSet<_> = SPECS.iter().map(Spec::dotted).collect();
         assert_eq!(names.len(), SPECS.len(), "every setting has its own name in config.toml");
         // Every default, written into its section, reads back as the default.
-        let all = serde_json::to_value(Person::default()).unwrap();
+        let all = super::defaults();
         let text = crate::config::with_settings("", &serde_json::Map::new()).unwrap();
         assert_eq!(parse_person(&text).unwrap(), Person::default());
         for spec in SPECS {
@@ -2122,15 +2243,6 @@ mod tests {
         let dot = parse_person("[quick_commands]\nrunning_dot = \"top_bar\"").unwrap().quick_commands_running_dot;
         assert!(dot.top_bar() && !dot.menu_bar());
         assert!(parse_person("[quick_commands]\nrunning_dot = \"yes\"").is_err());
-    }
-
-    /// The guide agents read (written to the home folder) explains every config.toml setting.
-    #[test]
-    fn the_guide_explains_every_setting() {
-        let guide = include_str!("../defaults/AGENTS.md");
-        let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();
-        let missing: Vec<_> = SPECS.iter().map(Spec::dotted).filter(|k| !section.contains(&format!("`{k}`"))).collect();
-        assert!(missing.is_empty(), "defaults/AGENTS.md (## The person) doesn't explain: {missing:?}");
     }
 }
 

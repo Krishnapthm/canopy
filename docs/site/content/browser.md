@@ -59,8 +59,8 @@ These settings are under `[browser]` in `config.toml`.
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `keep_cookies` | unset | Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever. |
-| `open_links` | unset | Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser). |
+| `keep_cookies` | `"until_quit"` | Browser pane cookies and site data: until_quit (deleted when Canopy quits or starts) or forever. |
+| `open_links` | `"built_in"` | Where HTTP and HTTPS links clicked in terminals open: built_in (a new browser tab) or default (the system browser). |
 | `show_comments` | `true` | Keep your comments drawn on a page after annotating stops. The comments button beside Annotate writes it. |
 
 <!-- /settings -->

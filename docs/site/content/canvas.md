@@ -32,6 +32,14 @@ Right-click empty canvas, choose **Arrange as**, then one of these.
 
 `Shift+A` in canvas mode repeats your last choice, and moves only the selected panes if you have some. `Cmd+Z` undoes the last move or arrange, one step only. It does not undo resizing a terminal.
 
+## where new panes go
+
+A new pane lands under your mouse. From a menu or the toolbar it lands beside the pane you are using, or in the middle of the view. It takes the nearest free spot, so no other pane moves. A helper lands beside the agent that started it.
+
+Set `canvas.new_pane_at` to `"focus"` or `"view_center"` to ignore the mouse. With `canvas.push` set to `"off"`, a new pane may cover others instead.
+
+`Cmd+D` splits a terminal to the right and `Cmd+Shift+D` splits it down. The two then fill the screen as a [grid](grid). Set `canvas.split` to `"beside"` to put the new one next to it instead.
+
 ## fitting one pane
 
 Select a pane and press `Cmd+Shift+F`, or double-click it to [work in it](panes#working-inside-and-leaving). It sits in the middle of the room between the sides, and stays there as you open or resize them. The other panes line up beside it in number order. Press one of them, or the arrows beside the toolbar, to slide the row to it.
@@ -57,12 +65,14 @@ These settings are under `[canvas]` in `config.toml`.
 | `fit_padding` | `64.0` | Most side padding of a fitted pane, in px (0..256). The padding is 6% of the room between the sides, up to this. |
 | `gap` | `24.0` | Cell and space gap in world pixels (0..1024). |
 | `pane_color` | `"auto"` | How a pane's color shows on the free canvas: auto (each layout's own), border (a solid line) or haze (light). |
+| `new_pane_at` | `"cursor"` | Where a new pane lands: cursor (under the mouse), focus (beside the pane in use) or view_center. Without a mouse on the canvas it is focus, without a pane in view the view's middle. With canvas.push = off it may cover panes, else it takes the nearest free spot. |
+| `split` | `"grid"` | What splitting a pane on the canvas does (pane.split by the user): grid (the two fill the screen as a grid) or beside (the new one opens next to it). |
 | `new_browser` | `"tab"` | Where a new browser or simulator opens when nothing says where: tab, or canvas. |
 | `focus_border_color` | unset | Color of the selected or entered pane on the free canvas, as a theme token or #rrggbb[aa]; unset follows the pane's own. |
 | `random_pane_colors` | `false` | Give each new space a random unused color, which its panes inherit. Off: new spaces are gray and panes have no color until you pick one. |
 | `animate_layout` | `true` | Glide panes to their new places (tile view, splits, expanding) instead of jumping. |
 | `corner_radius` | unset | Pane corner radius on the free canvas in px (0..32); unset follows the layout. |
-| `zoom_on_enter` | unset | Fit a pane between the sides when you enter it, then restore the previous view when you leave. |
+| `zoom_on_enter` | `true` | Fit a pane between the sides when you enter it, then restore the previous view when you leave. |
 | `push` | `"live"` | Move neighbours live, only on drop, or never so cells overlap (live, drop, off). |
 | `space_fill` | `0.04` | Space card tint on Home (0..1). |
 

@@ -636,6 +636,8 @@ impl TerminalView {
 
     /// Fills whatever it is drawn in, as in a tab; the canvas sets its own layout before it draws it.
     pub fn leave_canvas(&mut self, cx: &mut Context<Self>) {
+        // Called on every layout for a terminal in a tab: redraw only when something changes.
+        if self.scale == 1.0 && self.body.is_none() && self.tile_zoom.is_none() && !self.wheel_needs_focus { return; }
         (self.scale, self.body, self.rest, self.keeps, self.corner) = (1.0, None, None, false, [0.0; 2]);
         (self.tile_zoom, self.wheel_needs_focus) = (None, false);
         cx.notify();

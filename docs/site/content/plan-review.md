@@ -11,7 +11,7 @@ Plan review puts the plan Claude Code or Codex proposes on the canvas, where you
 
 canopy catches a plan with a hook, a command the agent runs at set moments. Claude Code plans open when Claude asks to leave plan mode, in any `claude` session in a canopy terminal. For Codex, start it from the toolbar's **Agent** menu and trust the canopy Stop hook in `/hooks`. Both need [canopy's skill and hooks](teach-agents) switched on, which they are by default.
 
-The session and its plan fill the space between the two sides as a [grid](grid). If you are working in something else, nothing moves, and a **Plan ready** toast opens the grid when you are ready.
+The session and its plan fill the space between the two sides as a [grid](grid), with the plan on the right. Set `plan.side` to `"left"` to swap them. If you are working in something else, nothing moves, and a **Plan ready** toast opens the grid when you are ready.
 
 To read plans in tabs, set `agents.plan_view` to `"tab"`, or use **Open as tab** on one plan. A plan also opens in a tab when its session has no pane standing on the canvas. One from a Claude background session, started from `claude agents`, opens in the space whose folder holds the session's folder, or else in the current space.
 
@@ -49,4 +49,17 @@ If the plan file changes outside canopy before you answer, your click sends no a
 
 Right-click the plan and choose **Edit plan**, which opens it in a tab. If it is already in a tab, **Edit plan** is in the **⋯** menu. Change the Markdown and click **Done**. Edit first and comment after, because saving clears earlier comments.
 
-When the agent rewrites the plan, canopy marks the changed lines in blue and scrolls to them. The marks pulse when you first see them, then stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown. `agents.plan_revision` in the [agent settings](teach-agents#config) changes how a revision is announced.
+When the agent rewrites the plan, canopy marks the changed lines in blue and scrolls to the first. They pulse for three seconds when you first see them. **Changes** in the plan's header shows them once more, then goes away. The marks stay until the next rewrite, your own edit or closing the plan. Removed lines aren't shown. `agents.plan_revision` in the [agent settings](teach-agents#config) changes how a revision is announced.
+
+## config
+
+These settings are under `[plan]` in `config.toml`.
+
+<!-- settings: plan -->
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `side` | `"right"` | Which side of its session a plan opens on: right or left. |
+| `pulse_seconds` | `3` | Seconds the changed lines of a revised plan stand out, when first seen and on its Changes button (0..30; 0 keeps them in their resting color). |
+
+<!-- /settings -->

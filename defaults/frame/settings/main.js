@@ -11,6 +11,7 @@ const I = (name) => `frame/settings/${name}.svg`;
 const SECTIONS = [
   { id: "look", title: "Look", icon: I("palette") },
   { id: "canvas", title: "Canvas", icon: "canvas-tab" },
+  { id: "simulator", title: "Simulator", icon: "smartphone" },
   { id: "general", title: "General", icon: I("sliders") },
   ...(window()?.platform === "macos" ? [{ id: "keyboard", title: "Keyboard", icon: I("keyboard") }] : []),
   { id: "shortcuts", title: "Shortcuts", icon: "frame/palette/command.svg" },
@@ -25,6 +26,14 @@ const ENGINES = [
   { id: "elevenlabs", name: "ElevenLabs", about: "About $0.22 an hour. Needs an API key.", keys: "https://elevenlabs.io/app/settings/api-keys", models: "https://elevenlabs.io/docs/overview/models" },
   { id: "local", name: "Local server", about: "Your own OpenAI compatible API URL." },
 ];
+
+// Tools agents may use on a device, in the order Settings shows them.
+const DEVICE_TOOLS = [
+  ["tap", "Tap"], ["swipe", "Swipe"], ["type", "Type text"], ["press", "Press buttons"],
+  ["open", "Open addresses"], ["launch", "Launch apps"], ["stop", "Stop apps"], ["install", "Install apps"],
+];
+// Where each platform's switch starts when config.toml names nothing.
+const DEVICE_START = { ios: "act", android: "look" };
 
 // The shipped layouts in order, with what each does.
 const LAYOUTS = { docked: ["Docked", "Panels beside the canvas"], islands: ["Islands", "Panels float over the canvas"] };
@@ -147,6 +156,7 @@ export default class Settings extends View {
     const asked = props()?.section;
     this.section = SECTIONS.some((s) => s.id === asked) ? asked : "look";
     this.picking = null; // "font" | "ui_font" while its list is open
+    this.device = "ios"; // the Simulator page's tab
     this.filter = "";
     this.fontInput = InputState.new({ placeholder: "Type to search fonts" });
     this.fontInput.on("change", (_e, cx) => { this.filter = this.fontInput.value(); cx.notify(); });
@@ -580,6 +590,70 @@ export default class Settings extends View {
       ]));
   }
 
+  // Simulator ------------------------------------------------------------
+
+  simulator(t) {
+    const android = this.device === "android";
+    return v_flex().w_full()
+      .child(h_flex().pb(16).gap(10).items_center()
+        .child(Segments("st-device", android ? 1 : 0, ["iOS", "Android"], (i, cx) => { this.device = i ? "android" : "ios"; cx.notify(); }))
+        .when(android, (el) => el.child(this.text(t.dim, "Experimental"))))
+      .child(this.group(t, "Agents", [
+        this.row(t, "Agents start in", "Look: they see the device. Act: they can use it. The switch in the pane's header changes it for one device.",
+          this.choice(`simulator_${this.device}_agents`, [["look", "Look"], ["act", "Act"]], DEVICE_START[this.device])),
+      ]))
+      .children(android ? this.androidPage(t) : this.iosPage(t))
+      .child(this.group(t, "Tools", DEVICE_TOOLS.map(([id, title]) => this.row(t, title, null, this.toolSwitch(id))),
+        "What agents may use in Act. Tools that erase things are off, and only config.toml can turn them on (simulator.risky_tools)."));
+  }
+
+  // One entry of the platform's `tools` list. All on is the default and leaves config.toml.
+  toolSwitch(id) {
+    const key = `simulator_${this.device}_tools`;
+    const all = DEVICE_TOOLS.map(([tool]) => tool);
+    const on = this.person[key] ?? all;
+    return Segments(`st-${key}-${id}`, on.includes(id) ? 0 : 1, ["On", "Off"], (i, cx) => this.change((p) => {
+      const next = all.filter((tool) => (tool === id ? i === 0 : on.includes(tool)));
+      if (next.length === all.length) delete p[key];
+      else p[key] = next;
+    }, cx));
+  }
+
+  iosPage(t) {
+    return [this.group(t, "Helpers", [
+      this.row(t, "A helper's device", "Its own simulator, or one it shares with the others.", this.choice("verify_devices", [["per-helper", "Its own"], ["shared", "Shared"]])),
+      this.row(t, "Release when idle", "A helper that stops using its device gives it back after this.", this.number(t, "verify_lease_timeout", 300, 60, 60, 3600, (v) => `${Math.round(v / 60)} min`)),
+      this.row(t, "Low memory warning", "Ask before a simulator starts when memory is short.", this.onOff("verify_memory_warning", true)),
+    ])];
+  }
+
+  androidPage(t) {
+    const phones = shared("phones") ?? [];
+    return [
+      this.group(t, "Picture", [
+        this.row(t, "Resolution", "The longer side.", this.choice("simulator_android_max_size", [[1024, "1024"], [1600, "1600"], [2400, "2400"]], 1600)),
+        this.row(t, "Frame rate", null, this.choice("simulator_android_max_fps", [[30, "30"], [60, "60"], [120, "120"]], 60)),
+        this.row(t, "Quality", "More needs a better connection.", this.number(t, "simulator_android_mbps", 8, 2, 2, 64, (v) => `${v} Mb/s`)),
+        this.row(t, "Rotation", "Turn with the phone, or stay as it was.", this.choice("simulator_android_rotation", [["follow", "Follow"], ["locked", "Locked"]])),
+        this.row(t, "Keep awake", "While it is shown and charging.", this.onOff("simulator_android_keep_awake", true)),
+        this.row(t, "Phone display off", "Only the picture here stays on.", this.onOff("simulator_android_screen_off", false)),
+        this.row(t, "Show touches", "A dot on the phone where it is touched.", this.onOff("simulator_android_show_touches", false)),
+        this.row(t, "These apply when the phone reconnects", "Its apps keep running.", this.button("st-phone-reconnect", "Reconnect now", () => run("canvas.sim_reconnect"))),
+      ]),
+      this.group(t, "Connection", [
+        this.row(t, "Pair over Wi-Fi", "Only encrypted connections are used.", this.onOff("simulator_android_wireless", true)),
+        this.row(t, "Reconnect", "Try once by itself when a phone drops off.", this.onOff("simulator_android_reconnect", true)),
+        this.row(t, "Cut off", "Turning debugging off on the phone also stops every other program using it.",
+          this.choice("simulator_android_kill", [["phone", "Turn debugging off"], ["connection", "Only disconnect"]])),
+      ]),
+      this.group(t, "Phones used before", phones.length === 0
+        ? [this.row(t, "None yet", null, div())]
+        : phones.map((phone) => this.row(t, phone.name, phone.link === "wifi" ? "Wi-Fi" : "USB",
+          this.button(`st-forget-${phone.serial}`, "Forget", () => setShared("phones", phones.filter((p) => p.serial !== phone.serial))))),
+      "Forget removes a phone from this list. The phone keeps its own list of paired computers, under Wireless debugging."),
+    ];
+  }
+
   // General --------------------------------------------------------------
 
   general(t) {
@@ -887,6 +961,7 @@ export default class Settings extends View {
 
   page(t, cx) {
     if (this.section === "canvas") return this.canvasPage(t);
+    if (this.section === "simulator") return this.simulator(t);
     if (this.section === "general") return this.general(t);
     if (this.section === "shortcuts") return this.shortcuts(t, cx);
     if (this.section === "keyboard") return this.keyboard(t);

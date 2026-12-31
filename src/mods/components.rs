@@ -2,15 +2,16 @@
 
 use std::sync::Arc;
 
+use ai_elements::{DiffColors, FileDiff, diff_body, diff_line};
 use ai_elements::{Button, ButtonSize, Card, ChoiceCard, Field, Label, ListRow, ScrollFade, Segments, Tokens, Variant, reveal_focus};
-use gpui::{AnyElement, ElementId, IntoElement as _, ParentElement as _, prelude::FluentBuilder as _, Refineable as _, SharedString, Styled as _};
+use gpui::{InteractiveElement as _, AnyElement, ElementId, IntoElement as _, ParentElement as _, prelude::FluentBuilder as _, Refineable as _, SharedString, Styled as _};
 use gpui_shell::{
     ArgumentDescriptor, ArgumentSchema, ComponentArgument as Arg, ComponentCallbackArgument, ComponentDescriptor, ComponentPayload,
     ComponentRegistry, ConstructorDescriptor, MaterializeRequest, MethodDescriptor,
 };
 
 #[derive(Clone, Copy)]
-enum Part { Name, Button, Segments, ListRow, ChoiceCard, Card, Field, ScrollFade }
+enum Part { Name, Button, Segments, ListRow, ChoiceCard, Card, Field, ScrollFade, Diff }
 
 struct Args(Vec<Arg>);
 
@@ -122,6 +123,15 @@ impl gpui_shell::ComponentMaterializer for Part {
                     scroll.extend(children);
                     scroll.into_any_element()
                 }
+                Part::Diff => {
+                    let color = crate::settings::color_or_literal;
+                    let colors = DiffColors { added: color("added"), removed: color("removed"), added_line: color("diff-added"), removed_line: color("diff-removed") };
+                    let file = FileDiff::parse(&text(&args, 1).unwrap_or_default(), usize::MAX);
+                    let mut body = diff_body(cx).id(id.clone()).border_t_1().border_b_1()
+                        .children(file.lines.iter().enumerate().map(|(i, line)| diff_line(("line", i), line, colors, None, cx)));
+                    body.style().refine(&style);
+                    body.into_any_element()
+                }
             })
         })
     }
@@ -132,7 +142,7 @@ pub(crate) fn components() -> gpui_shell::FrozenComponentRegistry {
     use ArgumentSchema as S;
     let opt = |schema| S::Optional(Box::new(schema));
     let a = ArgumentDescriptor::new;
-    let parts: [(&str, Part, Vec<ArgumentDescriptor>, &str); 8] = [
+    let parts: [(&str, Part, Vec<ArgumentDescriptor>, &str); 9] = [
         ("Name", Part::Name, vec![a("text", S::String), a("selected", opt(S::Boolean))],
             "A name on the panel's color that fades where it is cut off and slides under the pointer."),
         ("Button", Part::Button, vec![a("id", S::String), a("label", S::String), a("variant", opt(S::Enum(&["outline", "solid", "ghost"])))],
@@ -146,6 +156,7 @@ pub(crate) fn components() -> gpui_shell::FrozenComponentRegistry {
         ("Card", Part::Card, vec![], "A block of related rows: a line around its children."),
         ("Field", Part::Field, vec![], "The filled box an Input sits in."),
         ("ScrollFade", Part::ScrollFade, vec![a("id", S::String)], "A scroll area for a dialog or menu that fades where there is more."),
+        ("Diff", Part::Diff, vec![a("id", S::String), a("unified", S::String)], "A unified diff's lines, with their numbers and colors."),
     ];
     let mut registry = ComponentRegistry::new(gpui_shell::COMPONENT_REGISTRY_API_VERSION, "canopy-ui").expect("the module name is free");
     for (name, part, args, about) in parts {

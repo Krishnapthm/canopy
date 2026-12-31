@@ -5,7 +5,7 @@ import { content, lintStyle, readPages } from "./doc-style";
 
 export type Command = { name: string; about: string; args: { name: string; required: boolean }[] };
 // `mods` names the shipped mods: their actions (`<mod>.<command>`) are not in `canopy commands`.
-export type Reference = { help: string; commands: Command[]; mods?: string[] };
+export type Reference = { help: string; commands: Command[]; mods?: string[]; settings?: string[] };
 
 const cell = (value: string) => value.replaceAll("|", "\\|").replaceAll("\n", " ");
 const code = (value: string) => `\`${cell(value)}\``;
@@ -89,6 +89,16 @@ export function checkExample(source: string, ref: Reference): string[] {
   return errors;
 }
 
+/** Names written as `section.name` that are neither a command nor a setting, where the section is one. */
+export function unknownNames(text: string, ref: Reference): string[] {
+  const names = [...ref.commands.map(c => c.name), ...ref.settings ?? []];
+  const sections = new Set(names.map(n => n.split(".")[0]));
+  sections.delete("ui"); // also a mod's `ui.button(..)`
+  return [...text.matchAll(/`([a-z][\w-]*\.[\w.-]*\w)(?=[`:\s])/g)].map(m => m[1]).filter(name =>
+    sections.has(name.split(".")[0]) && !names.some(n => n === name || n.startsWith(`${name}.`)) && !/\.(json|toml|md|js|ts|rs|svg|png|html|error|rename)$/.test(name))
+    .map(name => `no command or setting is called ${name}`);
+}
+
 export function checkMarkdown(file: string, source: string, ref: Reference): string[] {
   const errors: string[] = [];
   const lines = source.split("\n");
@@ -103,6 +113,7 @@ export function checkMarkdown(file: string, source: string, ref: Reference): str
       continue;
     }
     if (fence && prose) continue;
+    if (!fence && ref.settings) errors.push(...unknownNames(line, ref).map(e => `${file}:${i + 1}: ${e}`));
     const snippets = fence ? [line] : [...line.matchAll(/`([^`]+)`/g)].map(m => m[1]);
     for (let snippet of snippets) {
       const at = i + 1;
@@ -125,17 +136,18 @@ async function main() {
   const [mode, binary = `target/debug/canopy${process.platform === "win32" ? ".exe" : ""}`] = process.argv.slice(2);
   if (mode !== "generate" && mode !== "check") throw new Error("usage: bun scripts/docs.ts <generate|check> [binary]");
   const mods = (await readdir("defaults/mods", { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name);
-  const ref = { help: await run(binary, "--help"), commands: JSON.parse(await run(binary, "commands")) as Command[], mods };
+  const ref = { help: await run(binary, "--help"), commands: JSON.parse(await run(binary, "commands")) as Command[], mods,
+    settings: (await run(binary, "config")).split("\n").map(l => l.split(/\s/)[0]).filter(Boolean) };
   const generated = { [`${content}/commands.md`]: commandPage(ref.commands) };
   const errors: string[] = [];
   for (const [file, content] of Object.entries(generated)) {
     if (mode === "generate") await writeFile(file, content);
     else if (await readFile(file, "utf8").catch(() => "") !== content) errors.push(`${file}:1: stale generated page; run just docs-generate`);
   }
-  // The agent skill's examples are checked like the site's, so a renamed flag or command fails here.
+  // The agent skill's and the mod guide's examples are checked like the site's, so a renamed flag or command fails here.
   const skill = ["src/skill/SKILL.md", ...(await readdir("src/skill/references")).filter(f => f.endsWith(".md")).sort().map(f => `src/skill/references/${f}`)];
   const pages = await readPages();
-  const files = ["README.md", ...[...pages.keys()].map(slug => `${content}/${slug}.md`), ...skill];
+  const files = ["README.md", "defaults/AGENTS.md", ...[...pages.keys()].map(slug => `${content}/${slug}.md`), ...skill];
   for (const file of files) errors.push(...checkMarkdown(file, await readFile(file, "utf8"), ref));
   // commands.md is generated from the app, so only its examples are checked.
   for (const [slug, source] of pages) if (slug !== "commands") errors.push(...lintStyle(`${content}/${slug}.md`, source, pages));
