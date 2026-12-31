@@ -60,6 +60,8 @@ const HEAD: f32 = 44.;
 const TOAST: [f32; 2] = [12., 16.];
 /// The bounds of the strip that moves the window. Native web views end at it, and it is not canvas
 /// chrome: the canvas still pans and zooms there.
+/// The bare part the tab row always keeps, to hold the window by.
+const TABS_GRIP: f32 = 40.;
 pub(super) const DRAG_STRIP: &str = "cover:drag-strip";
 /// How small a side gets as it shrinks into its icon, and the icon as it grows out of nothing.
 const SHUT: [f32; 2] = [0.08, 0.7];
@@ -816,6 +818,8 @@ impl AppWindow {
             .child(TabStrip::new("canvas-tabs", if floats { 28. } else { 30. }, selected).tabs(tabs).on_move(fixed, move |from, to, window, cx| reorder((from, to), window, cx))
                 .mark(settings::color_or_literal(&self.person.tile_drop_color), self.person.tile_animate_drop).flex_1().min_w(u(100.))
                 .trailing(self.tab_menu_button("tab-new", "plus", "New tab", Self::new_tab_items, false, cx)))
+            // However many tabs there are, some of the row is left to hold the window by.
+            .child(div().debug_selector(|| "tabs-grip".into()).flex_none().w(u(TABS_GRIP)).h_full())
             .child(self.all_tabs_button(cx));
         // Floating panels have the corner icon for this.
         let show_chat = self.act(cx, |this, (): (), window, cx| this.run_key("chat.toggle", json!({}), window, cx));
@@ -1026,7 +1030,7 @@ mod tests {
     use super::{FILES, Place, Regions, Room, Shell, fits, monogram};
     use crate::window::AppWindow;
     use crate::window::tests::{in_own_process, open_window, running_alone};
-    use gpui::{Entity, TestAppContext, VisualTestContext, point, px, size};
+    use gpui::{AppContext as _, Entity, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
     use serde_json::json;
     use std::{sync::atomic::Ordering::Relaxed, time::Duration};
 
@@ -1197,6 +1201,64 @@ mod tests {
         }
     }
 
+    /// Whether a press that moves along the top moves the window, though the pointer never leaves the bar.
+    fn held(view: &Entity<AppWindow>, cx: &mut VisualTestContext, at: Point<Pixels>) -> bool {
+        let none = gpui::Modifiers::default();
+        let before = view.read_with(cx, |this, _| this.moves);
+        cx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
+        let to = point(if at.x > px(720.) { at.x - px(8.) } else { at.x + px(8.) }, at.y);
+        cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+        cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+        view.read_with(cx, |this, _| this.moves) - before == 1
+    }
+
+    const DOCKED_TOP: &str = "window::canvas_view::shell::tests::the_docked_top_moves_the_window_headless";
+
+    #[test]
+    fn the_docked_top_moves_the_window() { in_own_process(DOCKED_TOP); }
+
+    #[gpui::test]
+    fn the_docked_top_moves_the_window_headless(cx: &mut TestAppContext) {
+        if !running_alone(DOCKED_TOP) { return; }
+        let (view, cx) = shell_window(cx, "docked-top", include_str!("../../../defaults/layouts/docked.json"));
+        view.update_in(cx, |this, window, cx| {
+            let app = cx.weak_entity();
+            let chat = cx.new(|cx| crate::window::chat_view::ChatPane::new(app, true, window, cx));
+            this.chat_view = Some(crate::window::chat_pane::ChatSlot { view: chat, stale: false });
+            this.open_orchestrator(false, window, cx);
+            // More tabs than the row has room for.
+            this.model.spaces.push(crate::model::Space { id:"here".into(), name:"here".into(), folder:"/w".into(), machine:None, tabs:vec![], active:None, rest:Default::default() });
+            this.model.active = Some("here".into());
+            this.sync_active_dock();
+            let panel = &mut this.canvas_state.doc.panel;
+            for path in (0..40).map(|n| format!("/w/{n}.rs")) {
+                panel.tabs.push(crate::canvas::PanelTab::doc(&path));
+                panel.file_spaces.insert(path, vec![Some(crate::canvas::SpaceId("here".into()))]);
+            }
+            cx.notify();
+        });
+        for _ in 0..20 { frame(&view, cx, 50); }
+        // The files are not there, and the toasts that say so pile up to the top.
+        view.update(cx, |this, _| this.overlays.clear());
+        frame(&view, cx, 50);
+        let bounds = |cx: &mut VisualTestContext, name: &'static str| cx.debug_bounds(name).unwrap_or_else(|| panic!("no {name}"));
+        let y = px(20.);
+        for name in ["region-strip", "region-files", "tabs-grip", "chat-header"] {
+            let x = bounds(cx, name).center().x;
+            assert!(held(&view, cx, point(x, y)), "{name}");
+            // Linux and Windows remember the press and go once the pointer moved: also over a bar.
+            let moves = view.update(cx, |this, _| { this.drag_from = Some(point(x, y)); this.moves });
+            for (dx, went) in [(2., 0), (6., 1), (9., 1)] {
+                cx.simulate_mouse_move(point(x + px(dx), y), gpui::MouseButton::Left, gpui::Modifiers::default());
+                assert_eq!(view.read_with(cx, |this, _| this.moves) - moves, went, "{name}, {dx} px");
+            }
+        }
+        for name in ["tab-canvas", "tab-menu"] {
+            let at = bounds(cx, name).center();
+            assert!(!held(&view, cx, at), "{name} is a control");
+        }
+    }
+
     const TOP: &str = "window::canvas_view::shell::tests::the_top_moves_the_window_and_holds_the_tabs_headless";
 
     #[test]
@@ -1207,12 +1269,7 @@ mod tests {
         if !running_alone(TOP) { return; }
         let (view, cx) = islands(cx, "top");
         let none = gpui::Modifiers::default();
-        let held = |cx: &mut VisualTestContext, x: f32, y: f32| {
-            cx.simulate_mouse_down(point(px(x), px(y)), gpui::MouseButton::Left, none);
-            let held = view.update(cx, |this, _| this.drag_from.take().is_some());
-            cx.simulate_mouse_up(point(px(x), px(y)), gpui::MouseButton::Left, none);
-            held
-        };
+        let held = |cx: &mut VisualTestContext, x: f32, y: f32| held(&view, cx, point(px(x), px(y)));
         // Above the islands, between two of them and under them, from edge to edge; not below.
         for (x, y) in [(2., 3.), (331., 30.), (700., 5.), (700., 55.), (1437., 58.)] { assert!(held(cx, x, y), "{x}, {y}"); }
         assert!(!held(cx, 700., 70.), "the canvas starts here");
@@ -1302,9 +1359,13 @@ mod tests {
 
     /// An islands window of 1440 x 900 with one terminal pane.
     fn islands<'a>(cx: &'a mut TestAppContext, name: &str) -> (Entity<AppWindow>, &'a mut VisualTestContext) {
+        shell_window(cx, name, include_str!("../../../defaults/layouts/islands.json"))
+    }
+
+    fn shell_window<'a>(cx: &'a mut TestAppContext, name: &str, layout: &str) -> (Entity<AppWindow>, &'a mut VisualTestContext) {
         // The files mod reads files and runs git on threads of their own.
         cx.executor().allow_parking();
-        let layout = serde_json::from_str(include_str!("../../../defaults/layouts/islands.json")).unwrap();
+        let layout = serde_json::from_str(layout).unwrap();
         let (view, cx) = open_window(cx, name, "", layout);
         cx.simulate_resize(size(px(1440.), px(900.)));
         view.update_in(cx, |this, window, cx| {

@@ -43,7 +43,9 @@ In islands, a side you hide shrinks into an icon in its top corner. Press the ic
 
 ![Islands with both sides hidden, leaving the canvas, the tabs and the toolbar](shots/islands-closed)
 
-Hold anywhere along the top of the window to move it, even over the canvas between the cards. Scrolling there still pans the canvas. Set `window.drag_strip` to `false` to move it only by the cards.
+Hold the bar along the top of the window to move it, in both layouts. Its buttons, tabs and text fields keep working, and the tab row always leaves some room after the last tab to hold it by. Double-click the bar to maximize the window.
+
+In islands the bar reaches over the canvas between the cards. Scrolling there still pans the canvas. Set `window.drag_strip` to `false` to move it only by the cards.
 
 To make your own:
 
