@@ -708,7 +708,8 @@ The main ones:
 - Panes: `pane.split {direction: "right" | "down", pane?, argv? | mod?, props?}` (a new
   terminal, or a mod pane), `pane.close {pane?}`,
   `pane.zoom {pane?}`, `pane.focus {pane | terminal}`, `pane.go {direction}`,
-  `pane.swap {pane?, direction | target}`.
+  `pane.swap {pane?, direction | target}`,
+  `pane.notify {pane, kind, text?}` (a notification for a pane; a mod passes `props().pane`).
   `pane.go` prefers the most recently focused pane along the nearest edge in that
   direction; unvisited panes fall back to overlap, then top/left layout order.
   `pane.go` also reaches visible mods whose `mod.json` says `"focusable": true`, and
@@ -980,11 +981,12 @@ sounds = { enabled = true }
 - On macOS, Settings > Alerts toggles `app.desktop_notifications` (default `true`).
   Background agent alerts can use a recent OSC 9 or 777 message from the
   terminal. Native notifications are silent and open the agent on click.
-- `notify.templated` / `notify.written` (default `true`): the typed hook notifications (a
-  question, a permission request, a finished turn, a usage limit, a failure) and the notes
-  agents send with `canopy notify`. `notify.question`, `notify.permission`, `notify.finished`,
+- `notify.templated` / `notify.written` (default `true`): the typed notifications (a
+  question, a permission request, a finished turn, a usage limit, a failure) from hooks,
+  `canopy notify --kind` and panes, and the notes sent with `canopy notify`. `notify.question`, `notify.permission`, `notify.finished`,
   `notify.usage` and `notify.failed` (default `true`) switch single events. `notify.max_words`
-  (default 15, 1..50) is the note limit and `notify.min_interval` (default 30, seconds, 0..3600) spaces a pane's
+  (default 15, 1..50) is the word limit for sent text, `notify.question_max_words` (default 20,
+  1..50) the limit for a question's, and `notify.min_interval` (default 30, seconds, 0..3600) spaces a pane's
   finished notifications and notes; something that needs the person is never held back.
   Banners still need `app.desktop_notifications` (macOS, and Linux through `notify-send`).
 - `run.enabled` (default `true`), `run.timeout` (default 60, 1..600: seconds a run may work, not
@@ -1522,9 +1524,11 @@ message one with `canopy send`. Do not start agent CLIs directly from your
 shell. Your built-in sub-agent tool is still fine for your own quick lookups.
 Typed notifications ("Claude Code has a question", "Codex finished") are automatic: Canopy's
 hooks report them for Claude Code and Codex at no token cost. To tell the person something
-yourself, run `canopy notify "<text>"` (at most `notify.max_words`, 15 by default; it refuses
-longer or empty text). Send one only when you finished a task the person is waiting on, or
-you are blocked on them. Never for progress. It replaces the automatic "finished" for that turn.
+yourself, run `canopy notify [--kind question|permission|finished|usage|failed|note] "<text>"`.
+Canopy writes the heading; your text is the body (at most `notify.max_words`, 15 by default, or
+`notify.question_max_words`, 20, for a question; longer text is refused, and a note needs text).
+Send one only when you finished a task the person is waiting on, or you are blocked on them.
+Never for progress. A note replaces the automatic "finished" for that turn.
 Your core terminal is `$HC_TERMINAL_ID`; this text is the `canopy` skill (`canopy --skill` prints it for harnesses without skills). Canopy gives agents this short note through per-session
 flags, without editing harness configuration, and puts `canopy` on every
 terminal's PATH (`<app home>/bin`). When a shell profile puts another install

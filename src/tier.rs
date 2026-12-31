@@ -601,6 +601,7 @@ mod tests {
         "terminal.park Anyone Changes",
         "terminal.pin Anyone Changes",
         "terminal.kill Spawner Destroys",
+        "pane.notify Anyone Harmless",
         "space.select Anyone Harmless",
         "space.next Anyone Harmless",
         "space.prev Anyone Harmless",

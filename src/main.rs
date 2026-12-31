@@ -118,7 +118,7 @@ Usage:
   canopy device list | tools | see | tap | swipe | type | press | open | launch | stop | install | apps | logs   use the simulator or Android phone wired to you
   canopy pane lease <pane> | release <pane>  hold a simulator or browser pane so no other agent drives it; give it back
   canopy verify report --check <name> --pass|--fail [--shot <png>]... [--steps \"<repro>\"]  report a check with evidence to the chat
-  canopy notify \"<text>\"      tell the person something short (15 words): a task done, or you are blocked
+  canopy notify [--kind question|permission|finished|usage|failed|note] [\"<text>\"]  notify the person: a task done, or you are blocked
   canopy spawn <program> --name <n> [--model <m>] [--device sim[:<udid>]|browser[:<url>]] [-- <message>]  start an agent beside this one, wired to it (--device: and leasing it a device)
   canopy visual ls [<name>] | show <name> [<version>] | check <name> | restore <name> <version>  list, open, check or bring back what agents drew in .canopy/visuals
   canopy edit <file>            the editor agents open ($VISUAL): Markdown in a tab, else your editor

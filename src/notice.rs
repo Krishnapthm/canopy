@@ -1,15 +1,20 @@
-//! Typed notifications from agents: what the hooks the agent CLIs run report (a question, a
-//! permission request, a finished turn, a usage limit, a failure) and the short notes agents
-//! write with `canopy notify`. A hook or the command writes one `canopy.notice` label on its
-//! terminal; the window reads it, decides once whether it is news, and words it from the kind and
-//! the program's name, never from free agent text, except a note, which is shown as plain text.
+//! Typed notifications from agents and panes: what the hooks the agent CLIs run report (a
+//! question, a permission request, a finished turn, a usage limit, a failure) and what a program
+//! sends with `canopy notify`. Both write one `canopy.notice` label on their terminal; a mod pane
+//! runs `pane.notify` instead. The window decides once whether it is news and writes the heading
+//! from the kind and the sender's name. Sent text is only ever a short plain-text body.
 
 /// The address of a notification that opens the orchestrator instead of a terminal.
 pub const CHAT: &str = "chat";
 
+/// Marks the address of a pane that has no terminal: `pane:p3`.
+pub const PANE: &str = "pane:";
+
 /// The command a click on the notification for `address` runs.
 pub fn jump(address: &str) -> (&'static str, serde_json::Value) {
-    if address == CHAT { ("canvas.pane_new", serde_json::json!({"kind": CHAT})) } else { ("agent.focus", serde_json::json!({"terminal": address})) }
+    if address == CHAT { ("canvas.pane_new", serde_json::json!({"kind": CHAT})) }
+    else if let Some(pane) = address.strip_prefix(PANE) { ("pane.focus", serde_json::json!({"pane": pane})) }
+    else { ("agent.focus", serde_json::json!({"terminal": address})) }
 }
 
 use crate::settings::Notify;
@@ -21,6 +26,9 @@ use std::time::Duration;
 pub const LABEL: &str = "canopy.notice";
 const PAYLOAD_LIMIT: u64 = 512 * 1024;
 const TEXT_LIMIT: usize = 200;
+/// What `--kind` and `pane.notify` take. `waiting` is only for hooks.
+pub const SENDABLE: &[&str] = &["question", "permission", "finished", "usage", "failed", "note"];
+const USAGE: &str = "usage: canopy notify [--kind question|permission|finished|usage|failed|note] [\"<text>\"]";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -32,8 +40,22 @@ pub enum Kind {
     Finished,
     Usage,
     Failed,
-    /// Written by the agent with `canopy notify`.
+    /// Sent on purpose with words of its own; `canopy notify`'s default.
     Note,
+}
+
+impl Kind {
+    pub fn parse(word: &str) -> Option<Kind> {
+        serde_json::from_value(Value::from(word)).ok().filter(|_| SENDABLE.contains(&word))
+    }
+
+    /// Most words this kind's body may have.
+    pub fn max_words(self, cfg: &Notify) -> usize {
+        match self {
+            Kind::Question => cfg.question_max_words,
+            Kind::Waiting | Kind::Permission | Kind::Finished | Kind::Usage | Kind::Failed | Kind::Note => cfg.max_words,
+        }
+    }
 }
 
 /// One event as a hook or `canopy notify` wrote it into the label.
@@ -46,23 +68,29 @@ pub struct Notice {
     pub text: Option<String>,
     /// Milliseconds since the epoch; makes two identical events distinct labels.
     pub at: u64,
+    /// Sent on purpose, not by a hook: heard from helpers too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sent: bool,
 }
 
-/// Plain text: control characters out, trimmed, bounded.
+/// Plain text on one line: control characters out, single spaces, bounded.
 pub fn clean(text: &str) -> String {
-    text.chars().filter(|c| !c.is_control()).take(TEXT_LIMIT).collect::<String>().trim().to_owned()
+    let words: Vec<String> = text.split_whitespace().map(|w| w.chars().filter(|c| !c.is_control()).collect()).filter(|w: &String| !w.is_empty()).collect();
+    words.join(" ").chars().take(TEXT_LIMIT).collect::<String>().trim_end().to_owned()
+}
+
+/// `text` cut to `max` words, for words nobody can be asked to shorten (a hook's, a label's).
+pub fn shorten(text: &str, max: usize) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.len() <= max { text.to_owned() } else { format!("{}…", words[..max].join(" ")) }
 }
 
 impl Notice {
-    /// Parses a label value; a malformed one is no notice. A note keeps its cleaned text, any
-    /// other kind drops it (their words are Canopy's).
+    /// Parses a label value; a malformed one is no notice. Text is cleaned; a note needs it.
     pub fn parse(label: &str) -> Option<Notice> {
         let mut notice: Notice = serde_json::from_str(label).ok()?;
         notice.text = notice.text.as_deref().map(clean).filter(|t| !t.is_empty());
-        match notice.kind {
-            Kind::Note => { notice.text.as_ref()?; }
-            Kind::Question | Kind::Waiting | Kind::Permission | Kind::Finished | Kind::Usage | Kind::Failed => notice.text = None,
-        }
+        if notice.kind == Kind::Note { notice.text.as_ref()?; }
         Some(notice)
     }
 }
@@ -127,32 +155,48 @@ pub fn hook(event: Option<&str>) {
     if bytes.len() as u64 > PAYLOAD_LIMIT { return; }
     let payload: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let Some(kind) = from_hook(event, &payload) else { return };
-    let _ = write(&terminal, &Notice { kind, turn: None, text: None, at: now_ms() });
+    // Only a question has words worth showing: Claude Code's `elicitation_dialog` says what it asks.
+    let text = payload["message"].as_str().filter(|_| kind == Kind::Question).map(clean);
+    let _ = write(&terminal, &Notice { kind, turn: None, text, at: now_ms(), sent: false });
 }
 
-/// Why a note is refused, in words the agent can act on.
-pub fn check_note(text: &str, max_words: usize) -> Result<String, String> {
+/// The body to send, or why it is refused, in words the sender can act on. Only a note needs one.
+pub fn check(kind: Kind, text: &str, cfg: &Notify) -> Result<Option<String>, String> {
     let text = clean(text);
-    if text.is_empty() { return Err("canopy notify: the note is empty".into()); }
-    let words = text.split_whitespace().count();
-    if words > max_words {
-        return Err(format!("canopy notify: {words} words; the limit is {max_words}. Shorten it. Notes are for a finished task or being blocked on the person, never progress."));
+    if text.is_empty() {
+        return if kind == Kind::Note { Err("canopy notify: the note is empty".into()) } else { Ok(None) };
     }
-    Ok(text)
+    let (words, max) = (text.split_whitespace().count(), kind.max_words(cfg));
+    if words > max {
+        return Err(format!("canopy notify: {words} words; the limit is {max}. Shorten it. Notify for a finished task or being blocked on the person, never progress."));
+    }
+    Ok(Some(text))
 }
 
-/// `canopy notify "<text>"`; the process exit code.
+/// The kind and the words of `canopy notify`'s arguments.
+fn parse_args(args: &[String]) -> Result<(Kind, String), String> {
+    let mut words = args.to_vec();
+    let mut kind = Kind::Note;
+    if let Some(i) = words.iter().position(|w| w == "--kind") {
+        kind = words.get(i + 1).and_then(|w| Kind::parse(w)).ok_or(USAGE)?;
+        words.drain(i..=i + 1);
+    }
+    Ok((kind, words.join(" ")))
+}
+
+/// `canopy notify [--kind <kind>] "<text>"`; the process exit code.
 pub fn cli(args: &[String]) -> i32 {
-    let max = crate::settings::load_person().map_or(Notify::default().max_words, |p| p.notify_max_words as usize);
-    let text = match check_note(&args.join(" "), max) {
-        Ok(text) => text,
+    if args.iter().any(|a| a == "--help" || a == "-h") { println!("{USAGE}"); return 0; }
+    let cfg = crate::settings::load_person().map_or_else(|_| Notify::default(), |p| Notify::of(&p));
+    let notice = match parse_args(args).and_then(|(kind, text)| Ok(Notice { kind, turn: None, text: check(kind, &text, &cfg)?, at: now_ms(), sent: true })) {
+        Ok(notice) => notice,
         Err(message) => { eprintln!("{message}"); return 2; }
     };
     let Some(terminal) = terminal() else {
         eprintln!("canopy notify: run it inside a Canopy terminal");
         return 1;
     };
-    match write(&terminal, &Notice { kind: Kind::Note, turn: None, text: Some(text), at: now_ms() }) {
+    match write(&terminal, &notice) {
         Ok(()) => { println!("{}", json!({"sent": true})); 0 }
         Err(e) => { eprintln!("canopy notify: {e}"); 1 }
     }
@@ -178,6 +222,8 @@ pub type Banner = std::sync::Arc<std::sync::OnceLock<u32>>;
 #[cfg(not(target_os = "macos"))]
 pub fn notify_send(title: &str, body: &str, replaces: Option<u32>, sent: Banner) -> bool {
     use std::process::{Command, Stdio};
+    // Servers may read the body as markup, and it can hold an agent's words.
+    let body = &body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let command = |flags: &[String]| {
         let mut command = Command::new("notify-send");
         command.arg("--app-name=Canopy").args(flags).args(["--", title, body])
@@ -245,13 +291,20 @@ fn enabled(kind: Kind, cfg: &Notify) -> bool {
     }
 }
 
+/// Where no agent turn ever ends an event (turn 0: a shell, a mod pane), what was sent stands
+/// only until the interval passes.
+fn turnless(event: &Event, turn: u64) -> bool {
+    turn == 0 && matches!(event, Event::Notice(n) if n.sent)
+}
+
 /// One notification per terminal per turn and event: a typed notice replaces the generic alert,
 /// a note replaces the templated "finished" (either order), a repeat is dropped, and a pane is
 /// not notified again within `min_interval` unless the new one replaces the old. `turn`: the
 /// terminal's current core turn; `now`: ms. Pure: the caller records a Show or Replace with
 /// `record`.
 pub fn decide(prior: &Pane, event: &Event, turn: u64, now: u64, cfg: &Notify) -> Decision {
-    let shown: &[Shown] = if prior.turn == turn { &prior.shown } else { &[] };
+    let over = turnless(event, turn) && prior.last_ms.is_none_or(|t| now.saturating_sub(t) >= cfg.min_interval_ms);
+    let shown: &[Shown] = if prior.turn == turn && !over { &prior.shown } else { &[] };
     let generic_only = |s: &Shown| matches!(s, Shown::Generic);
     let decision = match event {
         Event::Generic { .. } => {
@@ -260,7 +313,8 @@ pub fn decide(prior: &Pane, event: &Event, turn: u64, now: u64, cfg: &Notify) ->
         }
         Event::Notice(n) => {
             if !enabled(n.kind, cfg) { return Decision::Drop; }
-            if shown.iter().any(|s| matches!(s, Shown::Notice(k, t) if *k == n.kind && *t == n.text)) {
+            // The same words again, or none where this kind was already said.
+            if shown.iter().any(|s| matches!(s, Shown::Notice(k, t) if *k == n.kind && (n.text.is_none() || *t == n.text))) {
                 Decision::Drop
             } else if n.kind == Kind::Finished && shown.iter().any(|s| matches!(s, Shown::Notice(Kind::Note, _))) {
                 // The agent's own words already told the person.
@@ -268,6 +322,9 @@ pub fn decide(prior: &Pane, event: &Event, turn: u64, now: u64, cfg: &Notify) ->
             } else if shown.iter().any(|s| matches!(s, Shown::Notice(Kind::Usage | Kind::Failed | Kind::Question | Kind::Waiting | Kind::Permission, _))) && n.kind == Kind::Finished {
                 // A turn that stopped for a reason does not also "finish".
                 Decision::Drop
+            } else if shown.iter().any(|s| matches!(s, Shown::Notice(k, None) if *k == n.kind)) {
+                // The same event, now with words.
+                Decision::Replace
             } else if shown.is_empty() {
                 Decision::Show
             } else if shown.iter().all(generic_only) || (n.kind == Kind::Note && shown.iter().any(|s| matches!(s, Shown::Notice(Kind::Finished, _)))) {
@@ -297,7 +354,7 @@ impl Pane {
     /// Remembers what `decide` allowed.
     pub fn record(&mut self, event: &Event, decision: Decision, turn: u64, now: u64) {
         if decision == Decision::Drop { return; }
-        if self.turn != turn { self.turn = turn; self.shown.clear(); }
+        if self.turn != turn || turnless(event, turn) { self.turn = turn; self.shown.clear(); }
         let item = match event {
             Event::Generic { .. } => Shown::Generic,
             Event::Notice(n) => Shown::Notice(n.kind, n.text.clone()),
@@ -315,8 +372,8 @@ impl Pane {
     }
 }
 
-/// How the person sees it: the title, the level (`error` needs them, `info` does not), and the
-/// body. `name`: the program's display name from programs.json; `place`: where the pane is.
+/// How the person sees it: the heading, the level (`error` needs them, `info` does not), and the
+/// body: what was sent, else where. `name`: the sender's display name; `place`: where it is.
 pub fn copy(notice: &Notice, name: &str, place: Option<&str>) -> (String, &'static str, Option<String>) {
     let (title, level) = match notice.kind {
         Kind::Question => (format!("{name} has a question"), "error"),
@@ -325,13 +382,9 @@ pub fn copy(notice: &Notice, name: &str, place: Option<&str>) -> (String, &'stat
         Kind::Finished => (format!("{name} finished"), "info"),
         Kind::Usage => (format!("{name} hit its usage limit"), "error"),
         Kind::Failed => (format!("{name} stopped with an error"), "error"),
-        Kind::Note => (notice.text.clone().unwrap_or_default(), "info"),
+        Kind::Note => (format!("{name} has a note"), "info"),
     };
-    let body = match notice.kind {
-        // A note's attribution says who wrote it.
-        Kind::Note => Some(place.map_or_else(|| name.to_owned(), |p| format!("{name} in {p}"))),
-        Kind::Question | Kind::Waiting | Kind::Permission | Kind::Finished | Kind::Usage | Kind::Failed => place.map(|p| format!("in {p}")),
-    };
+    let body = notice.text.clone().or_else(|| place.map(|p| format!("in {p}")));
     (title, level, body)
 }
 
@@ -340,7 +393,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> Notify { Notify { min_interval_ms: 30_000, ..Notify::default() } }
-    fn n(kind: Kind) -> Event { Event::Notice(Notice { kind, turn: None, text: (kind == Kind::Note).then(|| "done".into()), at: 1 }) }
+    fn n(kind: Kind) -> Event { Event::Notice(Notice { kind, turn: None, text: (kind == Kind::Note).then(|| "done".into()), at: 1, sent: false }) }
     /// Feeds events in order, each `gap` ms apart, returning every decision.
     fn run(events: &[Event], gap: u64, cfg: &Notify) -> Vec<Decision> {
         let mut pane = Pane::default();
@@ -376,18 +429,48 @@ mod tests {
         assert!(Notice::parse(r#"{"kind":"note","at":5}"#).is_none(), "a note needs words");
         assert!(Notice::parse(r#"{"kind":"nope","at":5}"#).is_none());
         let question = Notice::parse(r#"{"kind":"question","text":"<b>hi</b>","at":5}"#).unwrap();
-        assert_eq!(question.text, None, "typed kinds never carry agent text");
+        assert_eq!(question.text.as_deref(), Some("<b>hi</b>"), "kept as plain text");
+        assert_eq!(clean("two\nlines\u{7}  here"), "two lines here");
+        assert_eq!(shorten("a b c", 2), "a b…");
         assert!(Notice::parse("not json").is_none());
     }
 
     #[test]
-    fn notes_obey_the_word_limit() {
-        assert_eq!(check_note("Login fix done, tests pass", 15).unwrap(), "Login fix done, tests pass");
-        assert!(check_note("  \u{7} ", 15).unwrap_err().contains("empty"));
-        let long = vec!["word"; 20].join(" ");
-        let err = check_note(&long, 15).unwrap_err();
+    fn sent_text_obeys_its_kinds_word_limit() {
+        let words = |n: usize| vec!["w"; n].join(" ");
+        assert_eq!(check(Kind::Note, "Login fix done, tests pass", &cfg()).unwrap().as_deref(), Some("Login fix done, tests pass"));
+        assert!(check(Kind::Note, "  \u{7} ", &cfg()).unwrap_err().contains("empty"));
+        assert_eq!(check(Kind::Failed, "", &cfg()), Ok(None), "only a note needs words");
+        let err = check(Kind::Note, &words(20), &cfg()).unwrap_err();
         assert!(err.contains("20 words") && err.contains("limit is 15"), "{err}");
-        assert!(check_note(&vec!["w"; 15].join(" "), 15).is_ok());
+        assert!(check(Kind::Question, &words(20), &cfg()).is_ok());
+        assert!(check(Kind::Question, &words(21), &cfg()).unwrap_err().contains("limit is 20"));
+    }
+
+    #[test]
+    fn arguments_pick_the_kind() {
+        let parse = |args: &[&str]| parse_args(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(parse(&["Tests", "pass"]), Ok((Kind::Note, "Tests pass".into())));
+        assert_eq!(parse(&["--kind", "failed"]), Ok((Kind::Failed, "".into())));
+        assert_eq!(parse(&["Which db?", "--kind", "question"]), Ok((Kind::Question, "Which db?".into())));
+        for bad in [&["--kind"][..], &["--kind", "waiting"], &["--kind", "nope"]] { assert!(parse(bad).is_err(), "{bad:?}"); }
+    }
+
+    #[test]
+    fn words_replace_a_bare_notice_and_never_repeat_it() {
+        let worded = Event::Notice(Notice { kind: Kind::Finished, turn: None, text: Some("Tests pass".into()), at: 2, sent: true });
+        assert_eq!(run(&[n(Kind::Finished), worded.clone()], 0, &cfg()), [Decision::Show, Decision::Replace]);
+        assert_eq!(run(&[worded, n(Kind::Finished)], 0, &cfg()), [Decision::Show, Decision::Drop]);
+    }
+
+    #[test]
+    fn a_turnless_sender_is_heard_again_after_the_interval() {
+        let e = Event::Notice(Notice { kind: Kind::Failed, turn: None, text: None, at: 1, sent: true });
+        let mut pane = Pane::default();
+        assert_eq!(decide(&pane, &e, 0, 100_000, &cfg()), Decision::Show);
+        pane.record(&e, Decision::Show, 0, 100_000);
+        assert_eq!(decide(&pane, &e, 0, 101_000, &cfg()), Decision::Drop);
+        assert_eq!(decide(&pane, &e, 0, 130_000, &cfg()), Decision::Show);
     }
 
     #[test]
@@ -468,7 +551,7 @@ mod tests {
 
     #[test]
     fn words_come_from_the_kind_and_the_program() {
-        let q = Notice { kind: Kind::Question, turn: None, text: None, at: 1 };
+        let q = Notice { kind: Kind::Question, turn: None, text: None, at: 1, sent: false };
         assert_eq!(copy(&q, "Claude Code", Some("api / main")), ("Claude Code has a question".into(), "error", Some("in api / main".into())));
         assert_eq!(copy(&Notice { kind: Kind::Waiting, ..q.clone() }, "Claude Code", None).0, "Claude Code is waiting for you");
         let p = Notice { kind: Kind::Permission, ..q.clone() };
@@ -477,6 +560,8 @@ mod tests {
         assert_eq!(copy(&Notice { kind: Kind::Usage, ..q.clone() }, "Claude Code", None).0, "Claude Code hit its usage limit");
         assert_eq!(copy(&Notice { kind: Kind::Failed, ..q.clone() }, "Pi", None).0, "Pi stopped with an error");
         let note = Notice { kind: Kind::Note, text: Some("Login fix done".into()), ..q };
-        assert_eq!(copy(&note, "Codex", Some("api / main")), ("Login fix done".into(), "info", Some("Codex in api / main".into())));
+        assert_eq!(copy(&note, "Codex", Some("api / main")), ("Codex has a note".into(), "info", Some("Login fix done".into())));
+        let asked = Notice { kind: Kind::Question, ..note };
+        assert_eq!(copy(&asked, "Codex", Some("api / main")).2.as_deref(), Some("Login fix done"), "sent text is the body");
     }
 }
