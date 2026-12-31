@@ -42,7 +42,7 @@ mod chrome;
 mod dock;
 pub(super) mod ui_commands;
 pub(super) mod activity;
-mod orchestrator;
+pub(super) mod orchestrator;
 mod propose;
 mod quiet;
 pub(super) use quiet::Quiet;

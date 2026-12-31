@@ -20,6 +20,9 @@ Not verified (no session run, no documentation in the binary):
 - The field of the `StopFailure` payload that names the error. Canopy looks for `rate_limit` or
   `usage_limit` in `error`, `error_type` or `error_code` and treats any other `StopFailure` as a
   failure. The binary lists `rate_limit` and `billing_error` as error names.
+- The `Notification` payload's `message` field, which Canopy shows (cut to 20 words) as an
+  elicitation question's text. It is from Claude Code's hooks documentation; 2026-12-31, not
+  found by reading the 2.1.358 binary.
 - What `idle_prompt` means. It reads as the "waiting for input" prompt, which also fires after a
   finished turn, so Canopy words it as waiting and never as a question. No session was run to
   check when it fires.

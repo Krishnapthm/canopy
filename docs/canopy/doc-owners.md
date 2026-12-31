@@ -23,7 +23,7 @@ list a new page in `docs/site/content/meta.json`.
 | simulator | Simulator panes: iOS simulators, Android phones, what agents may do with them | `src/device.rs`, `src/device_cli.rs`, `src/sim.rs`, `src/android/`, `canvas_view/sim.rs`, `canvas_view/sim/` |
 | visuals | agent drawings, versions, `[visuals]` | `src/visual.rs`, `canvas_view/visual_pane.rs` |
 | agents | starting agents, states, supported CLIs | `defaults/programs.json` |
-| notifications | hook notifications, `canopy notify`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |
+| notifications | hook notifications, `canopy notify`, `notify.send`, `[notify]` | `src/notice.rs`, `defaults/programs.json` |
 | wiring | wires, messaging, writer and reviewer pairs | `src/wire.rs`, `wire_view.rs` |
 | helpers | `canopy spawn`, sub-agents | `src/wire.rs` |
 | quotes-and-comments | quoting and commenting on any pane, what the agent receives | `src/comments.rs`, `canvas_view/file_comments.rs`, `canvas_view.rs` `format_quote` |

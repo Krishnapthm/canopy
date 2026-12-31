@@ -2595,8 +2595,8 @@ impl AppWindow {
                 && self.notice_labels.get(addr).map(String::as_str) != Some(label)
             {
                 self.notice_labels.insert(addr.clone(), label.to_owned());
-                // A sub-agent's hooks stay quiet; a note it chose to write is for the person.
-                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
+                // A sub-agent's hooks stay quiet; what it chose to send is for the person.
+                if let Some(notice) = notice::Notice::parse(label).filter(|n| n.sent || n.kind == notice::Kind::Note || rec["parent"].as_str().is_none_or(str::is_empty)) {
                     let turn = rec.get("turn").and_then(Value::as_u64).unwrap_or(0);
                     notices.push((addr.clone(), notice, turn, visible.contains(addr) && self.window_active));
                 }
@@ -2633,8 +2633,10 @@ impl AppWindow {
                 self.snapshot_visuals(turned.into_iter().map(|(cwd, _)| cwd).collect(), window, cx);
             }
         }
-        self.notices.retain(|a, _| self.live.contains_key(a));
-        self.delivered.retain(|a, _| a == notice::CHAT || self.live.contains_key(a));
+        let panes = &self.canvas_state.doc.panes;
+        let kept = |a: &str| self.live.contains_key(a) || a.strip_prefix(notice::PANE).is_some_and(|id| panes.iter().any(|p| p.id == id));
+        self.notices.retain(|a, _| kept(a));
+        self.delivered.retain(|a, _| a == notice::CHAT || kept(a));
         self.notice_labels.retain(|a, _| self.live.contains_key(a));
         changed |= self.share_seen(cx);
         // Changes already made before Canopy started aren't news.
@@ -2784,11 +2786,15 @@ impl AppWindow {
         }
     }
 
-    /// A typed notice from a hook or `canopy notify`: sound, a settled tab coming back, and one
-    /// notification unless the person is looking at that agent (docs/site/content/notifications.md).
+    /// A typed notice from a hook, `canopy notify` or `notify.send`: sound, a settled tab coming back, and one
+    /// notification unless the person is looking at its sender (docs/site/content/notifications.md).
+    /// `addr`: a terminal, or `notice::PANE` and a pane id.
     fn notice(&mut self, addr: &str, notice: notice::Notice, turn: u64, looking: bool, window: &mut Window, cx: &mut Context<Self>) {
         // A sub-agent may have no pane of its own: it lives where its top agent does.
-        let Some(home) = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr))) else { return };
+        let pane = addr.strip_prefix(notice::PANE).and_then(|id| self.canvas_state.doc.panes.iter().find(|p| p.id == id));
+        let home = self.model.pane_of(addr).or_else(|| self.model.pane_of(&self.root_agent(addr)));
+        if pane.is_none() && home.is_none() { return; }
+        let pane_name = pane.map(|p| p.mod_name().map_or_else(|| canvas_view::orchestrator::pane_title(p), str::to_owned));
         let event = notice::Event::Notice(notice.clone());
         let now = notice::now_ms();
         let decision = notice::decide(self.notices.entry(addr.to_owned()).or_default(), &event, turn, now, &settings::get().notify);
@@ -2806,16 +2812,18 @@ impl AppWindow {
         }
         if decision == notice::Decision::Show { self.delivered.remove(addr); }
         if looking { return; }
-        let name = self.live.get(addr)
-            .and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned))
+        let name = pane_name
+            .or_else(|| self.live.get(addr).and_then(|r| r.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)))
             .or_else(|| self.model.agents.get(addr).and_then(|a| a.app.as_deref()).map(crate::programs::name))
-            .unwrap_or_else(|| "An agent".into());
-        let place = self.model.space_of(&home).zip(self.model.tab_of(&home))
+            // A plain command in a terminal is no agent.
+            .unwrap_or_else(|| if notice.sent { "A terminal".into() } else { "An agent".into() });
+        let place = home.as_ref().and_then(|home| self.model.space_of(home).zip(self.model.tab_of(home)))
             .map(|(p, c)| format!("{} / {}", self.model.space_name(p, &self::home()), Model::tab_name(p, c)));
         let (title, level, body) = notice::copy(&notice, &name, place.as_deref());
+        let (command, args) = notice::jump(addr);
         let notification = json!({
             "title": title, "body": body, "level": level,
-            "action": { "name": "agent.focus", "args": { "terminal": addr } },
+            "action": { "name": command, "args": args },
         });
         self.deliver(addr, notification, decision == notice::Decision::Replace, window, cx);
     }
@@ -4280,6 +4288,26 @@ impl AppWindow {
                 if let Err(error) = self.scroll_terminal(a, window, cx) {
                     self.fail(error);
                 }
+            }
+            "notify.send" => {
+                let (kind, text) = (Self::arg(a, "kind").unwrap_or_default(), Self::arg(a, "text").unwrap_or_default());
+                let notice = match notice::Notice::compose(kind, text, settings::get().notify.max_words) {
+                    Ok(notice) => notice,
+                    Err(error) => return self.fail(error),
+                };
+                // The terminal named, the one a pane shows, else the pane itself.
+                let id = Self::arg(a, "terminal").or_else(|| Self::arg(a, "pane")).unwrap_or_default();
+                let terminal = self.model.address_of(id).unwrap_or_else(|| id.to_owned());
+                let (address, looking) = if self.live.contains_key(&terminal) {
+                    let looking = self.visible_addresses().contains(&terminal);
+                    (terminal, looking)
+                } else if self.canvas_state.doc.panes.iter().any(|p| p.id == id && p.boxed()) {
+                    (format!("{}{id}", notice::PANE), self.canvas_state.selected.iter().any(|s| s == id))
+                } else {
+                    return self.fail("notify.send needs a running terminal or a pane");
+                };
+                let turn = self.live.get(&address).and_then(|r| r["turn"].as_u64()).unwrap_or(0);
+                self.notice(&address, notice, turn, looking && self.window_active, window, cx);
             }
             // ---- agents
             "agent.focus" => {
@@ -7649,6 +7677,33 @@ export default class Probe extends View {
         });
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_sent_notice_has_a_heading_a_body_and_a_jump() {
+        in_own_process("sent_notice");
+    }
+
+    #[cfg(unix)]
+    #[gpui::test]
+    fn sent_notice(cx: &mut TestAppContext) {
+        use serde_json::json;
+        if !running_alone("sent_notice") { return; }
+        // No notify-send and no sound player: only toasts.
+        unsafe { std::env::set_var("PATH", crate::mods::app_dir().join("bin")) };
+        let (view, cx) = open_window(cx, "neighbor", "", json!({"id":"root", "type":"block", "content":{"mod":"neighbor"}}));
+        view.update_in(cx, |this, window, cx| {
+            this.window_active = false;
+            this.model.add_space("s1", "", "/tmp", crate::model::Tab::new("a", "", "pa", "t1"));
+            this.live.insert("t1".into(), json!({"state": "live", "pid": 1, "name": "Build"}));
+            this.run("notify.send", json!({"kind": "failed", "text": "Tests broke", "terminal": "t1"}), window, cx);
+            let props: Vec<_> = this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
+                .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props.clone()).collect();
+            assert_eq!(props.len(), 1, "{props:?}");
+            assert_eq!((&props[0]["title"], &props[0]["body"]), (&json!("Build stopped with an error"), &json!("Tests broke")));
+            assert_eq!(props[0]["action"], json!({"name": "agent.focus", "args": {"terminal": "t1"}}));
+        });
+    }
+
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn notifications_replace_wait_and_carry_a_helpers_note() {
@@ -7671,7 +7726,7 @@ export default class Probe extends View {
             this.overlays.iter().filter(|o| o.kind == super::OverlayKind::Toast)
                 .map(|o| this.copies[&format!("overlay:{}", o.id)].inst.props["title"].as_str().unwrap_or_default().to_owned()).collect()
         };
-        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1 };
+        let notice = |kind, text: Option<&str>| Notice { kind, turn: None, text: text.map(str::to_owned), at: 1, sent: false };
         view.update_in(cx, |this, window, cx| {
             this.listed_once = true;
             this.window_active = false;
@@ -7682,12 +7737,12 @@ export default class Probe extends View {
             this.live.insert("t2".into(), json!({"state": "live", "pid": 2, "parent": "t1", "labels": label(&notice(Kind::Note, Some("Blocked: no key")))}));
             this.live.insert("t4".into(), json!({"state": "live", "pid": 4, "parent": "t1", "labels": label(&notice(Kind::Finished, None))}));
             this.tend_terminals(false, window, cx);
-            assert_eq!(toasts(this), ["Blocked: no key"], "a helper's note shows, its hooks stay quiet");
+            assert_eq!(toasts(this), ["An agent sent a note"], "a helper's note shows, its hooks stay quiet");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
 
             this.notice("t1", notice(Kind::Finished, None), 1, false, window, cx);
             this.notice("t1", notice(Kind::Note, Some("Login fix done")), 1, false, window, cx);
-            assert_eq!(toasts(this), ["Login fix done"], "one event, one toast");
+            assert_eq!(toasts(this), ["An agent sent a note"], "one event, one toast");
             for o in this.overlays.iter().map(|o| o.id.clone()).collect::<Vec<_>>() { this.remove_overlay(&o, window, cx); }
         });
 

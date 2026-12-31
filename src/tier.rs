@@ -639,6 +639,7 @@ mod tests {
         "agent.ask Anyone Creates",
         "agent.answer User Changes",
         "agent.focus Anyone Changes",
+        "notify.send User Harmless",
         "agent.next Anyone Changes",
         "agent.prev Anyone Changes",
         "layout.switch Anyone Changes",

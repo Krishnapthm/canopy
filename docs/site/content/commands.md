@@ -1714,6 +1714,17 @@ Show an agent, helpers too. On the canvas it also enters its pane.
 |---|---|
 | `terminal` | yes |
 
+## `notify.send`
+
+Send a typed notification about a terminal or pane, as `canopy notify` does for a terminal: a mod pane passes its own props().pane. Canopy writes the heading; text is the short body (a question's is cut to 20 words; a note needs one). A click goes to the terminal or pane. Only the user's mods and keys run it; agents use `canopy notify`.
+
+| Argument | Required |
+|---|---|
+| `kind` | yes |
+| `text` | no |
+| `terminal` | no |
+| `pane` | no |
+
 ## `agent.next`
 
 Show the next agent, in the order a mod set with setAgentOrder, else space and tab order.

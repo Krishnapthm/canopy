@@ -632,9 +632,9 @@ person_settings! {
     thread_compact_at: f32 = 0.7, "thread" => "Share of the brain's context a thread may fill before older turns are folded into the running summary (0.1..0.95). Read by the orchestrator chat.";
     thread_keep_turns: u32 = 20, "thread" => "Most recent turns kept word for word when a thread is compacted (1..1000). Read by the orchestrator chat.";
     desktop_notifications: bool = true, "app" => "Show desktop notifications (macOS, and Linux through notify-send) for agent alerts when Canopy is in the background.";
-    notify_templated: bool = true, "notify" => "Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens.";
-    notify_written: bool = true, "notify" => "Show the short notes agents send with canopy notify.";
-    notify_max_words: u8 = 15, "notify" => "Most words a canopy notify note may have (1..50); a longer one is refused.";
+    notify_templated: bool = true, "notify" => "Show typed notifications (a question, a permission request, a finished turn, a usage limit, a failure), from agents' own hooks, canopy notify --kind or a pane.";
+    notify_written: bool = true, "notify" => "Show the notes agents and panes send (canopy notify without a kind).";
+    notify_max_words: u8 = 15, "notify" => "Most words the text of a canopy notify may have (1..50); a longer one is refused, except a question, which is cut to 20.";
     notify_min_interval: u32 = 30, "notify" => "Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats.";
     notify_question: bool = true, "notify" => "Notify when an agent has a question for you, or sits idle waiting for you.";
     notify_permission: bool = true, "notify" => "Notify when an agent asks for your permission.";

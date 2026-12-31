@@ -189,7 +189,7 @@ fn installed_agents() -> Result<Vec<(String, Vec<String>)>, String> {
 }
 
 /// What a pane is called in the list, for kinds that have no terminal name.
-pub(super) fn pane_title(pane: &canvas::Pane) -> String {
+pub(in crate::window) fn pane_title(pane: &canvas::Pane) -> String {
     let file = |path: &str| std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned());
     match &pane.kind {
         canvas::Kind::File { path, .. } | canvas::Kind::Image { path } | canvas::Kind::Pdf { path, .. } => file(path),

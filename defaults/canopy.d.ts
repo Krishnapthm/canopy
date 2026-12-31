@@ -489,7 +489,8 @@ export function keepOverlay(id: string): null;
 /** Posts a notification. Shown by the `toast` mod (replaceable), which runs `action` when clicked.
  *  Canopy posts one itself when an agent needs you or finished while you weren't looking. Returns its id.
  *  It leaves after `timeout` ms (default 5000, 8000 for errors and warnings); the time starts again
- *  while the pointer is over it, and an expanded toast stays until closed. */
+ *  while the pointer is over it, and an expanded toast stays until closed.
+ *  For a banner about a pane, typed and worded by Canopy, run("notify.send", {kind, text, pane: props().pane}). */
 export function notify(n: {
   title: string;
   body?: string;

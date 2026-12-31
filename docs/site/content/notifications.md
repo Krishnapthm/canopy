@@ -33,6 +33,14 @@ An agent can add a short note of up to 15 words. Ask for it: "Notify me when the
 canopy notify "Login fix done, tests pass"
 ```
 
+Any command in a canopy terminal can also say what happened. canopy writes the heading, such as "Claude Code has a question", and your text goes below it.
+
+```sh
+canopy notify --kind failed "Tests failed on main"
+```
+
+The kinds are `question`, `permission`, `finished`, `usage`, `failed` and `note`, each with its own switch below (`note` is `written`). A question is cut to 20 words. Mod panes send the same with the `notify.send` command.
+
 ## config
 
 `[notify]` in `config.toml`:
@@ -41,9 +49,9 @@ canopy notify "Login fix done, tests pass"
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `templated` | `true` | Show the fixed, typed notifications fired by agents' own hooks (a question, a permission request, a finished turn, a usage limit, a failure). They cost no tokens. |
-| `written` | `true` | Show the short notes agents send with canopy notify. |
-| `max_words` | `15` | Most words a canopy notify note may have (1..50); a longer one is refused. |
+| `templated` | `true` | Show typed notifications (a question, a permission request, a finished turn, a usage limit, a failure), from agents' own hooks, canopy notify --kind or a pane. |
+| `written` | `true` | Show the notes agents and panes send (canopy notify without a kind). |
+| `max_words` | `15` | Most words the text of a canopy notify may have (1..50); a longer one is refused, except a question, which is cut to 20. |
 | `min_interval` | `30` | Seconds a pane must wait between two notifications (0..3600); one for the same event never repeats. |
 | `question` | `true` | Notify when an agent has a question for you, or sits idle waiting for you. |
 | `permission` | `true` | Notify when an agent asks for your permission. |
