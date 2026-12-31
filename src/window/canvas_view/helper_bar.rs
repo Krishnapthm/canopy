@@ -273,7 +273,7 @@ impl AppWindow {
             let action: Option<(SharedString, SharedString, String, Value)> = match button {
                 HeaderButton::Color => return Some(self.pane_color_swatch(id, cx)),
                 HeaderButton::OpenAsTab => found(&|a| a.command == "preview.open" || a.command == "canvas.pane_dock"),
-                HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked && !self.canvas_state.doc.docked(id)),
+                HeaderButton::Fit => own("icons/maximize.svg", "Fit pane", "canvas.fit", json!({})).filter(|_| !locked),
                 // A terminal is a tab's pane; its close ends that pane.
                 HeaderButton::Close if terminal => own("mods/pane/close.svg", "Close", "pane.close", json!({"pane":id})),
                 HeaderButton::Close => found(&|a| a.command == "canvas.close"),
@@ -305,6 +305,11 @@ impl AppWindow {
                     if command == "canvas.connect" { return this.wire_start(&id, e.position(), window, cx); }
                     // These name their pane, and leave the keyboard where it is.
                     if command.starts_with("pane.") { return this.run(&command, args.clone(), window, cx); }
+                    // From a tab, Fit takes the pane back to the canvas first.
+                    if command == "canvas.fit" && this.canvas_state.doc.docked(&id) {
+                        this.run("canvas.pane_dock", json!({"pane":id,"docked":false}), window, cx);
+                        return this.fit_pane(&id, window, cx);
+                    }
                     this.focus.focus(window, cx);
                     this.canvas_state.selected = vec![id.clone()];
                     this.run_key(&command, args.clone(), window, cx);

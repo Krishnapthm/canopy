@@ -14,7 +14,7 @@ Panes move, select, wire and close the same way. The kinds are [terminal](termin
 
 ![The toolbar at the bottom of the canvas](shots/toolbar)
 
-**Browser** and **Simulator** on the toolbar open on the canvas. From the tab row's **+** menu they open as tabs, and so does **Open file** on the canvas. **Add to canvas** or **Move to canvas** pulls a tab out, and **Open as tab** puts it back. A terminal or agent tab keeps the pane's header and right-click menu.
+**Browser** and **Simulator** on the toolbar open on the canvas. From the tab row's **+** menu they open as tabs, and so does **Open file** on the canvas. **Add to canvas** or **Move to canvas** pulls a tab out, and **Open as tab** puts it back. A terminal or agent tab keeps the pane's header and right-click menu, and **Fit pane** there brings it back to the canvas, fitted.
 
 Every pane can be a tab, terminals and agents too. A terminal keeps running and takes your typing while its tab shows. Closing the tab closes the pane, the same as **Close**.
 

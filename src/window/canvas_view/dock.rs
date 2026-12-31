@@ -501,11 +501,12 @@ impl AppWindow {
             .when(!browser && (has_actions || has_name || device) && pane.mod_name() != Some("changes"), |d| d.child(toolbar))
             .children(comments)
             .into_any_element();
-        // A terminal's tab wears its pane's header, right-click menu and all.
+        // A terminal's tab wears its pane's header, right-click menu and all: on the pane's own
+        // fill with no line under it, so header and terminal read as one surface.
         let header = if pane.terminal().is_some() {
             let (header, _) = self.terminal_pane_header(pane, canvas::header_height(&pane.kind), cx);
             let menu = id.to_owned();
-            header.flex_none().bg(Tokens::of(cx).surfaces.pane.background).border_b_1().border_color(c("border"))
+            header.flex_none().bg(Tokens::of(cx).surfaces.pane.background)
                 .on_mouse_down(MouseButton::Right, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                     this.open_card_menu(&menu, e.position, window, cx);
                     cx.stop_propagation();
