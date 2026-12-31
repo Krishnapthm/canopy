@@ -1402,7 +1402,7 @@ Move a tab to a position in its space (1 = first).
 
 ## `pane.split`
 
-Open a terminal to the "right" or "down" of the pane. Defaults to the selected canvas pane or the focused pane of a layout with tabs, which also accepts a mod and its props.
+Open a terminal to the "right" or "down" of the pane; for the user on the free canvas the two then fill the screen as a grid (canvas.split). Defaults to the selected canvas pane or the focused pane of a layout with tabs, which also accepts a mod and its props.
 
 | Argument | Required |
 |---|---|
@@ -1542,7 +1542,7 @@ Focus a pane (or the pane showing a terminal; a terminal's address works as its 
 
 ## `pane.go`
 
-Focus the neighboring pane to the "left", "right", "up" or "down". A layout with tabs also considers focusable mods.
+Focus the neighboring pane to the "left", "right", "up" or "down". The user's Left and Right leave a canvas grid (tile.arrows). A layout with tabs also considers focusable mods.
 
 | Argument | Required |
 |---|---|

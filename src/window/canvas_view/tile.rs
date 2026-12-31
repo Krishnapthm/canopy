@@ -3,7 +3,7 @@
 use super::*;
 use crate::canophy::{Direction, Split};
 use crate::layout::{Axis, Edge};
-use crate::settings::{TileToolbar, TileZoomOut};
+use crate::settings::{CanvasSplit, TileArrows, TileToolbar, TileZoomOut};
 use ai_elements::OnSurface as _;
 
 /// What tile view took out of the way when it began, for leaving it to bring back.
@@ -458,11 +458,28 @@ impl AppWindow {
                 canophy::split::neighbor_in(&panes, &id, direction, false)
             }
         };
+        // Left and Right go through the carousel, out of an open grid and back into a kept one,
+        // and the pane landed on is entered.
+        if person && name == "pane.go" && let Some(by @ (Direction::Left | Direction::Right)) = dir() && self.person.tile_arrows == TileArrows::Leave {
+            let by = if by == Direction::Left { -1 } else { 1 };
+            let kept = !state.locked() && !state.doc.grids.is_empty() && (self.fitted().is_some() || state.doc.grid_of(&id).is_some());
+            let outside = |to: &String| tiled.is_some_and(|tile| !tile.contains(to));
+            if let Some(to) = self.step_target(by).filter(|to| kept || outside(to)) {
+                self.leave_tile(self.person.tile_zoom_out, window, cx);
+                return self.enter_pane(&to, person, window, cx);
+            }
+        }
         match name {
             "pane.split" => {
                 let Some(direction @ (Direction::Right | Direction::Down)) = dir() else {
                     return self.fail("pane.split direction must be right or down");
                 };
+                // A kept grid opens first, so the split lands inside it.
+                if person && self.person.canvas_split == CanvasSplit::Grid && !state.locked() && state.doc.grid_of(&id).is_some() {
+                    self.open_grid(&id, window, cx);
+                    if self.canvas_state.locked() { return self.canvas_pane_command(name, args, person, window, cx); }
+                    return;
+                }
                 if state.locked() && tiled.is_none() { return self.fail("Select a terminal pane in tile view to split it"); }
                 if !args["mod"].is_null() || !args["props"].is_null() { return self.fail("Mod splits need a layout with tabs"); }
                 let rect = pane.rect;
@@ -553,6 +570,21 @@ impl AppWindow {
             }
             _ => unreachable!(),
         }
+    }
+
+    /// The user's split on the free canvas (`canvas.split`): `source` and the new pane `id` fill
+    /// the screen as a grid. False when the setting or either pane keeps them on the canvas.
+    pub(super) fn split_into_grid(&mut self, source: &str, id: &str, direction: Direction, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let state = &self.canvas_state;
+        let joins = |id: &str| state.doc.panes.iter().any(|p| p.id == id && self.joins_tiles(p));
+        if self.person.canvas_split != CanvasSplit::Grid || state.locked() || !joins(source) || !joins(id) { return false; }
+        self.canvas_state.selected = vec![source.to_owned(), id.to_owned()];
+        self.tile_canvas(true, window, cx);
+        let Some(tile) = &mut self.canvas_state.tile else { return false };
+        tile.tree = Some(Split::Leaf(source.to_owned()));
+        tile.insert(Some(source), id.to_owned(), direction, self.person.tile_split_ratio);
+        self.focus_canvas_pane(id.to_owned(), window, cx);
+        true
     }
 
     pub(super) fn focus_canvas_pane(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {

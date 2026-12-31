@@ -825,6 +825,8 @@ successful reload.
 - `tile.arrangement`: start with `"grid"` (default), side-by-side `"columns"`, or stacked `"rows"`.
 - `tile.close_dock`: hide the file tree and go back from an open tab on entry (default false).
 - `tile.restore_dock`: bring both back on leaving (default true).
+- `canvas.split`: what the user's split of a canvas pane does. `"grid"` (default) fills the screen with the two as a grid; `"beside"` opens the new one next to it.
+- `tile.arrows`: what Left and Right do in a grid. `"leave"` (default) goes to the next pane outside it; `"stay"` walks its cells. Up and Down always walk the cells.
 - `tile.zoom_out`: what zooming out of a grid does. `"keep"` (default) leaves it on the canvas as one block; `"ungroup"` locks zooming, so only the Grid button leaves it. The Grid button and Ungroup leave the panes where the grid was, side by side at their own sizes.
 - `tile.open_on`: what opens a grid left on the canvas, a `"click"` (default) or a `"double_click"` on any of its panes.
 - `tile.toolbar`: the floating toolbar in tile view, `"tucked"` (default: only its top edge shows until the pointer reaches the bottom edge or the keyboard focuses it) or `"shown"`.
@@ -1367,7 +1369,9 @@ Canvas keys: Cmd (Ctrl on Linux) +=, +-, +0, +Shift+F, +Shift+G (tile view).
 Tile view (`canvas.tile`) shows the panes on the canvas (two or more selected ones, else all but pinned and popped out
 ones) as one grid between the sides, and locks the canvas camera and pane positions. Drag a split divider to resize
 its two sides, or use `pane.resize` and `pane.equalize`. Use `pane.split`, `pane.close`, `pane.zoom`,
-`pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown.
+`pane.go` and `pane.swap` with canvas pane IDs while the canvas layout is shown. A split the user asks for on the free
+canvas opens the two panes as a grid, and their Left/Right `pane.go` leaves a grid for the next pane (`canvas.split`,
+`tile.arrows`); the same commands from an agent do neither.
 Zooming out (pinch, Cmd/Ctrl+wheel, Cmd+Esc or `canvas.fit_all`) leaves the grid on the canvas as one block: its panes
 keep their sizes and move together, and one pane of it cannot be resized alone. A click on any of them, or `canvas.tile`
 with one selected, opens it again; with panes of another grid selected too, they become one even grid. `canvas.tile` in the open grid, or `canvas.ungroup` with a `pane`, takes it apart: the

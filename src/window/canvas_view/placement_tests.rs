@@ -126,3 +126,63 @@ fn tabbed(cx: &mut TestAppContext) {
         assert!(this.canvas_state.doc.panel.tabs.is_empty() && this.canvas_state.file.is_none());
     });
 }
+
+const ARROWS: &str = "window::canvas_view::placement_tests::arrows";
+
+#[test]
+fn arrows_leave_a_grid_and_come_back() { in_own_process(ARROWS); }
+
+/// Right from a grid's cell fits the next pane outside it; Left from there opens the grid again.
+#[gpui::test]
+fn arrows(cx: &mut TestAppContext) {
+    if !running_alone(ARROWS) { return; }
+    let (view, cx) = open_window(cx, "arrows", "", json!({"id":"root","type":"canvas"}));
+    cx.simulate_resize(gpui::size(gpui::px(1500.), gpui::px(900.)));
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        terminals(this, &[("t1", [0., 0.]), ("t2", [700., 0.]), ("t3", [1400., 0.])]);
+        this.canvas_state.selected = vec!["t1".into(), "t2".into()];
+        this.tile_canvas(true, window, cx);
+        this.focus_canvas_pane("t1".into(), window, cx);
+        this.canvas_state.settle_for_test();
+    });
+    settle(&view, cx);
+    view.update_in(cx, |this, window, cx| { this.run_as("pane.go", json!({"direction":"right"}), true, window, cx); });
+    settle(&view, cx);
+    view.update_in(cx, |this, window, cx| {
+        assert!(!this.canvas_state.locked(), "the grid is left, not walked");
+        assert_eq!((this.fitted(), this.canvas_state.entered()), (Some("t3"), Some("t3")));
+        assert_eq!(this.canvas_state.doc.grids.len(), 1, "and stays on the canvas");
+        this.run_as("pane.go", json!({"direction":"left"}), true, window, cx);
+    });
+    settle(&view, cx);
+    view.update(cx, |this, _| {
+        assert!(this.canvas_state.locked());
+        assert_eq!(this.canvas_state.selected, ["t2"], "the neighbor's side of the grid");
+    });
+}
+
+const SPLIT: &str = "window::canvas_view::placement_tests::split";
+
+#[test]
+fn splitting_a_pane_opens_a_grid() { in_own_process(SPLIT); }
+
+/// The user's split puts the pane and its new terminal in a grid of their own, side by side
+/// or stacked as asked; the other panes stay out of it.
+#[gpui::test]
+fn split(cx: &mut TestAppContext) {
+    if !running_alone(SPLIT) { return; }
+    let (view, cx) = open_window(cx, "split", "", json!({"id":"root","type":"canvas"}));
+    cx.simulate_resize(gpui::size(gpui::px(1500.), gpui::px(900.)));
+    cx.run_until_parked();
+    view.update_in(cx, |this, window, cx| {
+        terminals(this, &[("t1", [0., 0.]), ("t2", [700., 0.]), ("new", [1400., 0.])]);
+        assert!(this.split_into_grid("t1", "new", canophy::Direction::Down, window, cx));
+        let tile = this.canvas_state.tile.as_ref().unwrap();
+        assert!(tile.contains("t1") && tile.contains("new") && !tile.contains("t2"));
+        let cells = tile.rects(0.);
+        let at = |id: &str| cells.iter().find(|(k, _)| k == id).unwrap().1;
+        assert!(at("new")[1] > at("t1")[1], "{cells:?}");
+        assert_eq!(this.canvas_state.selected, ["new"]);
+    });
+}

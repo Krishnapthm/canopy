@@ -4214,8 +4214,10 @@ impl AppWindow {
                         self.tile_canvas(false, window, cx);
                         self.canvas_changed(cx);
                         if person {
-                            self.show_full_size(addr, window, cx);
-                            if split.is_some() { self.focus_canvas_pane(addr.to_owned(), window, cx); }
+                            if !split.is_some_and(|(source, direction)| self.split_into_grid(source, addr, direction, window, cx)) {
+                                self.show_full_size(addr, window, cx);
+                                if split.is_some() { self.focus_canvas_pane(addr.to_owned(), window, cx); }
+                            }
                         } else { self.toast_out_of_view(addr, window, cx); }
                         if split.is_some() { self.answer(Ok(json!({"pane":addr,"terminal":addr}))); }
                     }
