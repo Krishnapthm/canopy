@@ -1,6 +1,6 @@
 // Modified for Canopy.
 import { describe, expect, test } from "bun:test";
-import { checkExample, checkMarkdown, commandPage, type Reference } from "./docs";
+import { checkExample, checkMarkdown, unknownNames, commandPage, type Reference } from "./docs";
 
 const ref: Reference = {
   help: "Usage:\n  canopy status\n  canopy ls\n  canopy do <command> [args]\n  canopy commands\n  canopy --skill\n  canopy --version\n",
@@ -58,3 +58,8 @@ test("command reference comes from the catalog", () => {
   expect(commandPage([{ name: "a.b", about: "Save <temp> as `<pane>`.", args: [] }])).toContain("Save &lt;temp> as `<pane>`.");
 });
 
+test("a documented name is a command, a setting or a section of them", () => {
+  const ref = { help: "", commands: [{ name: "canvas.fit", about: "", args: [] }], settings: ["canvas.gap", "pane.header.height"] };
+  expect(unknownNames("`canvas.fit {pane}` `canvas.gap` `pane.header` `canvas.json` `theme.colour` `ui.button(id)`", ref)).toEqual([]);
+  expect(unknownNames("use `canvas.fitt` or `pane.header.hight`", ref)).toEqual(["no command or setting is called canvas.fitt", "no command or setting is called pane.header.hight"]);
+});
