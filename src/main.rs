@@ -75,6 +75,8 @@ mod notice;
 #[cfg(target_os = "macos")]
 mod notify_mac;
 mod sound;
+#[cfg(target_os = "macos")]
+mod space_log;
 mod spawn;
 mod sprites;
 mod terminal;

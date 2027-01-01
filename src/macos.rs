@@ -15,6 +15,7 @@ use objc2_foundation::{NSData, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes,
 actions!(herdr, [Quit, Hide, HideOthers, ShowAll, Settings, Minimize, Zoom, ToggleFullScreen]);
 
 pub fn init(cx: &mut App, run_in_background: bool, quick: QuickMenu) {
+    crate::space_log::watch();
     let status_item = create_status_item(cx);
     cx.set_global(BackgroundMode { quick, enabled: run_in_background, status_item, shown: crate::quick_command::Activity::Idle });
     cx.on_action(|_: &Quit, cx| cx.quit());
