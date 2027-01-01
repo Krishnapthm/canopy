@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "canopy"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "ai-elements",
  "anyhow",

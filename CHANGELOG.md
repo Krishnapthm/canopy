@@ -4,6 +4,60 @@ Canopy is based on [herdr-app](https://github.com/herdrdev/herdr-app); its histo
 
 <!-- Written at release prep only. docs/site/lib/changelog.ts defines the format and AGENTS.md the writing rules. -->
 
+## [0.1.12] - 2027-01-01
+
+### new
+
+- an orchestrator chat beside the canvas that opens panes, runs helpers and tidies up, with Undo and approval cards, on Claude Code, Codex or your own model endpoint
+- a new look in two layouts, docked and islands, with a file column, one tab strip and numbered panes
+- memory the orchestrator keeps in local Markdown files, so it carries over between models
+- voice dictation in the chat and comment boxes, with Apple speech on macOS 26 or later, OpenAI, ElevenLabs or a local server
+- drawings under your panes, such as a cutting mat, from a gallery in Settings, your own picture or the orchestrator
+- Android phones (experimental) in the Simulator pane, and a Look or Act switch for what agents may do on a device
+- `canopy run` lets agents do many steps in one call, and they can ask you a question or propose a change to settings, themes or mods
+- notifications that say why, such as a question or a permission request, from Claude Code and Codex or `canopy notify --kind`
+- a Changes tab with unified or split diffs, where you can comment on a line, and `Cmd+F` to find text in an open file
+- visuals: agents draw mockups and diagrams in a pane that keeps versions and takes your comments
+- approve a Claude Code plan with your comments, and see what changed when it is revised
+- open any pane as a tab, including terminals and agents
+- leave a grid on the canvas by zooming out, and double-click a pane to fit it between the sides
+- `Ctrl+Tab` shows your panes as cards to switch between
+- helpers can try your app on their own simulator or browser and report back with screenshots
+- local traces of what the orchestrator did and what it cost, off by default
+
+### changed
+
+- agents now ask before they read or change panes and terminals that are not theirs, or change layouts, themes, files, branches or spaces
+- `canopy` commands from scripts outside or detached from a Canopy terminal are now refused, except `ping`, `status` and `commands`, unless `agents.unknown_callers = "ask"`
+- Claude Code continues in auto mode after you approve a plan, unless you set `plan_approve = "manual"` under `[agents]`
+- plans open on the canvas beside their session instead of the side panel
+- `Cmd+1` to `9` picks a tab, `Cmd+Option+1` to `9` a space (`Ctrl` on Linux), `Ctrl+Tab` switches panes, and `[keys."layout:main"]` is now `[keys.canvas]`
+- the `main` layout and the Files panel are gone, along with `[status]`, `tile.above_status`, `tile.corner_radius` and `tile.hide_toolbar` (now `tile.toolbar`)
+- sub-agent panes and collapsed terminals are gone, along with `canvas.collapse`, `canvas.clear_finished` and the `x` key
+- a browser pane holds one page, and saved tabs open as one pane each
+- new panes land under your mouse or beside the pane in use, splitting on the canvas makes a grid (`canvas.split`), and leaving a grid keeps panes where it was
+- Canopy Dark and Light are the new default themes, and the vivid ones are still in Settings
+- pane headers show color, open as tab, fit and close, with split and zoom in the right-click menu (`pane.header.button_list`)
+
+### fixed
+
+- agents can no longer open a dialog whose buttons run commands as you
+- plans from every Claude Code session now open, including background sessions and several at once
+- a Claude Code plan review is no longer forgotten after 5 minutes, which ended in "Comment was not sent"
+- agents can no longer erase your note text, or close a note through a list of panes or by closing its space
+- marking changes in the file tree no longer runs the repository's git filters or monitor
+- `Tab` keeps moving focus after a settings change
+- files copied in a Linux file manager paste as files
+- a new space opens as soon as you pick its folder
+
+### performance
+
+- long terminal histories, PDFs and code files use far less memory
+- working agents no longer repaint the whole canvas, so the app stays responsive with many of them
+- zooming no longer makes memory grow
+- simulator video plays without redrawing the canvas
+- the file tree updates as files change, without refreshing every ten seconds
+
 ## [0.1.11] - 2026-12-17
 
 ### new
