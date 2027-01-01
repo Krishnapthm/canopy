@@ -6273,7 +6273,10 @@ impl Render for AppWindow {
         self.sync_panes(cx);
         self.sync_chat(window, cx);
         // Keys on the canvas itself are commands (Space pans), not typing, so the pointer stays.
-        cx.set_cursor_hide_mode(if self.focus.is_focused(window) { gpui::CursorHideMode::Never } else { gpui::CursorHideMode::OnTyping });
+        let canvas_focused = self.focus.is_focused(window);
+        // A pane taking focus can receive the release of Space held on the canvas.
+        if !canvas_focused { self.canvas_state.space_down = false; }
+        cx.set_cursor_hide_mode(if canvas_focused { gpui::CursorHideMode::Never } else { gpui::CursorHideMode::OnTyping });
         crate::bench::count(&crate::bench::WINDOW);
         let _timed = crate::bench::timed(&crate::bench::WINDOW_US);
         crate::bench::frame_start();
@@ -6355,8 +6358,7 @@ impl Render for AppWindow {
             }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, _, cx| {
                 this.voice_release(cx);
-                if e.keystroke.key == "space" {
-                    this.canvas_state.space_down = false;
+                if e.keystroke.key == "space" && std::mem::take(&mut this.canvas_state.space_down) {
                     cx.notify();
                 }
             }))
@@ -7547,6 +7549,18 @@ export default class Probe extends View {
             assert_eq!(this.canvas_state.selected, ["t1"]);
             assert!(this.canvas_key(&gpui::Keystroke::parse("q").unwrap(), window, cx), "unbound keys are swallowed");
             assert!(!this.canvas_key(&gpui::Keystroke::parse("ctrl-alt-shift-escape").unwrap(), window, cx), "modified keys reach the keymap");
+        }));
+        // Focus can move before the canvas gets a Space release.
+        cx.simulate_keystrokes("space");
+        assert!(view.update(cx, |this, _| this.canvas_state.space_down));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.canvas_keyboard("canvas.enter", &json!({}), true, window, cx);
+        }));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            assert!(this.focused_cell().unwrap().focus.is_focused(window));
+            assert!(!this.canvas_state.space_down, "pan must end when the terminal takes focus");
+            this.canvas_keyboard("canvas.mode", &json!({}), true, window, cx);
         }));
         cx.simulate_keystrokes("q l");
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]

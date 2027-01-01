@@ -3368,8 +3368,11 @@ mod tests {
                 });
             });
         });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("a space space b");
         root.read_with(cx, |root, cx| {
             let terminal = root.0.read(cx);
+            assert_eq!(terminal.search_input.as_ref().unwrap().read(cx).value().as_str(), "a  b");
             assert!(terminal.typed_at.get().is_none(), "text reached the program while the find field held the keys");
             assert!(terminal.grid.borrow().marked.is_none(), "composition previewed while the find field held the keys");
         });
