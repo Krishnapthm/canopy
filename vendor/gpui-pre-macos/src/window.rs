@@ -2681,6 +2681,12 @@ extern "C" fn handle_key_event(this: &Object, native_event: id, key_equivalent: 
             // makes no distinction between these two types of events, so we need to ignore
             // the "key down" event if we've already just processed its "key equivalent" version.
             if key_equivalent {
+                // Let the first responder handle plain Space on keyDown. A shortcut
+                // probe skips text input below and would suppress that keyDown too.
+                let key = &key_down_event.keystroke;
+                if key.key == "space" && !key.modifiers.modified() {
+                    return NO;
+                }
                 lock.last_key_equivalent = Some(key_down_event.clone());
             } else if lock.last_key_equivalent.take().as_ref() == Some(&key_down_event) {
                 return NO;
