@@ -1,11 +1,12 @@
 {
   "pages": [
-    "index", "quick-start", "changelog", "---start---", "install", "concepts", "keys",
-    "---workspace---", "canvas", "drawings", "spaces", "quick-commands",
-    "---on the canvas---", "panes", "terminals", "files", "images-and-pdfs", "browser", "simulator", "visuals",
-    "---teamwork---", "agents", "notifications", "wiring", "helpers", "quotes-and-comments", "plan-review", "teach-agents",
-    "---delegate---", "orchestrator", "actions-and-approvals", "models", "voice", "attachments", "instructions", "memory", "verification", "traces-and-evals",
-    "---make it yours---", "settings", "layouts-and-mods",
+    "index",
+    "---start here---", "why-canopy", "changelog", "install", "quick-start", "concepts",
+    "---your workspace---", "spaces", "canvas", "grid", "drawings", "panes", "tabs",
+    "---what you can open---", "terminals", "files", "browser", "simulator", "images-and-pdfs", "visuals", "quick-commands",
+    "---working with agents---", "agents", "notifications", "wiring", "helpers", "quotes-and-comments", "plan-review", "verification", "teach-agents",
+    "---the orchestrator---", "orchestrator", "actions-and-approvals", "models", "memory", "voice", "traces-and-evals",
+    "---customize---", "settings", "keys", "layouts-and-mods",
     "---reference---", "cli", "commands", "config-reference", "files-and-folders", "performance",
     "---help---", "troubleshooting", "updating", "security-and-privacy", "build-from-source"
   ]

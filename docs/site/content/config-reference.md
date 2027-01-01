@@ -1,5 +1,5 @@
 ---
-title: config reference
+title: config.toml
 description: How config.toml works, and which page explains each section.
 ---
 
@@ -35,7 +35,7 @@ Each section is explained on the page of the feature it changes.
 | `[bar]` | [canvas](canvas#config) |
 | `[changes]` | [files](files#config) |
 | `[spaces]` | [spaces](spaces#config) |
-| `[tile]` | [canvas](canvas#config) |
+| `[tile]` | [grid](grid#config) |
 | `[simulator]` | [simulator](simulator#config) |
 | `[simulator.ios]` | [simulator](simulator#config) |
 | `[simulator.android]` | [simulator](simulator#config) |

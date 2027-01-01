@@ -1,17 +1,17 @@
 ---
-title: orchestrator
-description: One conversation per project that runs the canvas for you.
+title: what the orchestrator does
+description: One conversation per project that runs the canvas for you, and what it cannot do.
 ---
 
-canopy's orchestrator is an AI chat beside your canvas, the space where your terminals and agents sit. Tell it what you want and it opens panes, starts helpers, messages them and tidies up. It has no shell and writes only its own [instructions](instructions) and [memory](memory), so coding goes to helpers you can watch.
+canopy's orchestrator is an AI chat beside your canvas that opens panes, starts helpers, messages them and tidies up when you ask. It has no shell and edits no code. It changes things through a fixed list of [actions](actions-and-approvals) that canopy checks, so coding happens in helper panes you can watch.
 
 ![The orchestrator chat beside a canvas of agent panes](shots/orchestrator)
 
-## open
+## how to open it, and what runs it
 
-Press `Cmd+Option+B` or `Cmd+Shift+O`, or choose **Orchestrator** from the arrow at the end of the tab row. It runs on an agent you already have. To pick another, see [models](models).
+Press `Cmd+Option+B` or `Cmd+Shift+O`, or choose **Orchestrator** from the arrow at the end of the tab row. What answers you is the brain, which is a Claude Code or Codex you have installed, or a model endpoint you added. To pick one, see [choosing a model](models).
 
-## ask
+## what you can ask for
 
 ```text
 Start a Codex helper on the flaky login test, then tile everything.
@@ -37,39 +37,54 @@ Open localhost:3000 and remember that we use pnpm here.
 Take me to the billing agent and interrupt it.
 ```
 
-It already sees your panes and their status. What it did shows as one line, with [Undo](actions-and-approvals#undo).
+Each message goes with a list of your panes and their status, so it does not have to look first. What it did shows as one line, with [Undo](actions-and-approvals#what-undo-takes-back) where that can be taken back. Some actions [ask you first](actions-and-approvals#when-it-asks-first).
 
-When it needs a decision, it shows the choices as buttons. Click one, or type your own answer.
+When it needs a decision, it shows the choices as buttons. Click one, or type your own answer. That answer is text only, so files cannot go with it.
 
 ![A question with two choices to click](shots/question)
 
-## panel
+## what the chat panel shows
 
 - Drag its edge to resize it. The **x** in its header hides it.
-- **More** holds **Stop the turn**, **Switch brain**, **Open in terminal**, **Open memory**, **Edit instructions** and **Expand orchestrator**, which fills the window.
-- **+** in the input adds [attachments](attachments) to a message.
-- Beside it, the input says how many panes of the space you are in are on the canvas and in tabs. The orchestrator can read every pane in every space.
-- The microphone button [dictates](voice) a message: your speech becomes text in the input.
-- `Up` in the input brings back your earlier messages.
-- Under the input, pick the model and effort at the left. The right shows how full the context is, with tokens and cost on hover.
+- **More** holds **Stop the turn**, **Switch brain** (the next one on offer), **Open in terminal** (the same conversation in the agent's own CLI, not for API brains), **Open memory**, **Edit instructions** and **Expand orchestrator**.
+- The input says how many panes of your space are on the canvas and in tabs. The orchestrator can look into panes in every space.
+- The microphone button [dictates](voice) a message, and `Up` brings back earlier ones.
+- Under the input, pick the model and effort at the left. The right shows how full the context is, with token counts on hover.
 - Point at a message to copy it.
 - Click the quiet line above a reply to read its reasoning and steps.
 
-A message sent while it works joins the current turn.
+A message you send while it works joins the current turn.
 
-## threads
+## attach files
 
-Each project folder has its own thread, and the chat follows the space you are in. Pick a project in the header to pin it, or **Follow the active space** to let go. The project list also has every other saved thread, named by its first message, so you can go back to one.
+Press **+** in the chat input, drop files on it, or paste. A copied picture works, and so do files copied in Finder. Each file waits as a card above your text. Click a card to open it, or its round button to remove it. The brain gets the contents when you press `Enter`.
 
-A thread too long for its model, even after its older turns are summarized, says so in a toast. Send a shorter message, pick a model with a larger window, or press **Start over**: the thread is emptied, and what was said stays in the project list.
+![A message with a PDF and a picture attached, and the reply](shots/attachments)
 
-You can switch spaces while it works. The turn goes on in the same chat, with its cards and Stop button, and files and helpers it starts still use its own project folder. When the turn ends, the chat moves to the space you are in then.
+This is what each brain can read.
 
-A project picked in the header during a turn waits the same way, so no turn is cut short. A toast says so, and **Apply now** on it stops the turn and moves at once. Only your last pick counts, and picking the thread you are on drops it.
+| Brain | Pictures | PDFs | Text files |
+|---|---|---|---|
+| Claude Code, Claude API | Yes | Yes | Yes |
+| Codex | Yes, unless the model is text only | No | Yes |
+| Other APIs | Yes, if the model can see | Only on `api.openai.com` | Yes |
 
-## questions from agents
+One message takes the following.
 
-an agent stuck on a small question can ask it instead of stopping:
+- Up to 20 files, and 24 MB of contents together.
+- A PDF up to 20 MB and 100 pages.
+- A picture up to 40 MB. One longer than 2000 pixels on a side is scaled down.
+- The first 100 KB of a text file. The rest is cut, and the brain is told so.
+
+If the brain cannot take a file, a file is over a limit, or it is not a picture, PDF or text, nothing is sent. A toast names the problem and your draft stays.
+
+The thread keeps each file's path, not its contents. Claude Code resumes its own session, which still has the files, until canopy summarizes older turns. Codex and API brains, and any brain you switch to, start from the thread, so attach a file again if they still need it. A pasted picture is saved in canopy's own folder and is not deleted.
+
+An API brain is sent the conversation with every message, files included, up to 24 MB of files. The oldest are left out first. If a request fails before the model takes your message, canopy drops that message and its files from what it sends later, so send it again.
+
+## when an agent asks a question
+
+An agent stuck on a small question can ask it instead of stopping.
 
 ```sh
 canopy run <<'EOF'
@@ -77,23 +92,31 @@ canopy run <<'EOF'
 EOF
 ```
 
-the orchestrator answers when you already told it, and its chat shows one line such as **t4 asked, answered**. press it to read both sides. otherwise a dialog asks you, and **Cancel** declines. the answer is the command's result, never typed into the agent's prompt, and it never counts as an approval.
+The orchestrator answers when you already told it, and its chat shows one line such as **t4 asked, answered**. Press the line to read both sides. Otherwise a dialog asks you, and **Cancel** declines. The agent gets the answer as the command's result. It is never typed into the agent's prompt and never counts as an approval.
 
-the orchestrator is only asked when its agent is already running and idle. it is never started for a question, and it can use no tool while it answers. set `relay = "off"` to always be asked yourself.
+The orchestrator is asked only when its agent is already running and idle. It is never started for a question, and it can use no tool while it answers. Set `orchestrator.relay` to `"off"` to always be asked yourself.
 
-## terminal agent
+## which conversation you are in
 
-Any agent in a terminal can take the role. Right-click it and choose **Make orchestrator**. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role at a time.
+Each project folder has its own thread, and one General thread covers work with no folder. The chat follows the space you are in. Pick a project in the header to stay on it, or **Follow the active space** to let go. The list also keeps threads of spaces you closed, under their folder names, and threads you started over, with their first message.
 
-Its risky actions [ask you first](actions-and-approvals#approvals).
+canopy folds older turns into a summary as a thread fills the model's context. If a thread is still too long, a toast says so. Send a shorter message, pick a model with a larger window, or press **Start over** on the toast. The thread is emptied, and what was said stays in the list.
 
-## how it works
+You can switch spaces while it works. The turn goes on in the same chat, and the files and helpers it starts use that thread's project folder. When the turn ends, the chat moves to the space you are in.
 
-It has two tools: one to look at your canvas, one to act on it. No shell and no code editing, so the real work stays in panes you can watch.
+A project you pick in the header during a turn waits the same way. A toast says so, and **Apply now** on it stops the turn and moves at once.
+
+## what quitting canopy stops
+
+The chat runs in the canopy window, so quitting ends the turn in progress. A card or question still waiting is dropped, and nothing it proposed runs. The conversation and its summary stay on your Mac. **Undo** and the model you picked in the menu do not. The chat starts again with the configured brain. Helpers are ordinary terminals, so they [keep running](terminals#what-survives-a-restart).
+
+## giving a terminal agent the role
+
+An agent in a terminal can be the orchestrator too. Right-click it and choose **Make orchestrator**. It gets an **ORCHESTRATOR** badge and can list, message and stop every pane. Only one terminal holds the role, and only you can give it. Its risky commands [ask you first](actions-and-approvals#who-may-run-which-command).
 
 ## config
 
-`[orchestrator]` in `config.toml`:
+These settings are under `[orchestrator]` in `config.toml`.
 
 <!-- settings: orchestrator -->
 
@@ -118,7 +141,7 @@ It has two tools: one to look at your canvas, one to act on it. No shell and no 
 
 <!-- /settings -->
 
-`[chat]` in `config.toml`, how the chat looks:
+The look of the chat is configured under `[chat]` in `config.toml`.
 
 <!-- settings: chat -->
 

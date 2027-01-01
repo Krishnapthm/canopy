@@ -207,7 +207,7 @@ pub fn template() -> String {
 
 #[cfg(test)]
 const REFERENCE_INTRO: &str = r#"---
-title: config reference
+title: config.toml
 description: How config.toml works, and which page explains each section.
 ---
 
@@ -249,7 +249,7 @@ const SETTINGS_PAGES: &[(&str, &str)] = &[
     ("bar", "canvas"),
     ("changes", "files"),
     ("spaces", "spaces"),
-    ("tile", "canvas"),
+    ("tile", "grid"),
     ("simulator", "simulator"),
     ("simulator.ios", "simulator"),
     ("simulator.android", "simulator"),

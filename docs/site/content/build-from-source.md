@@ -1,18 +1,18 @@
 ---
-title: build from source
+title: building from source
 description: Build canopy on macOS and run it without touching your setup.
 ---
 
-Build canopy yourself to try a change or the newest code. You need:
+Building canopy yourself lets you try a change or the newest code. The development window it opens has its own home and herdr-core, so your installed canopy is left alone. You need the following.
 
 - [Rust](https://rustup.rs) 1.95 or newer
 - Zig 0.16
 - [herdr-core](https://github.com/herdrdev/herdr-core)
 - Xcode 26 command line tools or later (`xcode-select --install`)
 
-[just](https://github.com/casey/just) and [Bun](https://bun.sh) are only needed for the full test suite.
+[just](https://github.com/casey/just) and [Bun](https://bun.sh) are only needed for the `just` commands and the docs checks.
 
-## build
+## building and opening the dev window
 
 ```sh
 brew install zig@0.16
@@ -23,11 +23,13 @@ cargo build --locked
 scripts/dev
 ```
 
-`scripts/dev` opens a development window with its own home and core. Close the window, then run `scripts/dev-stop`.
+`--locked` builds the dependency versions pinned in `Cargo.lock`. `scripts/dev` opens the window on a scratch home under `$TMPDIR/canopy-dev`. Close the window, then run `scripts/dev-stop` to stop its core. If you only close the window, the next `scripts/dev` reconnects to the same terminals.
+
+If `TMPDIR` makes the socket path too long, run it with `TMPDIR=/tmp`.
 
 > **Careful:** don't run a bare debug binary. It can touch your everyday setup.
 
-## test
+## running the tests
 
 | Command | What it does |
 | --- | --- |
@@ -41,11 +43,11 @@ A UI test is a [run file](cli) that does what a user does and checks what the us
 
 `canopy test <file or folder>...` prints `ok` or `failed` with the step and reason for each file, and exits 1 when one failed. It only runs against a test home.
 
-Write checks in a `.js` run file and `throw` when something is wrong. Two commands work only in a test home:
+Write checks in a `.js` run file and `throw` when something is wrong. Two commands work only in a test home.
 
 | Command | Short name | What it does |
 | --- | --- | --- |
-| `ui.look {role?, label?}` | `look` | Returns `nodes`, the controls on screen as a screen reader gets them: `id`, `role`, `label`, `bounds`, and `value`, `focused`, `disabled`, `selected` where they apply. |
+| `ui.look {role?, label?}` | `look` | Returns `nodes`, the controls on screen as a screen reader gets them, with `id`, `role`, `label`, `bounds`, and `value`, `focused`, `disabled`, `selected` where they apply. |
 | `ui.press {id?, role?, label?}` | `press_ui` | Clicks one control, by `id` or by `role` and `label`. More than one match is an error. |
 
 ```js

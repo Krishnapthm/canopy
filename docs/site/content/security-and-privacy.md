@@ -1,34 +1,36 @@
 ---
 title: security and privacy
-description: What canopy can access, stores and sends.
+description: What canopy, its mods and its agents can access, and what canopy stores and sends.
 ---
 
-canopy sends no telemetry and uploads no feedback. Your agents, mods and programs can still use the network.
+canopy sends no telemetry and uploads no feedback. It makes its own network requests only for the update check, an API brain you set up, and dictation through a provider you choose. Your agents, mods, browser panes and terminal programs use the network as they need.
 
-## mods
+## what a mod can do
 
-A mod can read files, fetch URLs and run programs as you, without asking. Treat it like a shell script: read it first, including any mod a layout loads.
+A mod, an add-on to canopy, is not sandboxed. It can read and write your files, use the clipboard, fetch URLs, run any program and run canopy commands as you, without asking. Read every file of a mod or layout from someone else before you add it. See [what a mod can do on your Mac](layouts-and-mods#what-a-mod-can-do-on-your-mac).
 
-## local data
+## what stays on your Mac
 
-Settings, mod data, comments, memory and [traces](traces-and-evals) sit in the [app home](files-and-folders), unencrypted.
+Settings, mod data, comments, memory, pasted pictures and [traces](traces-and-evals) sit in the [app home](files-and-folders), unencrypted. API keys do not. They are in your system keychain.
 
-Browser cookies and site data are deleted when canopy quits, unless you set `browser.keep_cookies` to `forever`.
+Browser cookies and site data are deleted when canopy quits or starts, unless you set `browser.keep_cookies` to `forever`.
 
-A local control socket in the app home lets agents drive the window. canopy checks which program is calling and [what it may do](actions-and-approvals#permissions). That stops an agent's mistakes. It does not stop a program running as you that sets out to get around it: that program can also read your files, type into terminals through herdr-core or edit `config.toml`.
+## who can control the window
 
-## network
+`canopy` commands reach the window through a local socket in the app home. canopy checks which program is calling and what it may do, and keeps some actions for you, such as approving a plan. That stops an agent's mistakes. It does not stop a program running as you that sets out to get around it, because that program can also read your files, type into terminals through herdr-core or edit `config.toml`. See [who may run which command](actions-and-approvals#who-may-run-which-command).
 
-- **Update check.** One request to github.com when the app opens, with nothing but the request. Turn it off with `updates.check = false`.
-- **API brains.** If you set one up, the orchestrator sends your messages, attached files, memory, thread context and tool output, including pane text, to the `base_url` you wrote. It also asks that address for its model list, unless `brain.list_models` is `false`. The key stays in your system keychain.
-- **Dictation.** With Apple, your voice stays on your Mac. With another [speech provider](voice), your audio and the names of open panes, spaces and installed agents go to it while the microphone button is on. canopy never saves the audio, and the key stays in your system keychain.
+canopy also adds to agent setups. It adds a [skill and hooks](teach-agents) for Claude Code and Codex, and a status line in `~/.claude/settings.json` to read plan limits.
 
-## pane content
+## what canopy sends
 
-A web page or file can contain text written to steer an agent. `canopy pane read` marks what it returns as data, not a request from you. That is a label, not a guarantee.
+- **Update check.** One request to github.com when the app opens, with nothing but the request. Turn it off with `updates.check = false`. An update you ask for downloads from GitHub.
+- **API brains.** If you set one up, the [orchestrator](orchestrator) sends your messages, attached files, memory, thread context and tool output, including pane text, to the `base_url` you wrote, also to summarize the thread and tidy memory. It asks that address for its model list too, unless `brain.list_models` is `false`. The key stays in your system keychain.
+- **Dictation.** With Apple's engine, your voice stays on your Mac. With another [speech provider](voice), your audio goes to it while the microphone button is on, along with the names of open panes, spaces and installed agents unless `voice.hints` is `false`. canopy never saves or logs the audio, and the key stays in your system keychain.
 
-A click in a dialog runs as you, so agents cannot open canopy's own dialogs with a command of their choosing.
+## when a page or file tries to steer an agent
 
-## installer
+A web page or file can contain text written to instruct an agent. `canopy pane read` marks what it returns as data, not a request from you. That is a label, not a guarantee.
 
-The installer checks each download against the release's SHA-256 checksum. That catches a damaged file, but it is not an independent signature. Builds without a Developer ID are ad hoc signed.
+## what the installer checks
+
+The installer checks the canopy download against the release's SHA-256 checksum. That catches a damaged file, but it is not an independent signature. Releases are not signed with an Apple Developer ID or notarized. The installer signs the app ad hoc, on your Mac. It installs a missing herdr-core with herdr's own installer from releases.herdr.dev.

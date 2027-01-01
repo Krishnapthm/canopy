@@ -54,7 +54,7 @@
 .pane > .body { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 0 0 15px 15px; }
 .pane.lit { box-shadow: 0 0 0 2px var(--wire), var(--sh); }
 .no { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: rgb(var(--f) / .08); color: var(--t2); font-size: 12px; font-variant-numeric: tabular-nums; }
-.mark { width: 15px; height: 15px; } .ttl { font-weight: 400; } .sub { color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
+.mark { width: 15px; height: 15px; } .ttl { font-weight: 500; } .sub { color: var(--t3); overflow: hidden; text-overflow: ellipsis; }
 .pane > header .ib { width: 24px; height: 24px; }
 .st { width: 8px; height: 8px; flex: none; border-radius: 50%; background: rgb(var(--f) / .25); }
 .st.work { width: 12px; height: 12px; background: none; border: 1.75px solid color-mix(in srgb, var(--amber) 28%, #0000); border-top-color: var(--amber); animation: spin .9s linear infinite; }
@@ -70,11 +70,12 @@
 @media (hover: hover) { .canvas.live .pane:hover .port { opacity: 1; } }
 
 /* terminals */
-.tui { position: absolute; inset: 0; font: 400 14px/18.5px "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: .1px; font-variant-ligatures: none; }
+.tui { position: absolute; inset: 0; font: 500 14px/18.5px "JetBrains Mono", ui-monospace, Menlo, monospace; letter-spacing: .1px; font-variant-ligatures: none; }
 .cells { position: absolute; inset: 0; } .cells > *, .clawd { position: absolute; } .cells > span { white-space: pre; text-underline-offset: 3px; }
 .clawd { left: 21px; width: 76px; height: 47.5px; color: #d77757; }
 .log { position: absolute; inset: 4px 16px 14px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; font: 400 13px/19px "JetBrains Mono", ui-monospace, monospace; font-variant-ligatures: none; white-space: pre; color: var(--t1); }
 .log b { font-weight: 400; } .log .b { font-weight: 700; } .log .d { color: var(--t3); } .log .g { color: var(--done); } .log .y { color: var(--amber); } .log .c { color: #2a93a8; } .log .m { color: #b061b8; } .log .r { color: var(--del); }
+.swatch { position: relative; width: 15px; height: 15px; border: 1.5px solid currentColor; border-radius: 50%; } .swatch::after { content: ""; position: absolute; inset: 1.5px; border: 1px solid currentColor; border-radius: 50%; }
 .note { padding: 2px 18px; font-size: 15px; line-height: 1.6; white-space: pre-wrap; color: var(--t1); }
 
 /* code and changes */

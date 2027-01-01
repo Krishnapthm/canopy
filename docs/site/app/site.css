@@ -7,6 +7,10 @@
   font-display: swap;
 }
 
+/* The app's own type, for the pictures in scenes/. A shadow root takes its fonts from the page. */
+@font-face { font-family: Geist; src: url("../../../site/vendor/Geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../../../site/vendor/JetBrainsMono-Variable.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+
 :root {
   color-scheme: light;
   --paper: #eff1f2;
@@ -21,10 +25,10 @@
   --cobalt: #315bc5;
   --font: Inter, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  --t-head: 1.5rem;
+  --t-head: 1.75rem;
   --round: 12px;
-  /* The page is 90rem at most, and everything at the left starts on this one edge. */
-  --gutter: max(1.25rem, 3vw, (100vw - 90rem) / 2);
+  /* The page is 104rem at most, and everything at the left starts on this one edge. */
+  --gutter: max(1.25rem, 1.75vw, (100vw - 104rem) / 2);
   /* Fumadocs' own names */
   --color-fd-background: var(--paper);
   --color-fd-foreground: var(--ink);
@@ -58,7 +62,10 @@
 }
 .apple { --font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 
-html { scroll-behavior: smooth; scroll-padding-top: 8rem; background: var(--paper); }
+/* The whole page grows a little with the window. */
+@media (min-width: 1280px) { html { font-size: 106.25%; } }
+@media (min-width: 1700px) { html { font-size: 112.5%; } }
+html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; background: var(--paper); }
 body {
   font: 450 1rem/1.6 var(--font);
   letter-spacing: -0.006em;
@@ -75,7 +82,7 @@ body {
   transition: text-decoration-color 150ms ease;
 }
 /* The stock layout sets a few words heavier; the site has one weight. */
-:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc, [data-toc-popover]) * { font-weight: 450; }
+:is(#nd-sidebar, #nd-sidebar-mobile, #nd-toc) * { font-weight: 450; }
 
 /* The frame. The grid sits inside the gutters, and the bar reaches back out to the window's edges. */
 #nd-notebook-layout { --fd-layout-width: 100%; --fd-header-height: 3.5rem; padding-inline: var(--gutter); }
@@ -104,17 +111,17 @@ body {
 
 .get::after { content: ""; position: absolute; inset: -5px 0; }
 
-/* The sidebar: one flat list. Its text starts on the logo's edge, and the mark of the current page hangs in the gutter. */
+/* The sidebar: one flat list. The search box and the bar behind the current page share both edges, their text
+   shares one inset, and the scrollbar has the space beside them to itself. */
 :is(#nd-sidebar, #nd-sidebar-mobile) {
   & > div:has(> .find) { padding: 1.75rem 0 0.5rem; }
-  & > :has(> [data-id$="-viewport"]) { width: calc(100% + 0.875rem); margin-left: -0.875rem; }
-  & [data-id$="-viewport"] { padding: 1.25rem 0.4rem 3rem 0.875rem; mask-image: linear-gradient(transparent, #000 1.25rem, #000 calc(100% - 3rem), transparent); }
-  & a[data-active] { padding: 0.3rem 0 !important; border-radius: 4px; background: none; color: color-mix(in srgb, var(--ink) 78%, var(--paper)); line-height: 1.4; }
-  & a[data-active="true"] { color: var(--ink); }
-  & a[data-active="true"]::before { content: ""; position: absolute; left: -0.875rem; width: 3px; height: 1.05em; border-radius: 1px; background: var(--cobalt); }
-  & p { margin: 1.75rem 0 0.3rem; padding: 0 !important; color: var(--quieter); }
+  & > :has(> [data-id$="-viewport"]) { width: calc(100% + 1rem); margin-right: -1rem; }
+  & [data-id$="-viewport"] { padding: 1.25rem 1rem 3rem 0; mask-image: linear-gradient(transparent, #000 1.25rem, #000 calc(100% - 3rem), transparent); }
+  & a[data-active] { padding: 0.3rem 0.75rem !important; border-radius: 8px; background: none; color: color-mix(in srgb, var(--ink) 78%, var(--paper)); line-height: 1.4; }
+  & a[data-active="true"] { background: color-mix(in srgb, var(--cobalt) 22%, transparent); color: var(--ink); }
+  & p { margin: 1.75rem 0 0.3rem; padding: 0 0.75rem !important; color: var(--quieter); }
 }
-.find { width: 100%; height: 2.25rem; padding-inline: 0.7rem !important; border-color: var(--line) !important; background: var(--stage) !important; cursor: pointer; }
+.find { width: 100%; height: 2.25rem; padding-inline: calc(0.75rem - 1px) !important; border-radius: 8px !important; border-color: var(--line) !important; background: var(--stage) !important; cursor: pointer; }
 .find kbd { padding: 0; border: 0; background: none; font: inherit; }
 
 /* The field is all there is to focus in a dialog that just opened. */
@@ -122,14 +129,15 @@ body {
 
 /* The page */
 #nd-page { padding: 2.5rem 0 5rem; }
-/* Text keeps a 40rem measure; pictures, tables and code may run wider. */
-.doc { width: 100%; max-width: 48rem; }
-.doc > :is(p, ul, ol, blockquote, h1, h2) { max-width: 40rem; }
+/* One column: words, tables, code and pictures all end on the same edge, beside the rail. The type is large to suit it. */
+.doc { width: 100%; max-width: none !important; font-size: 1.125rem; }
 .doc :is(h1, h2) { color: var(--head); font-size: var(--t-head); font-weight: 450; line-height: 1.25; letter-spacing: -0.022em; }
 .doc > * + * { margin-top: 1rem; }
 .doc > :is(h1, h2) + * { margin-top: 0.6rem; }
 .doc > * + h2 { margin-top: 3rem; }
 .doc :is(p, li) { text-wrap: pretty; }
+/* A drawing was made for a narrow column and would tower over the page at full width. */
+.doc .shot:not(.wide):has(> .scene) { max-width: 51rem; }
 .doc strong { font-weight: 600; }
 .doc :is(ul, ol) { padding-left: 1.25rem; }
 .doc ul { list-style: disc; }
@@ -138,6 +146,12 @@ body {
 .doc li > :is(ul, ol, figure) { margin-top: 0.4rem; }
 .doc li::marker { color: var(--quieter); }
 .doc blockquote { padding: 0.9rem 1.15rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--stage); }
+/* Callouts: a note, a tip or a warning. At most one per page (docs/canopy/doc-style.md). */
+.doc .callout { --tint: var(--cobalt); display: grid; grid-template-columns: 1.25rem 1fr; gap: 0.85rem; border-color: color-mix(in srgb, var(--tint) 45%, transparent); background: color-mix(in srgb, var(--tint) 14%, var(--paper)); color: color-mix(in srgb, var(--tint) 55%, var(--ink)); }
+.doc .callout.tip { --tint: #2fa866; }
+.doc .callout.careful { --tint: #d8922b; }
+.doc .callout svg { width: 1.25rem; height: 1.25rem; margin-top: 0.18rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.doc .callout p + p { margin-top: 0.5rem; }
 .doc :not(pre) > code { padding: 0.12em 0.36em; border-radius: 5px; background: var(--key); font: 0.875em var(--mono); overflow-wrap: anywhere; }
 .doc :is(h1, h2) code { padding: 0; background: none; font: inherit; }
 .doc kbd { display: inline-flex; gap: 2px; font: inherit; font-size: 0.8125em; vertical-align: 0.08em; white-space: nowrap; }
@@ -146,10 +160,10 @@ body {
 /* Fumadocs' stock code block, plain like the panes in the pictures. */
 .doc figure.shiki { margin-block: 0; border-color: var(--line); border-radius: var(--round); background: var(--code); box-shadow: none; }
 .doc > * + figure.shiki { margin-top: 1rem; }
-.doc figure.shiki pre { width: auto; padding-right: 2.25rem; font: 13px/1.7 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.doc figure.shiki pre { width: auto; padding-right: 2.25rem; font: 0.875rem/1.7 var(--mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .table { display: block; overflow-x: auto; scrollbar-width: none; }
-.table table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; line-height: 1.45; }
+.table table { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.45; }
 .table th { font-weight: inherit; color: var(--quieter); white-space: nowrap; }
 .table :is(th, td) { padding: 0.55rem 1.5rem 0.55rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .table :is(th, td):last-child { padding-right: 0; }
@@ -159,9 +173,20 @@ body {
 .settings td:last-child { min-width: 18rem; }
 .settings code { white-space: nowrap; }
 
-/* The picture itself is round: a backing or a clip behind it would show at the corners. */
+/* A screenshot. */
 .shot { margin-block: 1.75rem !important; }
 .shot img { width: 100%; height: auto; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; }
+
+/* An approved design seen through a crop (components/frame.tsx). It takes the whole column beside the rail, like the text. */
+.doc > .shot:has(> .frame) { margin-block: 2.25rem !important; }
+/* On a phone the corner is smaller, or it would cut into the traffic lights. */
+.frame { position: relative; overflow: hidden; border-radius: min(var(--round), 1vw); background: #1b1b1b; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.frame::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: inherit; }
+/* The design's page is a light one with nothing behind it, so the frame must be light too or the browser paints it white. */
+.frame iframe { position: absolute; top: 0; left: 0; max-width: none; border: 0; transform-origin: 0 0; color-scheme: light; opacity: 0; transition: opacity 200ms ease; }
+
+/* A drawn picture: there to be looked at, so nothing in it can be selected, dragged or clicked. */
+.scene { overflow: hidden; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; background: #1b1b1b; pointer-events: none; user-select: none; -webkit-user-select: none; }
 
 .head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 .doc > .head + * { margin-top: 0.9rem; }
@@ -191,27 +216,17 @@ body {
   .release .when { position: sticky; top: calc(var(--fd-docs-row-3) + 1.25rem); }
 }
 
-/* "On this page": a rail at the right with the part on screen lit, and a row under the bar where there is no room for it. */
-:is(#nd-toc, [data-toc-popover]) {
-  --color-fd-primary: var(--cobalt);
-  & a { color: var(--quiet); font-size: 0.875rem; line-height: 1.4; }
+/* "On this page": a rail at the right, its lit part following the reader. Hidden where there is no room for it. */
+#nd-toc {
+  padding: 2.75rem 0 2rem;
+  & a { color: var(--quiet); font-size: 0.9375rem; line-height: 1.4; text-wrap: balance; }
   & a[data-active="true"] { color: var(--ink); }
 }
-#nd-toc { padding: 2.75rem 0 2rem; }
 #toc-title { margin-bottom: 0.5rem; color: var(--quieter); }
-#toc-title svg { display: none; }
+/* A plain line: no icon by the title, no dot at the line's end. */
+#toc-title svg, #nd-toc .size-1 { display: none; }
 /* The rail is drawn 8px into its list; this puts it under the title's edge. */
-#toc-title + *, [data-toc-popover-content] > div > * { margin-left: -8px; }
-[data-toc-popover] {
-  margin-inline: calc(-1 * var(--gutter));
-  & > header { background: var(--paper); }
-  /* Until a section is on screen the row repeats the page's title, which is right below it. */
-  & [data-toc-popover-trigger] span > span:first-child { font-size: 0; }
-  & [data-toc-popover-trigger] span > span:first-child::before { content: "on this page"; font-size: 0.875rem; }
-  & [data-toc-popover-trigger] { height: 2.75rem; padding-inline: var(--gutter); }
-  & [data-toc-popover-content] > div { padding-inline: var(--gutter); }
-}
-@media (max-width: 1279.98px) { #nd-notebook-layout:has([data-toc-popover]) { --fd-toc-popover-height: 2.75rem; } }
+#toc-title + * { margin-left: -8px; }
 
 @media (max-width: 767.98px) {
   #nd-sidebar-mobile { padding-inline: 1.25rem; font-size: 1rem; }
@@ -221,7 +236,6 @@ body {
   #nd-sidebar-mobile a[data-active] { min-height: 2.75rem; }
   .copy { height: 2.75rem; }
   .bar .icon:last-child { margin-right: -0.8rem; }
-  [data-toc-popover] a { padding-block: 0.75rem; }
   /* A setting reads as its key and default on one line, with the meaning below. */
   .settings thead { display: none; }
   .settings tr { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; padding-block: 0.8rem; border-bottom: 1px solid var(--line); }
@@ -232,17 +246,18 @@ body {
 @media (min-width: 768px) {
   .bar .narrow { display: none; }
   #nd-notebook-layout { --fd-sidebar-width: 14.5rem; }
-  #nd-page { padding: 2.5rem 0 6rem 3rem; }
-  [data-toc-popover] { margin-left: 3rem; }
-  [data-toc-popover] :is([data-toc-popover-trigger], [data-toc-popover-content] > div) { padding-left: 0; }
+  #nd-page { padding: 2.5rem 0 6rem 2.5rem; }
+}
+/* The stock layout waits for 1280px to show the rail. */
+@media (min-width: 1024px) {
+  #nd-notebook-layout:has(#nd-toc) { --fd-toc-width: 11rem; }
+  #nd-toc { display: flex; padding-left: 1.5rem; }
 }
 @media (min-width: 1280px) {
-  html { scroll-padding-top: 5.5rem; }
-  #nd-notebook-layout { --fd-toc-width: 14rem; }
-  #nd-page { padding-left: 4rem; }
+  #nd-notebook-layout:has(#nd-toc) { --fd-toc-width: 13rem; }
 }
 @media (hover: hover) {
-  :is(.bar .icon, .copy, #nd-toc a, [data-toc-popover] a, #nd-sidebar a, #nd-sidebar-mobile a):hover { color: var(--ink); }
+  :is(.bar .icon, .copy, #nd-toc a, #nd-sidebar a, #nd-sidebar-mobile a):hover { color: var(--ink); }
   .copy:hover { background: var(--stage); }
   .get:hover { opacity: 0.85; }
   .link:hover, .end a:hover { text-decoration-color: currentColor; }

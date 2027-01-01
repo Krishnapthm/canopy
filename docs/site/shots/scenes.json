@@ -2360,57 +2360,5 @@
     ]
    }
   ]
- },
- {
-  "name": "terminal",
-  "size": [
-   1000,
-   640
-  ],
-  "panes": [
-   {
-    "id": "t1",
-    "kind": "terminal",
-    "props": {
-     "size": [
-      640,
-      440
-     ],
-     "view": "open"
-    },
-    "rect": [
-     0,
-     0,
-     640,
-     440
-    ],
-    "z": 1
-   }
-  ],
-  "terminals": {
-   "t1": {
-    "argv": [
-     "zsh"
-    ],
-    "output": "\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m just test canophy\r\n\r\n\u001b[32m✓\u001b[0m camera_round_trip\r\n\u001b[32m✓\u001b[0m zoom_keeps_cursor_anchor\r\n\u001b[32m✓\u001b[0m zoom_step_snaps\r\n\u001b[32m✓\u001b[0m zoom_range_keeps_the_biggest_pane_on_screen\r\n\u001b[32m✓\u001b[0m fit_uses_largest_fitting_zoom_step\r\n\u001b[32m✓\u001b[0m a_fitted_pane_is_centered_between_the_sides\r\n\u001b[32m✓\u001b[0m a_fitted_row_never_overlaps\r\n\u001b[32m✓\u001b[0m a_grid_of_two_to_nine_panes_has_no_empty_cell\r\n\u001b[32m✓\u001b[0m every_edge_and_corner_moves_only_its_own_sides\r\n\u001b[32m✓\u001b[0m resize_never_shrinks_a_pane_below_its_kind\r\n\u001b[32m✓\u001b[0m free_spot_skips_occupied\r\n\u001b[32m✓\u001b[0m offscreen_card_is_culled\r\n\r\n\u001b[32m41 passed\u001b[0m, 0 failed\r\n\u001b[2m~/canopy\u001b[0m \u001b[32m❯\u001b[0m \u001b[?25l"
-   }
-  },
-  "panel": {
-   "tree_hidden": true
-  },
-  "steps": [
-   {
-    "run": [
-     "canvas.fit_all",
-     {}
-    ]
-   },
-   {
-    "run": [
-     "canvas.enter",
-     {}
-    ]
-   }
-  ]
  }
 ]

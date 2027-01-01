@@ -1,27 +1,29 @@
 ---
-title: models
-description: Choose what thinks for your orchestrator, and change it any time.
+title: choosing a model
+description: Choose what thinks for your orchestrator, and what carries over when you change it.
 ---
 
-The orchestrator's brain is either an agent CLI you have installed, Claude Code or Codex, or a model endpoint you add. With a CLI, your existing sign-in and plan apply, and canopy never stores its credentials.
+The orchestrator's brain is either an agent CLI you have installed, Claude Code or Codex, or a model endpoint you add. With a CLI, your existing sign-in and plan apply, and canopy never stores its credentials. With an endpoint, your messages, files and pane text go to [that address](security-and-privacy), and its key is kept in your macOS Keychain.
+
+## picking a model and effort
+
+Click the model name under the chat input and choose a model, then **Effort** to set how hard it thinks. The menu shows only the levels that model has, and API models have none. Your pick lasts until you quit. `[brain] active` is what the chat starts with.
 
 ![The model menu under the chat input, with models and effort levels](shots/model-menu)
 
-## pick
+**Sign-in not confirmed** means the agent's own sign-in check failed. The check can be wrong, for example with a custom provider or with Codex given only a key in the environment, so you can still pick the brain. If it really is signed out, sending a message says so. Sign in with its own CLI and click **Check again**.
 
-Click the model name under the chat input. Choose a model, then **Effort** to set how hard it thinks. The menu shows only the levels that model has, with a tick on the one in use.
+## what a switch carries over
 
-If the menu says **Sign-in not confirmed**, the agent's own sign-in check failed. You can still pick it: a custom provider or a key in the environment fails that check and works. If it really is signed out, the first message says so. Sign in with its own CLI and click **Check again**.
+A new brain gets your memory, a summary of the thread, recent turns and open work such as running helpers, so you carry on. A new model or effort of the same brain restarts it. Claude Code resumes its session, while Codex and API brains get the summary and recent turns. [Attached files](orchestrator#attach-files) may need to be sent again.
 
-## switch
+A switch during a turn waits for the turn to end. **Apply now** on the toast stops the turn and switches at once.
 
-Pick another any time. The new model gets your memory, a summary, recent turns and any open work, so you carry on. A switch during a turn waits for it to end, or click **Apply now**.
+## adding an API endpoint
 
-## add
+For OpenAI, save your key in **Settings**, **Voice**, or click **Set API key** on the **OpenAI API** row of the model menu. A key saved under **Voice** is used for [dictation](voice) too.
 
-For OpenAI, save your key in **Settings**, **Voice**, and its chat models join the menu. The same key works for [dictation](voice).
-
-Set defaults and add other endpoints in `config.toml`. An endpoint on your Mac, such as Ollama, needs no key.
+Add other endpoints in `config.toml`. An endpoint on your Mac, such as Ollama, needs no key.
 
 ```toml
 [brain]
@@ -37,17 +39,15 @@ model = "qwen3-coder:30b"
 
 A local server often holds less than canopy assumes. Add `context_window = 8192` (the number of tokens it was started with) to its table, so older turns are folded in time.
 
-For a paid endpoint, select it, then click **+** and **Set API key…**. The key is kept in your macOS Keychain.
+Any other endpoint needs a key. Select it, then click **+** in the chat input and **Set API key…**. **Remove API key** is in the same menu.
 
-What each one can read is under [attachments](attachments#brains).
+## when a brain fails or hits its limit
 
-## limits
-
-When a brain hits its limit, canopy offers the next one in `fallback`, skipping the active brain if the list names it. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told.
+canopy offers the next installed brain in `fallback`, skipping the one in use. Click the toast to switch, then send your message again, because it is not resent for you. Set `switch` to `"auto"` to move over without asking, or `"off"` to only be told. A refused key, a wrong endpoint or a thread that is too long has its own fix on the toast instead.
 
 ## config
 
-`[brain]` in `config.toml`:
+These settings are under `[brain]` in `config.toml`.
 
 <!-- settings: brain -->
 
@@ -61,7 +61,7 @@ When a brain hits its limit, canopy offers the next one in `fallback`, skipping 
 
 <!-- /settings -->
 
-`[thread]` in `config.toml`, how long conversations are kept short enough:
+`[thread]` in `config.toml` controls how long conversations are kept short enough.
 
 <!-- settings: thread -->
 
@@ -74,7 +74,7 @@ When a brain hits its limit, canopy offers the next one in `fallback`, skipping 
 
 ## profiles
 
-`[brain]` names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless: `claude` and `codex`.
+`[brain]` names the active brain. Each `[brains.<name>]` table defines a profile that `active` and `fallback` can name. A name without a table is an agent from `programs.json` that can run headless, which means `claude` and `codex`.
 
 ```toml
 [brain]
@@ -94,9 +94,9 @@ effort = "low"
 | `program` | a `programs.json` key | The agent a `cli` profile runs. Defaults to the profile's name. |
 | `model` | text | The model. For `cli`, empty uses the CLI's default and the chat header lists the CLI's own models. For `api`, the model name the endpoint expects (required). |
 | `effort` | text | The effort. Empty uses the CLI's default. The chat header lists the CLI's own effort names. |
-| `context_window` | tokens, 1000 to 10000000 | `api` profiles only: how much the model can hold, so older turns are folded in time. Unset assumes 128000, or 200000 for Anthropic. Set it to what a local server was started with. |
-| `base_url` | URL | `api` profiles only: the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. |
+| `context_window` | tokens, 1000 to 10000000 | For `api` profiles only, how much the model can hold, so older turns are folded in time. Unset assumes 128000, or 200000 for Anthropic. Set it to what a local server was started with. |
+| `base_url` | URL | For `api` profiles only, the endpoint, cloud or on this machine. A host ending in `anthropic.com` speaks Anthropic Messages; any other URL speaks OpenAI chat completions. |
 
-An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input: it goes to your system keychain.
+An `api` profile has no key in config.toml. If the endpoint wants one, set it from the + menu in the chat's input. It goes to your system keychain.
 
 A mistake in a profile shows an error toast with the profile's name and keeps the last good settings.

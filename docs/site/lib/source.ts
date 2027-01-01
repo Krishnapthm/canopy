@@ -2,6 +2,8 @@ import { loader } from "fumadocs-core/source";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { changelogPage } from "./changelog-page";
 import { lowercase } from "./lowercase";
+import { isFrame } from "@/lib/frames";
+import { isScene } from "@/scenes";
 import { shotFile } from "./shots";
 
 const docs = defineDocs({ dir: "content", docs: { async: false } });
@@ -43,6 +45,8 @@ export async function markdown(page: Page): Promise<string> {
   const body = (await page.data.getText("raw"))
     .replace(/^---\n[\s\S]*?\n---\n/, "")
     .replace(/<!--[\s\S]*?-->\n*/g, "")
+    // A drawn picture has no file: its description stands in.
+    .replace(/!\[([^\]]*)\]\(shots\/([\w.-]+)\)/g, (all, alt, name) => (isFrame(name) || isScene(name) ? `(Picture: ${alt}.)` : all))
     .replace(/\]\(shots\/([\w.-]+)\)/g, (_, name) => `](${site}/shots/${shotFile(name)})`)
     .replace(/\]\((?!https?:|mailto:|#)([\w-]+)(#[\w-]+)?\)/g, (_, slug, hash = "") => `](${site}/md/${slug}.md${hash})`);
   return `# ${page.data.title}\n\n> ${page.data.description}\n> Part of the canopy docs: ${site}${page.url}\n\n${body.trim()}\n`;

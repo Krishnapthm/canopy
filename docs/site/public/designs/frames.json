@@ -1,0 +1,170 @@
+{
+  "canvas": {
+    "layout": "docked",
+    "crop": [0, 0, 1440, 900],
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}}
+  },
+  "comment": {
+    "layout": "docked",
+    "scene": "comment",
+    "state": {"draftText": "Round these to whole pixels so text stays sharp."},
+    "crop": [324, 328, 750, 392]
+  },
+  "empty-space": {
+    "layout": "docked",
+    "state": {"panes": [], "msgs": [], "wiresOn": [], "files": [], "comments": []},
+    "crop": [0, 0, 1440, 900]
+  },
+  "parts": {
+    "layout": "docked",
+    "state": {"orch": false, "files": [], "wiresOn": [[1, 2]], "panes": [{"n": 1, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "work", "x": 0, "y": 0, "w": 500, "h": 620, "lines": []}, {"n": 2, "kind": "agent", "title": "Codex", "icon": "codex", "st": "work", "x": 560, "y": 90, "w": 500, "h": 530, "lines": []}]},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}},
+    "crop": [0, 0, 1440, 900]
+  },
+  "tile-view": {
+    "layout": "docked",
+    "scene": "grid",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [0, 0, 1440, 900],
+    "state": {"orch": false}
+  },
+  "islands": {
+    "layout": "islands",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [0, 0, 1440, 900]
+  },
+  "islands-closed": {
+    "layout": "islands",
+    "scene": "zen",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [0, 0, 1440, 900]
+  },
+  "orchestrator": {
+    "layout": "docked",
+    "state": {"tree": false, "orchW": 480},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [0, 0, 1440, 900]
+  },
+  "files-panel": {
+    "layout": "docked",
+    "scene": "md",
+    "crop": [76, 44, 764, 490],
+    "state": {"orchW": 600}
+  },
+  "switcher": {
+    "layout": "docked",
+    "scene": "switch",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [336, 304, 745, 230]
+  },
+  "toolbar": {
+    "layout": "docked",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [470, 722, 476, 148]
+  },
+  "agent-menu": {
+    "layout": "docked",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [470, 719, 476, 150]
+  },
+  "toast": {
+    "layout": "docked",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [650, 712, 434, 188],
+    "state": {"tree": false}
+  },
+  "quick-commands": {
+    "layout": "docked",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [0, 590, 470, 310],
+    "state": {"tree": false, "orch": false, "spaces": [["canopy", 2, true], ["harbor", 3, false], ["docs-site", 1, false], ["mod-kit", 0, false]]}
+  },
+  "model-menu": {
+    "layout": "docked",
+    "state": {"orchW": 600},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [832, 560, 560, 340]
+  },
+  "orchestrator-undo": {
+    "layout": "docked",
+    "state": {"orchW": 440, "msgs": [{"user": "Get Codex on the tests and wire them up."}, {"step": "Started Codex, wired 1 to 2"}, {"text": "Codex is writing the grid tests in pane 2."}]},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [1000, 0, 440, 190]
+  },
+  "orchestrator-approval": {
+    "layout": "docked",
+    "state": {"orchW": 440, "msgs": [{"user": "Close the terminals that are done."}]},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [1000, 0, 440, 240]
+  },
+  "question": {
+    "layout": "docked",
+    "state": {"orchW": 440, "msgs": [{"user": "Get someone to review the fix."}]},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [1000, 0, 440, 286]
+  },
+  "attachments": {
+    "layout": "docked",
+    "state": {"orchW": 440, "msgs": []},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [1000, 0, 440, 272]
+  },
+  "verification": {
+    "layout": "docked",
+    "state": {"orchW": 440, "msgs": [{"user": "Check that sign-in works on a simulator and show me."}, {"step": "Started a helper on an iPhone 17 Pro"}]},
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [1000, 0, 440, 330]
+  },
+  "helpers": {
+    "layout": "docked",
+    "state": {"orch": false, "tree": false, "wiresOn": [[1, 2], [1, 3], [1, 4]], "panes": [{"n": 1, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "work", "x": 0, "y": 124, "w": 560, "h": 620, "lines": []}, {"n": 2, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "", "x": 680, "y": 0, "w": 560, "h": 254, "lines": []}, {"n": 3, "kind": "agent", "title": "Codex", "icon": "codex", "st": "", "x": 680, "y": 284, "w": 560, "h": 300, "lines": []}, {"n": 4, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "", "x": 680, "y": 614, "w": 560, "h": 254, "lines": []}]},
+    "panes": {"1": {"st": "work", "script": "> Start three helpers, one per package (api, web, cli). Each fixes the failing tests in its package and reports back.\n$ canopy spawn claude --name api -- Fix packages/api\n$ canopy spawn codex --name web -- Fix packages/web\n$ canopy spawn claude --name cli -- Fix packages/cli\n* Three helpers are running. I'll run the full suite when they report back.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Fix the failing tests in packages/api.\nread packages/api/limits.test.ts\nhere\nthink 60"}, "3": {"st": "work", "script": "> Fix the tests in packages/web.\nread packages/web/billing.test.tsx\nhere\nthink 60"}, "4": {"st": "work", "script": "> Fix the failing tests in packages/cli.\nread packages/cli/flags.test.ts\nhere\nthink 60"}},
+    "crop": [0, 0, 1440, 900]
+  },
+  "home": {
+    "layout": "docked",
+    "state": {"orch": false, "tree": false, "panes": [], "wiresOn": [], "files": [], "space": ["Home", 0]},
+    "crop": [0, 0, 1440, 900]
+  },
+  "settings": {
+    "layout": "docked",
+    "panes": {"1": {"script": "> The canvas jumps when the file tree opens, fix it\nread src/canophy/camera.rs\nedit src/canophy/layout.rs\n  - let mid = window.width / 2.;\n  + let mid = panels.free().center();\n$ just test canophy\n* The pane stays centered now. Checking the fit at three widths.\nhere\nthink 60"}, "2": {"st": "work", "script": "> Write tests for grid mode with 2 to 9 panes\nread src/canophy/split.rs\nread src/canophy/tests.rs\n* I'll add one case per shape, so a wrong split names itself.\nhere\nthink 60"}, "3": {"script": "$ just test canophy\n\nrunning 41 tests\ntest camera::fit_centers_the_pane ... {g|ok}\ntest camera::zoom_keeps_the_pointer ... {g|ok}\ntest dock::keeps_padding_when_narrow ... {g|ok}\ntest grid::fills_the_height ... {g|ok}\ntest grid::two_side_by_side ... {g|ok}\ntest wheel::pans_over_other_panes ... {g|ok}\ntest wire::ends_on_nearest_side ... {g|ok}\n\ntest result: {g|ok}. 41 passed; 0 failed\n\nhere"}},
+    "crop": [262, 122, 690, 470]
+  },
+  "memory": {
+    "layout": "docked",
+    "state": {"files": ["wiring.md"], "tab": "p7", "panes": [{"n": 7, "kind": "blank", "title": "Memory", "icon": "note", "sub": "", "st": "", "x": 0, "y": 0, "w": 400, "h": 400, "tab": true}], "orchW": 600},
+    "crop": [332, 0, 510, 330]
+  },
+  "plan-review": {
+    "layout": "docked",
+    "scene": "grid",
+    "state": {"orch": false, "gridIds": [1, 2], "wiresOn": [], "files": [], "active": 2, "panes": [{"n": 1, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "need", "x": 0, "y": 0, "w": 500, "h": 600, "lines": []}, {"n": 2, "kind": "blank", "title": "keep-a-pane-centered.md", "icon": "note", "sub": "", "st": "", "x": 560, "y": 0, "w": 500, "h": 600}]},
+    "panes": {"1": {"st": "need", "script": "> The canvas jumps when the file tree opens. Plan a fix first.\nread src/canophy/camera.rs\nread src/canophy/layout.rs\n* The plan is ready. Read it beside this pane and tell me what to change.\nhere\nthink 60"}},
+    "crop": [884, 42, 556, 440]
+  },
+  "annotate-web": {
+    "layout": "docked",
+    "state": {"orch": false, "tree": false, "wiresOn": [[1, 5]], "panes": [{"n": 1, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "", "x": 0, "y": 0, "w": 440, "h": 470, "lines": []}, {"n": 5, "kind": "blank", "title": "localhost:3000", "icon": "globe", "sub": "harbor", "st": "", "x": 500, "y": 0, "w": 640, "h": 470}]},
+    "panes": {"1": {"script": "> Build the billing page, with a failed payment.\nread src/routes/billing.tsx\nwrite src/routes/billing.tsx +118\n$ bun test billing\n* The page is open beside me. A failed payment now shows at the top.\ndone\nwait 1\nhere"}},
+    "crop": [676, 180, 668, 494]
+  },
+  "annotate-ios": {
+    "layout": "docked",
+    "state": {"orch": false, "tree": false, "wiresOn": [[1, 6]], "panes": [{"n": 1, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "", "x": 0, "y": 0, "w": 560, "h": 700, "lines": []}, {"n": 6, "kind": "blank", "title": "iPhone 17 Pro", "icon": "phone", "sub": "iOS 27", "st": "", "x": 640, "y": 0, "w": 400, "h": 700}]},
+    "panes": {"1": {"script": "> Build the sign-in screen and open it on a simulator.\nread src/screens/SignIn.tsx\nwrite src/screens/SignIn.tsx +86\n$ canopy pane new sim booted --wire\n* Sign-in is on the simulator beside me.\ndone\nwait 1\nhere"}},
+    "crop": [860, 430, 430, 350]
+  },
+  "pdf": {
+    "layout": "docked",
+    "state": {"orch": false, "tree": false, "wiresOn": [[1, 2]], "panes": [{"n": 1, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "", "x": 0, "y": 0, "w": 540, "h": 700, "lines": []}, {"n": 2, "kind": "blank", "title": "release-checklist.pdf", "icon": "note", "sub": "docs", "st": "", "x": 620, "y": 0, "w": 600, "h": 700}]},
+    "panes": {"1": {"script": "> Does the fix hold for the rule I marked in the checklist?\nread docs/release-checklist.pdf\nread src/canophy/layout.rs\n$ just test canophy\n* Yes. The pane fits between the two sides, so opening one no longer moves it.\ndone\nwait 1\nhere"}},
+    "crop": [740, 90, 620, 420]
+  },
+  "visual": {
+    "layout": "docked",
+    "state": {"orch": false, "tree": false, "wiresOn": [[1, 2]], "panes": [{"n": 1, "kind": "agent", "title": "Claude Code", "icon": "claude", "st": "", "x": 0, "y": 0, "w": 500, "h": 600, "lines": []}, {"n": 2, "kind": "blank", "title": "billing", "icon": "canvas", "sub": "latest", "st": "", "x": 560, "y": 0, "w": 760, "h": 600}]},
+    "panes": {"1": {"script": "> Mock up the billing settings screen, with the failed-payment state.\nread src/routes/billing.tsx\nwrite .canopy/visuals/billing/index.html +142\n* The mockup is beside me. Comment on it and I'll redraw it.\ndone\nwait 1\nhere"}},
+    "crop": [630, 118, 800, 470]
+  }
+}

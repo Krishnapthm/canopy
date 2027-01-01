@@ -1,33 +1,45 @@
 ---
-title: notifications
-description: Stop watching your agents. canopy tells you when to look.
+title: knowing when an agent needs you
+description: Which agent events notify you, where the notification appears and how to quiet it.
 ---
 
-When an agent finishes or gets stuck, canopy says so and says why, such as "Codex wants your approval".
+canopy notifies you when an agent needs you or finishes, and says which, such as "Codex wants your approval". Clicking the notification jumps to that agent.
 
 ![A toast saying an agent needs you, with the pane's location](shots/toast)
 
-## where
+## where the notification appears
 
-Inside canopy you get a toast, in the bottom corner beside the orchestrator. When canopy is in the background you get a macOS notification. Click either one to jump to the agent. Nothing shows while you are already looking at it.
+Inside canopy you get a toast, in the bottom corner beside the orchestrator. When canopy is in the background you get a macOS notification. If you turned those off, or macOS does not allow them, you get the toast.
 
-Change desktop notifications and sounds in **Settings** > **Alerts**.
+No toast or macOS notification appears for the agent you are looking at. The sound can still play, so a question, a permission request or a hook's finished turn is heard even when its pane is in front of you.
 
-## when
+Turn **Desktop notifications** and **Play sounds** on or off in **Settings** > **Alerts**.
 
-Claude Code and Codex, started from the **Agent** menu, report on their own, at no token cost. You hear when a turn finishes and when permission is needed. Claude Code also reports questions, errors and usage limits, and says when it sits waiting for you.
+## which events notify you
 
-<!-- gap: Codex has no hooks for questions, errors or usage limits -->
+Claude Code and Codex report events through hooks, commands they run at set moments. These cost no tokens.
 
-Codex asks you to trust canopy's hooks once. Run `/hooks` inside it.
+| Event | Claude Code | Codex |
+|---|---|---|
+| A turn finished | yes | yes |
+| Permission is needed | yes | yes |
+| A question | yes | no |
+| It sits waiting for you | yes | no |
+| An error or a usage limit | yes | no |
 
-## orchestrator
+Start Codex from the **Agent** menu, then run `/hooks` inside it once to trust canopy's hooks. Another agent that reports its status to [herdr-core](https://herdr.dev/core) gets a plainer notification, that it needs you or finished.
+
+A [helper](helpers), an agent that another agent started, does not notify you of these events. A note it sends does reach you.
+
+You get one notification per agent for each event in a turn. `min_interval` spaces out only finished turns and notes. One that arrives too soon after the last is dropped, not delayed. Questions, permission requests, errors and usage limits always come through.
+
+## when the orchestrator notifies you
 
 The [orchestrator](orchestrator) notifies you when it finishes, asks, needs approval or fails while you look elsewhere. Set `orchestrator.notify` to `"always"` or `"never"` to change that.
 
-## send
+## how an agent sends you a note
 
-An agent, or any command in a canopy terminal, can send one. Ask for it: "Notify me when the tests pass."
+An agent, or any command in a canopy terminal, can send you a note. Ask for one with "Notify me when the tests pass." The agent runs one of these in its terminal.
 
 ```sh
 canopy notify "Login fix done, tests pass"
@@ -35,21 +47,19 @@ canopy notify --kind question "Keep the old columns or drop them?"
 cargo test || canopy notify --kind failed
 ```
 
-The kinds are `question`, `permission`, `finished`, `usage`, `failed` and `note` (the default). canopy writes the heading, such as "Codex has a question". Your text goes under it, up to 15 words, or 20 for a question. Only a note needs text.
+The kinds are `question`, `permission`, `finished`, `usage`, `failed` and `note`, the default. canopy writes the heading from the kind and the sender's name, such as "Codex has a question", and your text goes under it. The text can have 15 words, or 20 for a question, and a longer one is refused. Only a note needs text.
 
-A mod pane runs the `pane.notify` command. Clicking the notification shows that pane.
+A note takes the place of the same turn's finished notification. The same kind with the same text shows once per agent turn. In a plain shell or a mod pane it can show again after `min_interval`.
+
+A [mod](layouts-and-mods) pane sends one with the `pane.notify` command, and clicking the notification shows that pane.
 
 ```js
 run("pane.notify", { pane: props().pane, kind: "finished", text: "Export saved" });
 ```
 
-## how it works
-
-Every notification is a kind, an optional short text and the pane to jump to. canopy writes the heading from the kind and the sender's name, so it reads the same for every agent. The same kind with the same text shows once per agent turn. In a plain shell or a mod pane, it can show again after `min_interval`.
-
 ## config
 
-`[notify]` in `config.toml`:
+These settings are under `[notify]` in `config.toml`.
 
 <!-- settings: notify -->
 

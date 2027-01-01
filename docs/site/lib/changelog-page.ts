@@ -12,7 +12,7 @@ export const changelogPage = {
   type: "page" as const,
   path: "changelog.md",
   data: {
-    title: "changelog",
+    title: "what's new",
     description: "What changed in each release of canopy.",
     body: () => createElement(Changelog, { intro, releases }),
     toc: releases.map((r) => ({ title: r.version, url: `#${anchor(r.version)}`, depth: 2 })),

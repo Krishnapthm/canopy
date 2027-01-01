@@ -3,7 +3,9 @@
 import { DIFF, FILES, NOTE, PLAN, REMARKS, TREE } from './content.js';
 
 export const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-export const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="icons.svg#${id}"/></svg>`;
+// A full address, so the parts also draw on the docs pages, which live in other folders.
+export const ICONS = new URL('../icons.svg', import.meta.url).href;
+export const icon = (id, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="${ICONS}#${id}"/></svg>`;
 const ib = (id, label, cls = '') => `<span class="ib ${cls}" title="${label}">${icon(id)}</span>`;
 
 /* ---------- code ---------- */
@@ -19,21 +21,24 @@ export const code = (line) => {
 export const file = (name) => `<div class="code">${FILES[name].split('\n').map((l, i) => `<div class="ln"><span class="nn">${i + 1}</span><span>${code(l)}</span></div>`).join('')}</div>`;
 
 /* ---------- panes ---------- */
-const AGENT = { claude: ['i-claude', 'Claude Code'], codex: ['i-codex', 'Codex'] };
+const AGENT = { claude: ['i-claude', 'Claude Code'], codex: ['i-codex', 'Codex'], zsh: ['i-term', 'zsh'] };
 export const nameOf = ({ agent, title }) => (agent ? AGENT[agent][1] : title);
 // A pane named inside a sentence, as the orchestrator writes it.
 export const mention = (n, agent, name) => `<span class="at"><em>${n}</em>${icon(AGENT[agent][0], 'mark')}${esc(name)}</span>`;
 const PORTS = ['n', 'e', 's', 'w'].map((s) => `<i class="port ${s}">${icon('i-plus')}</i>`).join('');
 // st: 'work' (spinner), 'need' (amber), 'done' (green) or '' (idle). Bodies fill the rest of the pane.
+// `agent` is 'claude', 'codex' or 'zsh': the terminals, whose body tui() draws.
 export function pane({ id, n, agent, icon: ic, title, sub = '', st = '', w, h, body = '', acts = '', cls = '' }) {
   const i = agent ? AGENT[agent][0] : ic, name = nameOf({ agent, title });
   return `<section class="pane ${cls}" data-id="${id}" style="width:${w}px;height:${h}px" aria-label="${esc(name)} pane">
     <header><span class="no">${n}</span>${icon(i, agent ? 'mark' : '')}<span class="ttl">${esc(name)}</span><span class="sub">${esc(sub)}</span><span class="grow"></span>${acts}<span class="st ${st}"></span></header>
     <div class="body">${body}</div>${PORTS}</section>`;
 }
-export const agentBody = (session) => `<div data-tui="${session}"></div>`;
+export const agentBody = (session) => `<div class="tui" data-tui="${session}"></div>`;
 export const logBody = (name) => `<div class="log" data-log="${name}"></div>`;
 export const logLine = (s) => `<div>${esc(s).replace(/\{(\w)\|([^}]*)\}/g, '<b class="$1">$2</b>') || ' '}</div>`;
+// The buttons in the header of a selected pane: its color, Fit pane and Close.
+export const paneActs = `<span class="ib" title="Color"><i class="swatch"></i></span>${ib('i-fit', 'Fit pane')}${ib('i-x', 'Close')}`;
 export const noteBody = `<div class="note">${esc(NOTE)}</div>`;
 export const webActs = ['i-left', 'i-right', 'i-reload'].map((i) => ib(i, '')).join('');
 

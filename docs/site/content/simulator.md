@@ -1,57 +1,53 @@
 ---
-title: simulator
-description: iOS simulators and Android phones on your canvas, shared with your agents.
+title: simulators and phones
+description: An iOS simulator or your Android phone, live on the canvas for you and your agents.
 ---
 
-A Simulator pane shows a device live: an iOS simulator, or your own Android phone (experimental). You tap it with the mouse, and an agent wired to it can use it too.
+A simulator pane shows a device live. It can be an iOS simulator, or your own Android phone, which is experimental. You use it with the mouse and keyboard, and an agent [wired](wiring) to it can use it too.
 
-## open
+A simulator belongs to Xcode, so closing the pane or quitting canopy leaves it running.
 
-Click **Simulator** on the toolbar, or **+** in the tab row, and pick a device. Simulators need Xcode. Phones need adb and scrcpy on your Mac: `brew install scrcpy android-platform-tools`.
+## opening a device
 
-Double-click the device to enter it. Click to tap, drag to swipe, scroll with two fingers and type. `Esc` leaves.
+Click **Simulator** in the toolbar to open it on the canvas, or **+** in the tab row to open it as a [tab](tabs), then pick a device. canopy boots a simulator for you. Simulators need Xcode with at least one simulator installed. Phones need adb and scrcpy on your Mac.
 
-## android
+```sh
+brew install scrcpy android-platform-tools
+```
 
-Turn on Developer options on the phone, then connect one of two ways:
+## tapping and typing
+
+Double-click the device to enter it. Click to tap, drag to swipe, scroll with two fingers and type. `Escape` leaves.
+
+The bar below the device takes screenshots and records video. An Android picture has no sound, and multi-touch does not reach the phone.
+
+## connecting an Android phone
+
+Turn on Developer options on the phone, then connect it in one of two ways.
 
 - **USB.** Turn on **USB debugging**, plug the phone in and tap **Allow** on it.
-- **Wi-Fi.** Turn on **Wireless debugging**. In the pane click **Pair over Wi-Fi** and type the six digits the phone shows, or scan the QR code. You can also ask the orchestrator or an agent to connect your phone: it opens the pane with the code showing, and a new code replaces an old one for 15 minutes. Nothing connects until you scan it.
+- **Wi-Fi.** Turn on **Wireless debugging**. In the pane click **Pair over Wi-Fi**, then type the six digits the phone shows or scan the QR code.
 
-canopy remembers your phones. One that is nearby connects again with a click.
+You can also ask the orchestrator or an agent to connect your phone. It opens the pane with the code showing, and a new code replaces an old one for 15 minutes. Nothing connects until you scan it. canopy remembers your phones, and one that is nearby connects again with a click.
 
-Wi-Fi connections are encrypted, and canopy refuses adb's old unencrypted port. The phone checks your Mac, but adb does not check the phone's certificate, so use USB on a network you do not trust.
+Wi-Fi connections are encrypted, and canopy refuses adb's old unencrypted port. The phone checks your Mac, but adb does not check the phone's certificate, so use USB on a network you do not trust. Android emulators are not supported.
 
-## control
+## what agents may do
 
 The switch in the pane's header says what agents may do with the device.
 
-| Switch | Agents wired to it |
+| Switch | Agents wired to it can |
 | --- | --- |
 | **Look** | See the screen, read its text and an app's log. |
 | **Act** | Also tap, type, press buttons, open addresses, and launch, stop or install apps. |
 
-Simulators start in Act and phones in Look. Only you can move the switch: an agent that needs Act asks you in its own pane. A phone goes back to Look when it disconnects or its last agent is unwired.
+Simulators start in **Act** and phones in **Look**. Only you can move the switch, and an agent that needs **Act** asks you in its own pane. A phone goes back to **Look** when it disconnects or its last agent is unwired.
 
 > **Careful:** Look is enough to read a message or a notification on your phone's screen.
 
 Your hand comes first. Agents wait for two seconds after you touch the device, and take at most five actions a second.
 
-## cut off
-
-The plug beside the switch stops every agent on that device at once. On a phone it also ends the connection and turns debugging off on the phone, so no other program on your Mac can reach it. Turn debugging back on, on the phone, before you click **Unlock**. If the phone does not obey, canopy tells you to unplug it.
-
-A simulator stays on for you. The switch covers canopy's own tools. An agent with a shell can still run `xcrun simctl`, run `adb` while debugging is on, or edit `config.toml`.
-
-## send
-
-Click **Annotate** to freeze the screen, draw with **Pen**, **Box** or **Text**, then **Send** it to an agent.
-
-![A simulator pane with marks drawn on the screen, ready to send](shots/annotate-ios)
-
-## agents
-
-An agent in a mobile project learns about these tools when its session starts.
+An agent in a mobile project learns about these commands when its session starts.
 
 ```sh
 canopy device list
@@ -66,24 +62,38 @@ canopy device launch com.example.app
 
 Two agents on one device undo each other's taps. `canopy pane lease p3` reserves it for one, and the lock button takes it back.
 
-## risky tools
-
-Two more tools exist, and both are experimental: `uninstall` removes an app and `clear` erases an app's data on Android. Agents do not see them until you name them in `config.toml`:
+Two more tools are experimental, and agents do not see them until you name them. `uninstall` removes an app, and `clear` erases an app's data on Android.
 
 ```toml
 [simulator]
 risky_tools = ["uninstall", "clear"]
 ```
 
-## limits
+## cutting agents off
 
-An Android picture has no sound, and multi-touch does not reach the phone. Android emulators are not supported. Some phones do not let debugging be turned off from the Mac.
+The plug beside the switch stops every agent on that device at once. On a phone it also ends the connection and turns debugging off, so no other program on your Mac can reach it. Turn debugging back on, on the phone, before you click **Unlock**. Some phones do not let debugging be turned off from the Mac, and then canopy tells you to unplug it.
+
+A simulator stays on for you. The switch covers canopy's own tools. An agent with a shell can still run `xcrun simctl`, run `adb` while debugging is on, or edit `config.toml`.
+
+## sending a marked-up screen
+
+Click **Annotate** to freeze the screen, draw with **Pen**, **Box** or **Text**, then **Send** it to an agent.
+
+![A simulator pane in annotate mode. A red box around the sign in button says it is too close to the edge, and Send is below](shots/annotate-ios)
+
+## shutting a simulator down
+
+**Shut down** on the bar, or **Shut down and close** in the pane's right-click menu, turns the simulator off at once, without asking. A recording in progress is saved first, and drawings you have not sent are discarded. **Shut down** then returns the pane to the device list. If the simulator is shut down outside canopy, the pane offers **Boot**.
+
+## letting the orchestrator run it
+
+Ask the [orchestrator](orchestrator) to open a simulator and wire a helper to it. The helper drives the device.
+
+The orchestrator asks you before shutting a simulator down, unless it booted it itself and no helper holds it. It forgets which ones it booted when canopy quits. `orchestrator.confirm` changes [when canopy asks](actions-and-approvals).
 
 ## config
 
-Picture settings apply when the phone reconnects. **Settings > Simulator** has most of these, with a **Reconnect now** button.
-
-`[simulator]` in `config.toml`:
+Settings for every device are under `[simulator]` in `config.toml`. Picture settings apply when the phone reconnects. **Simulator** in Settings has most of these, with a **Reconnect now** button.
 
 <!-- settings: simulator -->
 
@@ -94,7 +104,7 @@ Picture settings apply when the phone reconnects. **Settings > Simulator** has m
 
 <!-- /settings -->
 
-`[simulator.ios]` in `config.toml`:
+`[simulator.ios]` is for iOS simulators.
 
 <!-- settings: simulator.ios -->
 
@@ -105,7 +115,7 @@ Picture settings apply when the phone reconnects. **Settings > Simulator** has m
 
 <!-- /settings -->
 
-`[simulator.android]` in `config.toml`:
+`[simulator.android]` is for Android phones.
 
 <!-- settings: simulator.android -->
 

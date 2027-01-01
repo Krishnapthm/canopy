@@ -1,6 +1,6 @@
 // Style lint for the docs site pages in docs/site/content: the mechanical part
 // of docs/canopy/doc-style.md (frontmatter, headings, links, filler words, em
-// dashes). How well a page reads is left to review.
+// dashes, colons). How well a page reads is left to review.
 // Run on files: `bun scripts/doc-style.ts docs/site/content/panes.md`; with no
 // files it checks every hand-written page. `bun scripts/docs.ts check` runs it too.
 import { readdir, readFile } from "node:fs/promises";
@@ -44,21 +44,31 @@ export function lintStyle(file: string, source: string, pages: Pages): string[] 
     const description = field("description");
     if (!description) at(0, "frontmatter needs a description");
     else if (description.length >= 100) at(0, "description must be under 100 characters");
+    // One page the site cannot parse takes every page down.
+    try { Bun.YAML.parse(lines.slice(1, end).join("\n")); } catch (e) { at(0, `frontmatter is not valid YAML (a ": " needs quotes): ${(e as Error).message}`); }
   }
 
   const own = anchors(source);
   // Comments are allowed; blank them out but keep the line numbers.
   const visible = source.replace(/<!--[\s\S]*?-->/g, c => c.replace(/[^\n]/g, "")).split("\n");
-  let fence = false;
+  let fence = false, callouts = 0, settings = false;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].includes("\u2014")) at(i, "em dash: use a plain dash or two sentences");
     if (fenceRe.test(visible[i])) { fence = !fence; continue; }
     if (fence) continue;
     const text = visible[i].replace(/`[^`]*`/g, "X");
+    // Generated settings tables are written by the app's help text, so their colons are not the page's.
+    if (/<!-- \/?settings\b/.test(lines[i])) settings = !lines[i].includes("<!-- /");
+    // Prose has no colons. A callout's marker, link targets, URLs and frontmatter keys are syntax.
+    // A bold on-screen label keeps the colon the app draws in it.
+    const prose = text.replace(/\*\*[^*]+\*\*/g, m => m.endsWith(":**") ? m : "X").replace(/^>\s*\*\*(Note|Tip|Careful):\*\*/, "").replace(/\]\([^)]*\)/g, "]")
+      .replace(/https?:\/\/\S+/g, "").replace(i <= end ? /^\w+:/ : /$^/, "");
+    if (!settings && prose.includes(":")) at(i, "colon: punctuate as a sentence instead");
     if (i > end && /^#\s/.test(text)) at(i, "h1 in the body: the title comes from the frontmatter");
     if (/^#{3,}\s/.test(text)) at(i, "heading too deep: use ##");
     if (text.includes("[[")) at(i, "wiki [[link]]: use [text](slug)");
-    if (/^\s*>\s*\[!/.test(text)) at(i, "GitHub alert: use > **Careful:** ...");
+    if (/^\s*>\s*\[!/.test(text)) at(i, "GitHub alert: use > **Note:**, **Tip:** or **Careful:** ...");
+    if (/^>\s*\*\*(Note|Tip|Careful):\*\*/.test(text) && ++callouts > 1) at(i, "second callout: at most one per page");
     if (/<\/?[a-zA-Z][^>]*>/.test(text)) at(i, "raw HTML: use Markdown");
     if (/!\[\]\(/.test(text)) at(i, "image without alt text");
     for (const [, image, target] of text.matchAll(/(!\[[^\]]*)?\]\(\s*([^)\s]+)/g)) {

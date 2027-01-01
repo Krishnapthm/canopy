@@ -7,14 +7,17 @@ list a new page in `docs/site/content/meta.json`.
 
 | Slug | Owns | Sources |
 |---|---|---|
-| index | what canopy is (the ADE positioning), who it is for, what you can do, where to start |  |
+| why-canopy | philosophy and vision, what it builds on, the plans (the only page that states them) | docs/canopy/doc-style.md "The vision", README.md |
+| index | what canopy is, what goes on the canvas, how early it is, where to start |  |
 | install | installing and uninstalling on macOS, the Linux status | README.md |
 | quick-start | the first run: space, agent, wire, quote |  |
 | concepts | the mental model, one meaning per canopy word, the few general agent words, what canopy is built with and how the pieces connect | `Cargo.toml`, `src/hc.rs` |
-| canvas | pan, zoom, selection, moving, Arrange, tile view | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
+| canvas | pan, zoom, selection, moving, Arrange, fit, the bottom list and pane switcher | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
+| grid | tile view, grids left on the canvas, sync typing, `[tile]` | `canvas_view/tile.rs` |
 | drawings | artwork under the panes: the gallery, the file format, `canvas.draw` | `src/drawing.rs`, `canvas_view/art.rs`, `canvas_view/drawings.rs`, `defaults/drawings/` |
 | spaces | spaces, Home, the spaces strip, worktrees, parallel branches | `defaults/mods/space-new`, `worktree` |
 | panes | pane kinds, opening, closing, stacking, the toolbar and helper bar | `src/panes.rs`, `defaults/mods/toolbar`, `helper_bar.rs` |
+| tabs | the tab row, what opens as a tab, moving a pane between tab and canvas, the side panels | `canvas_view/shell.rs`, `canvas_view/dock.rs` |
 | terminals | expand, enter, rename, pop out, restored shells | `src/window/canvas_view*` |
 | quick-commands | saved commands and their dropdown | `defaults/mods/quick-commands`, `src/quick_command.rs` |
 | keys | default keys and gestures, rebinding | `defaults/keys.macos.json` |
@@ -30,14 +33,12 @@ list a new page in `docs/site/content/meta.json`.
 | quotes-and-comments | quoting and commenting on any pane, what the agent receives | `src/comments.rs`, `canvas_view/file_comments.rs`, `canvas_view.rs` `format_quote` |
 | plan-review | plan tabs, approval, request changes | `src/plan_review.rs`, `src/window/canvas_view.rs` |
 | teach-agents | the `canopy` skill, `canopy --skill`, `canopy pane`, agents showing you things | `src/skill.rs`, `src/panes.rs`, `pane_commands.rs` |
-| orchestrator | the orchestrator role, the chat pane, groups | `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |
+| orchestrator | the orchestrator role, the chat pane, groups, files in the chat and what each brain reads | `src/brain/files.rs`, `src/runtime.rs`, `src/orch_cli.rs`, `canvas_view/orchestrator.rs`, `src/chat.rs`, `src/window/chat_view.rs`, `crates/ai-elements` |
 | voice | dictation: setup, the microphone button, what is sent, `[voice]` | `src/voice/`, `src/window/canvas_view/dictate.rs` |
 | actions-and-approvals | permission tiers, approvals, undo | `src/tier.rs`, `canvas_view/orchestrator.rs` |
-| instructions | `rules.md` and instruction files: format, limits, what loads when, `orchestrator.instructions` | `src/orchestrator/instructions.rs` |
-| attachments | files in the chat, what each brain reads | `src/brain/files.rs`, `src/window/chat_view.rs` |
 | models | brains and brain profiles, the model menu | `src/brain/`, `src/thread.rs`, `defaults/programs.json` |
 | traces-and-evals | recording and reading the orchestrator's traces, running evals | `src/trace.rs`, `src/eval.rs`, `scripts/trace-view.ts`, `scripts/orchestrator-eval.ts`, docs/canopy/traces-and-evals.md |
-| memory | the memory folder, review, `canopy memory` | `src/memory.rs`, `src/memory/`, `defaults/mods/memory` |
+| memory | `rules.md` and instruction files (format, limits, what loads when, `orchestrator.instructions`); the memory folder, review, `canopy memory` | `src/orchestrator/instructions.rs`, `src/memory.rs`, `src/memory/`, `defaults/mods/memory` |
 | verification | devices for helpers, leases, verify reports | `src/lease.rs`, `src/verify.rs`, `canvas_view/verify.rs` |
 | settings | the Settings window, themes, quitting |  |
 | layouts-and-mods | layouts, writing mods, your own pane kinds | `defaults/mods`, `defaults/canopy.d.ts` |
