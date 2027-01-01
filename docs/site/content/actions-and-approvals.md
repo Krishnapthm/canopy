@@ -18,7 +18,7 @@ It has two tools. One looks and one acts. Looking changes nothing and never asks
 | Arrange | Tile, tidy, row, column, group, wire and unwire |
 | Run helpers | Start on a model you name, message one or several, interrupt, stop |
 | Type and write | [Sync input](grid#typing-into-several-terminals-at-once) on or off, add to a note or replace its text |
-| Adjust | Settings, [memory](memory), and your [rules and instructions](memory#write-instructions) |
+| Adjust | Settings, the [drawing](drawings) under the panes, [memory](memory), and your [rules and instructions](memory#write-instructions) |
 
 No action clicks or types inside a browser or simulator. **Interrupt** cancels the turn (one round of work) an agent is on and keeps the agent. It needs an agent that reports it is working. **Stop** ends the agent, the helpers it started, and closes its pane.
 
@@ -72,6 +72,7 @@ It never covers guarded settings, memory, rules, instructions, closing a space, 
 | Puts the layout back after tile, tidy, row or column | Tile view too, if it was on |
 | Reverses rename, color, pin, dock, pop out, group, wire and sync | |
 | Sets a setting back | Even if you changed it again since |
+| Puts back the drawing that showed before | A drawing file edited since is kept |
 | Restores a note, rules, instructions or memory | Not if it changed since |
 | Boots a simulator it shut down, returns to the space you were in | |
 

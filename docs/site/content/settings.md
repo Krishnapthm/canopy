@@ -27,7 +27,7 @@ To open the file from the app, go to **Config file** under **General** and click
 | In **Settings** | What it changes |
 | --- | --- |
 | **Look** | the layout, themes, canvas color and dots, zoom and fonts |
-| **Canvas** | pane numbers, the bottom list, where browsers open, fit and grid behavior |
+| **Canvas** | [drawings](drawings), pane numbers, the bottom list, where browsers open, fit and grid behavior |
 | **General** | diff view, plans, cookies and links, running in the background, the config file |
 | **Keyboard** | what the Option key does |
 | **Shortcuts** | [keyboard shortcuts](keys) |
