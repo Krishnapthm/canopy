@@ -3,7 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="canopy is an agentic development environment. run your coding agents on a canvas, next to your terminals, browsers, simulators and files. free and open source.">
+  <meta name="description" content="canopy is an agentic development environment. run Claude Code, Codex and your other coding agents on a canvas, next to your terminals, browsers, simulators and files. free and open source, for macOS.">
+  <link rel="canonical" href="https://krishnapthm.github.io/canopy/">
+  <!-- For agents and search engines. docs/site builds these files, from overview.md and the pages. -->
+  <link rel="alternate" type="text/markdown" href="https://krishnapthm.github.io/canopy/index.md">
+  <link rel="describedby" type="text/markdown" href="https://krishnapthm.github.io/canopy/llms.txt">
+  <link rel="sitemap" type="application/xml" href="https://krishnapthm.github.io/canopy/sitemap.xml">
   <meta property="og:title" content="canopy - agentic development environment">
   <meta property="og:description" content="a canvas for your coding agents and everything they build, run and test. free and open source.">
   <meta property="og:image" content="https://krishnapthm.github.io/canopy/img/og.jpg">
@@ -11,6 +16,24 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131312">
   <title>canopy - agentic development environment</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "canopy",
+    "description": "An open source agentic development environment (ADE). Run Claude Code, Codex and other coding agents on an infinite canvas, next to terminals, browsers, iOS simulators and files.",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS (Apple silicon)",
+    "url": "https://krishnapthm.github.io/canopy/",
+    "image": "https://krishnapthm.github.io/canopy/img/og.jpg",
+    "downloadUrl": "https://github.com/Krishnapthm/canopy/releases/latest",
+    "softwareHelp": "https://krishnapthm.github.io/canopy/docs/",
+    "sameAs": "https://github.com/Krishnapthm/canopy",
+    "license": "https://www.apache.org/licenses/LICENSE-2.0",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
   <script>
     // Before the first paint: the theme, and Apple's own font on Apple devices (Inter elsewhere).
     let saved;
@@ -115,7 +138,15 @@
       <div class="faq-list">
         <details>
           <summary>which coding agents can i use?</summary>
-          <p>any coding agent that runs in your terminal.</p>
+          <p>any coding agent that runs in your terminal, like Claude Code, Codex, Cursor, Copilot, Gemini, Amp, Pi and OpenCode. each runs with your own login.</p>
+        </details>
+        <details>
+          <summary>what can my agents do in canopy?</summary>
+          <p>they can open your app in a browser pane, read it and take screenshots, run it on an iOS simulator and tap through it, read your servers and logs, message each other and start helpers. you can click anything on a page to say what is wrong, comment on files, PDFs and diffs, and review a plan before any code is written.</p>
+        </details>
+        <details>
+          <summary>is canopy free?</summary>
+          <p>yes. canopy is free and open source under the Apache 2.0 license. it has no account and no telemetry.</p>
         </details>
         <details>
           <summary>what happens when i close canopy?</summary>
@@ -198,6 +229,7 @@
         <a href="https://github.com/Krishnapthm/canopy" target="_blank" rel="noopener">GitHub</a>
         <a href="docs/">docs</a>
         <a href="docs/changelog/">changelog</a>
+        <a href="https://krishnapthm.github.io/canopy/llms.txt">llms.txt</a>
       </nav>
     </div>
     <!-- The grain lies over the links so they read as printed on the sheet. It ignores the pointer. -->

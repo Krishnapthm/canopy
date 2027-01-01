@@ -22,8 +22,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     // Dark only, for now: site.css still has the light theme.
     <html lang="en" className="dark" suppressHydrationWarning>
+      <head><link rel="describedby" type="text/markdown" href="/canopy/docs/llms.txt" /></head>
       <body>
-        <link rel="describedby" type="text/markdown" href="/canopy/docs/llms.txt" />
         <script dangerouslySetInnerHTML={{ __html: apple }} />
         <Providers>
           <DocsLayout tree={tree()} tabs={false} nav={{ mode: "top" }} slots={{ header: Header }} themeSwitch={{ enabled: false }} sidebar={{ collapsible: false, banner: <FullSearchTrigger className="find" /> }}>
