@@ -28,7 +28,6 @@ canopy is very early, a work in progress made in the open. Some things break, an
 These are plans, not features you can use yet.
 
 - Ubuntu and Windows
-- Android
 - 3D, beyond the scenes an agent can already draw as a [visual](visuals)
 - several monitors
 

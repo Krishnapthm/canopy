@@ -1224,7 +1224,7 @@ Set a space color.
 
 ## `canvas.draw`
 
-Draw on the canvas, under the panes, and show it at once: everywhere, or in one space. drawing is a new drawing {title?, size?, color?, wires?, layers: [...]} (docs: canvas, Drawings), the name of a saved or shipped one, none (a plain canvas) or default (a space shows what the others do). A new one is checked, then saved as name (else a name like quiet-harbor); replace changes an existing one of yours. Replies with drawing, path and in_front, the name the canvas shows now, or everything wrong with it. Only the orchestrator may run it: other agents propose a drawings/&lt;name>.json file with app.propose.
+Draw on the canvas, under the panes, and show it at once: everywhere, or in one space. drawing is a new drawing {title?, size?, color?, wires?, layers: [...]} (docs: drawings), the name of a saved or shipped one, none (a plain canvas) or default (a space shows what the others do). A new one is checked, then saved as name (else a name like quiet-harbor); replace changes an existing one of yours. Replies with drawing, path and in_front, the name the canvas shows now, or everything wrong with it. Only the orchestrator may run it: other agents propose a drawings/&lt;name>.json file with app.propose.
 
 | Argument | Required |
 |---|---|
