@@ -188,9 +188,10 @@ body {
 /* A drawn picture: there to be looked at, so nothing in it can be selected, dragged or clicked. */
 .scene { overflow: hidden; border-radius: var(--round); outline: 1px solid var(--line); outline-offset: -1px; background: #1b1b1b; pointer-events: none; user-select: none; -webkit-user-select: none; }
 
-.head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.head { display: flex; align-items: center; gap: 0.5rem; }
+.head h1 { flex: 1; }
 .doc > .head + * { margin-top: 0.9rem; }
-.copy { flex: none; height: 2.125rem; padding-inline: 0.8rem; border: 1px solid var(--line); border-radius: 8px; color: var(--quiet); font-size: 0.875rem; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.copy { display: inline-flex; flex: none; align-items: center; height: 2.125rem; padding-inline: 0.8rem; border: 1px solid var(--line); border-radius: 8px; color: var(--quiet); font-size: 0.875rem; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
 .copy:focus-visible { color: var(--ink); }
 
 /* The pages before and after this one. */
@@ -234,6 +235,8 @@ body {
   #nd-sidebar-mobile > div:has(> .find) { padding: 0.375rem 0 0; }
   #nd-sidebar-mobile > div > button { width: 2.75rem; height: 2.75rem; margin-right: -0.75rem; }
   #nd-sidebar-mobile a[data-active] { min-height: 2.75rem; }
+  .head { flex-wrap: wrap; }
+  .head h1 { flex-basis: 100%; }
   .copy { height: 2.75rem; }
   .bar .icon:last-child { margin-right: -0.8rem; }
   /* A setting reads as its key and default on one line, with the meaning below. */

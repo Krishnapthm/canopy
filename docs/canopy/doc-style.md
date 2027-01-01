@@ -53,6 +53,8 @@ seven questions, then write. In short:
 Every page has a **copy prompt** button (a question with the page under it, for any
 AI), and agents read the same text at
 `/md/<slug>.md`, listed in `/llms.txt` (all pages in one file: `/llms-full.txt`).
+Both start with `docs/site/overview.md`, which says what canopy is in one page. Update it when a
+feature, platform or price changes.
 The site makes these from the page, so there is nothing to keep in sync. In return:
 
 - A page makes sense alone. Name canopy and the feature, define a term in half a

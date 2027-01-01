@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "next build && cp -R out/md/. out/",
+    "build": "next build && cp -R out/md/. out/ && for f in out/md/*.md; do d=out/$(basename $f .md); if [ -d $d ]; then cp $f $d/index.md; fi; done",
     "check": "tsc --noEmit"
   },
   "dependencies": {

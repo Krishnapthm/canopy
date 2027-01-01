@@ -22,7 +22,7 @@ export default async function Page({ params }: Props) {
   return (
     <DocsPage toc={toc.length > 1 ? toc : []} breadcrumb={{ enabled: false }} footer={{ enabled: false }} tableOfContentPopover={{ enabled: false }}>
       <div className="doc">
-        <header className="head"><h1>{lowercase(page.data.title)}</h1><CopyPrompt url={`/canopy/docs${markdownUrl(page)}`} /></header>
+        <header className="head"><h1>{lowercase(page.data.title)}</h1><a className="copy" href={`/canopy/docs${markdownUrl(page)}`} type="text/markdown">Markdown</a><CopyPrompt url={`/canopy/docs${markdownUrl(page)}`} /></header>
         <Body components={components} />
         {(previous || next) && (
           <nav className="end" aria-label="previous and next page">
@@ -41,5 +41,5 @@ export const generateStaticParams = () => source.generateParams();
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const page = source.getPage((await params).slug);
   if (!page) notFound();
-  return { title: page.url === "/" ? { absolute: "canopy docs" } : lowercase(page.data.title), description: lowercase(page.data.description ?? ""), alternates: { types: { "text/markdown": site + markdownUrl(page) } } };
+  return { title: page.url === "/" ? { absolute: "canopy docs" } : lowercase(page.data.title), description: lowercase(page.data.description ?? ""), alternates: { canonical: site + (page.url === "/" ? "/" : `${page.url}/`), types: { "text/markdown": site + markdownUrl(page) } } };
 }
