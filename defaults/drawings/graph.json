@@ -1,0 +1,7 @@
+{
+  "title": "Graph",
+  "layers": [
+    { "kind": "grid", "every": 24, "color": "foreground", "opacity": 0.035 },
+    { "kind": "grid", "every": 120, "color": "foreground", "opacity": 0.07 }
+  ]
+}

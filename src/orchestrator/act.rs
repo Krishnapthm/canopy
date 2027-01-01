@@ -63,6 +63,7 @@ const ACTIONS: &[Spec] = &[
     Spec { name: "group", about: "Put panes in a named group.", fields: &[("panes", Type::List(&Type::Pane), true), ("name", Type::Text, true)] },
     Spec { name: "wire", about: "Connect two panes. A sim wired to an agent is the one it drives.", fields: &[("from", Type::Pane, true), ("to", Type::Pane, true)] },
     Spec { name: "set", about: "Change a setting by section.name, e.g. canvas.color (#rrggbb), theme.appearance (system, light, dark), terminal.font_size. look setting <word> lists others.", fields: &[("key", Type::Text, true), ("value", Type::Any, true)] },
+    Spec { name: "draw", about: "Draw under the panes. drawing: none, default, a saved name (crosses, graph, charcoal-mat, cutting-mat, blueprint, drafting-paper, the user's), or {size?, color?, wires?, layers}, back to front. A scene or picture: always give color, its background, and size, e.g. [1600, 1000], the sheet Canopy scales to cover the whole canvas; compose it edge to edge from 0, 0, with large shapes and nothing vital at the rim, which may crop. A pattern: no size, and every on each layer. Layers by kind: grid (every, color, width), dots (every, color, radius), line (from, to, color, width), rect (at, size, fill, stroke), ellipse (at, radius, fill, stroke), path (d: SVG, at, scale, fill, stroke), text (at, text, size, color). Any takes opacity, and every: n or [x, y] to repeat. Colors: #rrggbb or foreground. Keep it quiet behind text. replace: change the one called name.", fields: &[("drawing", Type::TextOrObject, true), ("name", Type::Text, false), ("space", Type::Text, false), ("replace", Type::Flag, false)] },
     Spec { name: "delegate", about: "Start a helper agent in the shown space: for another project go there earlier in the list, never tell a helper to cd. brief: the work and what done looks like; omit if the user gave no task, never invent one. model: only if the user names one. use: instruction files for it.", fields: &[("agent", Type::Text, true), ("name", Type::Text, true), ("brief", Type::Text, false), ("model", Type::Text, false), ("use", Type::List(&Type::Text), false)] },
     Spec { name: "message", about: "Send a running agent a message: pane, or panes for several. Models are delegate's model, never a slash command.", fields: &[("pane", Type::Pane, false), ("panes", Type::List(&Type::Pane), false), ("text", Type::Text, true)] },
     Spec { name: "interrupt", about: "Cancel the turn a working agent is on. The agent keeps running.", fields: &[("pane", Type::Pane, true)] },
@@ -100,7 +101,8 @@ pub(super) fn schema(sims: bool) -> Value {
                 Type::OneOf(words) => json!({"enum": words.iter().filter(|w| sims || !matches!(**w, "sim" | "shutdown")).collect::<Vec<_>>()}),
                 Type::Flag => json!({"type": "boolean"}),
                 Type::Any => json!({}),
-                Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole | Type::TextOrObject => unreachable!("no action has such a field"),
+                Type::TextOrObject => json!({"type": ["string", "object"]}),
+                Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole => unreachable!("no action has such a field"),
             });
         }
         let required: Vec<&str> = std::iter::once("do").chain(spec.fields.iter().filter(|f| f.2).map(|f| f.0)).collect();
@@ -254,6 +256,8 @@ pub enum Action {
     Group { panes: Vec<Ref>, name: String },
     Wire { from: Ref, to: Ref },
     Set { key: String, value: Value },
+    /// `drawing`: a new one, or a saved one's name. `space`: only there.
+    Draw { drawing: Value, name: Option<String>, space: Option<SpaceId>, replace: bool },
     /// No `brief`: the agent starts with no first message, unless `uses` gives it one.
     Delegate { agent: ProgramKey, name: String, brief: Option<String>, model: Option<String>, uses: Vec<String> },
     /// One or more agents, each named once, in the order they get it.
@@ -396,7 +400,8 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
                 Type::OneOf(words) => words.join(", "),
                 Type::Flag => "true or false".into(),
                 Type::Any => "a value".into(),
-                Type::Pane | Type::Text | Type::Name | Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole | Type::TextOrObject => "text".into(),
+                Type::TextOrObject => "text or an object".into(),
+                Type::Pane | Type::Text | Type::Name | Type::Terminal | Type::Space | Type::Id | Type::Path | Type::Url | Type::Whole | Type::Number | Type::Point | Type::Object | Type::TextOrWhole => "text".into(),
             };
             return Err(format!("{verb}: {key} must be {hint}"));
         }
@@ -488,6 +493,14 @@ fn parse_one(at: usize, value: &Value, scene: &Scene, here: Option<&Path>) -> Re
             // One spelling from here on: the guarded and refused settings go by it.
             Action::Set { key: crate::settings::dotted(&key).unwrap_or(key), value: a.map["value"].clone() }
         }
+        "draw" => Action::Draw {
+            drawing: a.map["drawing"].clone(), name: a.text("name"), replace: a.map.get("replace") == Some(&json!(true)),
+            space: match a.text("space").map(|s| space_ref(at, &s, scene)).transpose()? {
+                Some(SpaceRef::Space(id)) => Some(id),
+                Some(SpaceRef::Made(_)) => return Err("draw takes a space that is open now".into()),
+                None => None,
+            },
+        },
         "delegate" => Action::Delegate {
             agent: ProgramKey(a.text("agent").unwrap_or_default()), name: name(&a.text("name").unwrap_or_default())?, brief: a.text("brief").map(|b| body(&b, "brief")).transpose()?,
             model: a.text("model").map(|m| m.trim().to_owned()),
@@ -655,6 +668,11 @@ pub fn check(actions: &[Action], scene: &Scene) -> Result<(), String> {
                 if never_set(key) { return Err(fail(format!("only the user can change {key}"))); }
                 crate::settings::check_setting(key, value).map_err(fail)?;
             }
+            Action::Draw { drawing, .. } => match drawing {
+                Value::Object(_) => { crate::drawing::from_value(drawing.clone()).map_err(|problems| fail(problems.join("; ")))?; }
+                Value::String(_) => {}
+                _ => return Err(fail("drawing is a drawing or a saved one's name".into())),
+            },
             Action::Delegate { agent, uses, model, .. } => {
                 if uses.len() > MOST_USED { return Err(fail(format!("use takes {MOST_USED} instruction files at most"))); }
                 if let Some(name) = uses.iter().find(|n| !scene.instructions.contains(n)) {
@@ -716,7 +734,7 @@ impl Action {
     fn reselects(&self) -> bool {
         match self {
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Delegate { .. } | Action::Stop { .. } => true,
-            Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } | Action::Propose(_) => false,
+            Action::Rename { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Unwire { .. } | Action::Set { .. } | Action::Draw { .. } | Action::Message { .. } | Action::Interrupt { .. } | Action::Sync { .. } | Action::Note { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } | Action::Propose(_) => false,
         }
     }
 
@@ -742,7 +760,7 @@ impl Action {
             Action::Set { .. } if self.guarded() => Effect::Destroys,
             Action::Note { .. } if self.replaces_words(scene) => Effect::Destroys,
             Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } => Effect::Changes,
-            Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. }
+            Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Rename { .. } | Action::Pane { .. } | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Set { .. } | Action::Draw { .. }
                 | Action::Delegate { .. } | Action::Message { .. } | Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } | Action::Propose(_) => Effect::Changes,
         }
     }
@@ -751,7 +769,7 @@ impl Action {
     pub fn verb(&self) -> &'static str {
         match self {
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup => "open", Action::Go { .. } => "go", Action::Close { .. } | Action::CloseSpace { .. } => "close", Action::Rename { .. } => "rename", Action::Pane { .. } => "pane", Action::Arrange { .. } => "arrange", Action::Group { .. } => "group",
-            Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
+            Action::Wire { .. } => "wire", Action::Set { .. } => "set", Action::Draw { .. } => "draw", Action::Delegate { .. } => "delegate", Action::Message { .. } => "message",
             Action::Stop { .. } => "stop", Action::Interrupt { .. } => "interrupt", Action::Sync { .. } => "sync", Action::Unwire { .. } => "unwire", Action::Note { .. } => "note", Action::Remember { .. } => "remember", Action::Memory { .. } => "memory", Action::Rules { .. } => "rules", Action::Propose(_) => "propose",
         }
     }
@@ -784,7 +802,7 @@ impl Action {
             Action::Set { key, .. } => guarded(key),
             Action::Remember { .. } | Action::Memory { .. } | Action::Rules { .. } => true,
             Action::Open { .. } | Action::OpenSpace { .. } | Action::VoiceSetup | Action::Go { .. } | Action::Close { .. } | Action::CloseSpace { .. } | Action::Rename { .. } | Action::Pane { .. }
-                | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. }
+                | Action::Arrange { .. } | Action::Group { .. } | Action::Wire { .. } | Action::Draw { .. } | Action::Delegate { .. } | Action::Message { .. } | Action::Stop { .. }
                 | Action::Interrupt { .. } | Action::Sync { .. } | Action::Unwire { .. } | Action::Note { .. } | Action::Propose(_) => false,
         }
     }
@@ -863,6 +881,10 @@ impl Action {
             Action::Group { panes, name } => format!("group {} as {name}", panes.iter().map(pane).collect::<Vec<_>>().join(", ")),
             Action::Wire { from, to } => format!("wire {} to {}", pane(from), pane(to)),
             Action::Set { key, value } => format!("set {key} to {value}"),
+            Action::Draw { drawing, name, space: at, .. } => {
+                let what = drawing.as_str().or(name.as_deref()).unwrap_or("a new drawing");
+                format!("draw {what} on {}", at.as_ref().map_or_else(|| "the canvas".into(), |id| format!("space {}", space(id))))
+            }
             Action::Delegate { agent, name, brief, model, uses } => {
                 let model = model.as_ref().map_or_else(String::new, |m| format!(" on {m}"));
                 let with = if uses.is_empty() { String::new() } else { format!(" (with {})", uses.join(", ")) };
@@ -911,6 +933,7 @@ pub enum Reverse {
     Group(PaneId, String),
     Unwire(PaneId, PaneId),
     Set(String, Value),
+    Draw(crate::drawing::Undo),
     /// The change that puts a memory, rule or instruction file back.
     File(FileWrite),
     /// Show the space that was shown before; `None`: Home.
@@ -980,6 +1003,9 @@ pub trait Canvas {
     fn write_note(&mut self, pane: &PaneId, note: &Note) -> Result<(), String>;
     /// Returns the value from before.
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String>;
+    /// Draws as `canvas.draw` does. Returns how to take it back.
+    fn draw(&mut self, args: Value) -> Result<crate::drawing::Undo, String>;
+    fn undo_draw(&mut self, drawn: &crate::drawing::Undo) -> Result<(), String>;
     /// `brief` empty: no first message.
     fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String>;
     /// Whether `text` may be typed into the agent now. It does not type: the caller of
@@ -1212,6 +1238,10 @@ fn apply(action: &Action, made: &[Option<Made>], canvas: &mut dyn Canvas) -> Res
         Action::Set { key, value } => {
             let old = canvas.set(key, value)?;
             done(format!("set {key} to {}", value.as_str().map_or_else(|| value.to_string(), str::to_owned)), Some(Reverse::Set(key.clone(), old)))
+        }
+        Action::Draw { drawing, name, space, replace } => {
+            let undo = canvas.draw(json!({"drawing": drawing, "name": name, "space": space.as_ref().map(|s| &s.0), "replace": replace}))?;
+            done(format!("drew {} on {}", undo.shows, space.as_ref().map_or_else(|| "the canvas".into(), |s| canvas.space_label(s))), Some(Reverse::Draw(undo)))
         }
         Action::Delegate { agent, name, brief, model, uses } => {
             // Canopy adds the files itself: the model never copies them, and no pane text can.
@@ -1531,6 +1561,7 @@ pub fn undo(reverses: &[Reverse], canvas: &mut dyn Canvas) -> Vec<String> {
             Reverse::Group(p, old) => canvas.group(p, old).map(drop),
             Reverse::Unwire(a, b) => canvas.unwire(a, b).map(drop),
             Reverse::Set(key, old) => canvas.set(key, old).map(drop),
+            Reverse::Draw(drawn) => canvas.undo_draw(drawn),
             Reverse::File(write) => canvas.write(write),
             Reverse::Go(space) => canvas.go(space.as_ref()),
             Reverse::Change(p, change) => canvas.change(p, *change).map(drop),

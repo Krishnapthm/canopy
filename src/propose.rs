@@ -36,8 +36,8 @@ impl Home {
     pub fn app() -> Self { Self { dir: crate::mods::app_dir(), config: settings::path() } }
 }
 
-/// A file a proposal may write, relative to Canopy's folder: `themes/x.json`, `layouts/x.json` or
-/// `mods/<name>/<file>`, never a shipped one.
+/// A file a proposal may write, relative to Canopy's folder: `themes/x.json`, `layouts/x.json`,
+/// `drawings/x.json` or `mods/<name>/<file>`, never a shipped one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct ProposedFile(String);
@@ -52,9 +52,10 @@ impl TryFrom<String> for ProposedFile {
             return refuse("a path is relative to Canopy's folder, its names letters, digits, . _ or -, none starting with a dot");
         }
         match parts.as_slice() {
-            [folder @ ("themes" | "layouts"), file] => {
-                let Some(name) = file.strip_suffix(".json").filter(|n| crate::mods::valid_name(n)) else { return refuse("a theme or layout is <name>.json") };
+            [folder @ ("themes" | "layouts" | "drawings"), file] => {
+                let Some(name) = file.strip_suffix(".json").filter(|n| crate::mods::valid_name(n)) else { return refuse("a theme, layout or drawing is <name>.json") };
                 if *folder == "themes" && settings::PRESETS.iter().any(|p| p.eq_ignore_ascii_case(name)) { return refuse("that is a built-in theme: use another name"); }
+                if *folder == "drawings" && crate::drawing::Name::try_from(name.to_owned())?.shipped() { return refuse("that is a shipped drawing: use another name"); }
                 if *folder == "layouts" && crate::window::shipped_layouts().iter().any(|l| l.eq_ignore_ascii_case(name)) { return refuse("that is a shipped layout, replaced on start: use another name"); }
             }
             ["mods", name, file, rest @ ..] => {
@@ -62,7 +63,7 @@ impl TryFrom<String> for ProposedFile {
                 if crate::mods::shipped(name) { return refuse("that is a shipped mod, replaced on start: use another name (canopy do mod.clone copies it)"); }
                 if std::iter::once(file).chain(rest).any(|p| p.eq_ignore_ascii_case(MANIFEST)) { return refuse("a proposal may not hold that manifest"); }
             }
-            _ => return refuse("only themes/<name>.json, layouts/<name>.json and mods/<name>/<file> can be proposed"),
+            _ => return refuse("only themes/<name>.json, layouts/<name>.json, drawings/<name>.json and mods/<name>/<file> can be proposed"),
         }
         Ok(Self(path))
     }
@@ -215,6 +216,8 @@ fn check_text(file: &ProposedFile, text: &str) -> Result<(), String> {
     if text.split('\n').any(|l| l.chars().count() > MAX_LINE) { return Err(format!("{path}: a line is over {MAX_LINE} characters, more than the user can be shown")); }
     if let Some(name) = path.strip_prefix("themes/").and_then(|p| p.strip_suffix(".json")) {
         settings::check_theme(name, text)?;
+    } else if path.starts_with("drawings/") {
+        crate::drawing::parse(text).map_err(|problems| format!("{path}: {}", problems.join("; ")))?;
     } else if path.starts_with("layouts/") {
         serde_json::from_str::<crate::layout::Node>(text).map_err(|e| format!("{path}: {e}"))?;
     } else if path.ends_with(".json") {

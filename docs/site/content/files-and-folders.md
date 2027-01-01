@@ -26,6 +26,7 @@ Quit canopy before you delete anything here. These hold your own work, and nothi
 | --- | --- |
 | `config.toml` | Your settings and shortcuts. |
 | `layouts/`, `mods/`, `themes/`, `fonts/` | Your own [layouts, mods](layouts-and-mods), themes and fonts. |
+| `drawings/` | Your [drawings](drawings) and their pictures. |
 | `programs.json`, `quick-commands.json` | Your agent and program definitions, and global [quick commands](quick-commands). |
 | `orchestrator/` | Your [instructions](memory#write-instructions) for the orchestrator. |
 | `memory/` | The orchestrator's [memory](memory) and its chat threads. |

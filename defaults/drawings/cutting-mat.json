@@ -1,0 +1,9 @@
+{
+  "title": "Cutting mat",
+  "color": "#1d6350",
+  "wires": "#bfe6d2",
+  "layers": [
+    { "kind": "grid", "every": 40, "width": 1.3, "color": "#d9f0e2", "opacity": 0.2 },
+    { "kind": "grid", "every": 200, "width": 2.4, "color": "#d9f0e2", "opacity": 0.38 }
+  ]
+}

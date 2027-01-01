@@ -175,3 +175,25 @@ Tried and not kept:
 - Precompiled shaders would avoid `MTLCompilerService` (27 MB, only on the first start of a new build), but need Xcode's Metal toolchain at build time.
 
 The first frame after a still second makes the second buffer again: 1.1 ms on the CPU instead of 0.15, and 4 ms until the GPU is done instead of 1.
+
+## Canvas drawings
+
+What a [drawing](../site/content/drawings.md) under the panes costs. One app, one agent streaming (a script of the bench, no real CLI), switched from drawing to drawing:
+
+```sh
+scripts/bench.py --bin <isolated-build> --set drawings --seconds 8
+```
+
+Keep your hands off: it brings its window in front before each stage. Discard a run that draws fewer than 5 frames a second.
+
+2026-12-31, MacBook Air (M2, 16 GB), macOS 27.2.1, 2940x1912 at 2x, debug build of `96f8068c`. The app's dirty memory, mean of three runs that agree to 2 MB. A debug build: read the differences, not the totals.
+
+| On the canvas | Dirty MB | Against none | Million instructions a frame |
+|---|---|---|---|
+| None (dots) | 82 | | 32 to 41 |
+| Cutting mat (two grids) | 79 | -3 | 32 to 37 |
+| One curve across the window | 96 | +14 | 34 to 36 |
+| A 4K picture | 104 | +22 | 33 |
+| None again | 86 | +4 | 32 to 35 |
+
+Lines, boxes and circles need no texture. A curve needs the full window texture that wires use too, and a picture is held once on the graphics card at screen size. The 4 MB that stay after both are not traced.

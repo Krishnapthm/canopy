@@ -223,7 +223,7 @@ fn watched(rel: &Path) -> bool {
     let first = parts.next().and_then(|c| c.as_os_str().to_str()).unwrap_or_default();
     match first {
         "mods" => mod_file_counts(parts),
-        "layouts" | "themes" => true,
+        "layouts" | "themes" | "drawings" => true,
         "config.toml" | "programs.json" => parts.next().is_none(),
         _ => false,
     }

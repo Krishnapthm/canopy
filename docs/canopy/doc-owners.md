@@ -14,6 +14,7 @@ list a new page in `docs/site/content/meta.json`.
 | concepts | the mental model, one meaning per canopy word, the few general agent words, what canopy is built with and how the pieces connect | `Cargo.toml`, `src/hc.rs` |
 | canvas | pan, zoom, selection, moving, Arrange, fit, the bottom list and pane switcher | `src/canvas.rs`, `src/canophy/`, `src/window/canvas_view*` |
 | grid | tile view, grids left on the canvas, sync typing, `[tile]` | `canvas_view/tile.rs` |
+| drawings | artwork under the panes: the gallery, the file format, `canvas.draw` | `src/drawing.rs`, `canvas_view/art.rs`, `canvas_view/drawings.rs`, `defaults/drawings/` |
 | spaces | spaces, Home, the spaces strip, worktrees, parallel branches | `defaults/mods/space-new`, `worktree` |
 | panes | pane kinds, opening, closing, stacking, the toolbar and helper bar | `src/panes.rs`, `defaults/mods/toolbar`, `helper_bar.rs` |
 | tabs | the tab row, what opens as a tab, moving a pane between tab and canvas, the side panels | `canvas_view/shell.rs`, `canvas_view/dock.rs` |

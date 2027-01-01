@@ -71,6 +71,8 @@ impl Canvas for Fake {
     fn interrupt(&mut self, p: &PaneId) -> Result<(), String> { self.does(format!("interrupt {}", p.0)) }
     fn note(&self, _: &PaneId) -> Result<Note, String> { Ok(Note { text: self.note.0.clone(), by_user: self.note.1 }) }
     fn write_note(&mut self, _: &PaneId, note: &Note) -> Result<(), String> { self.note = (note.text.clone(), note.by_user); Ok(()) }
+    fn draw(&mut self, args: Value) -> Result<crate::drawing::Undo, String> { self.does(format!("draw {}", args["drawing"]))?; Ok(crate::drawing::Undo { space: None, before: None, shows: "cutting-mat".into(), file: None }) }
+    fn undo_draw(&mut self, drawn: &crate::drawing::Undo) -> Result<(), String> { self.does(format!("undo_draw {}", drawn.shows)) }
     fn set(&mut self, key: &str, value: &Value) -> Result<Value, String> { self.does(format!("set {key} {value}"))?; Ok(json!("before")) }
     fn delegate(&mut self, agent: &ProgramKey, name: &str, brief: &str, model: Option<&str>) -> Result<PaneId, String> { self.does(format!("delegate {} {name} {model:?} {brief}", agent.0))?; Ok(self.make()) }
     fn message(&mut self, p: &PaneId, text: &str) -> Result<(), String> {
@@ -256,7 +258,7 @@ fn a_message_and_an_ended_agent_have_no_undo() {
 fn the_schema_lists_every_action() {
     let schema = schema(true);
     let names: Vec<&str> = schema["properties"]["actions"]["items"]["anyOf"].as_array().unwrap().iter().map(|a| a["properties"]["do"]["const"].as_str().unwrap()).collect();
-    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "delegate", "message", "interrupt", "stop", "sync", "unwire", "note", "remember", "memory", "rules", "rename", "pane", "propose"]);
+    assert_eq!(names, ["open", "go", "close", "arrange", "group", "wire", "set", "draw", "delegate", "message", "interrupt", "stop", "sync", "unwire", "note", "remember", "memory", "rules", "rename", "pane", "propose"]);
     for name in names {
         // Every action in the table parses into its own variant when its required fields are there.
         let spec = ACTIONS.iter().find(|s| s.name == name).unwrap();
