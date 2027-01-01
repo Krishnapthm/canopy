@@ -804,6 +804,8 @@ impl AppWindow {
                 if this.annotation_escape(&event.keystroke, window, cx) { return true; }
                 this.canvas_key(&event.keystroke, window, cx)
             }).unwrap_or(false);
+            #[cfg(target_os = "macos")]
+            if event.keystroke.key == "space" { crate::space_log::note(format_args!("canopy canvas_took_it={swallowed}")); }
             if swallowed { cx.stop_propagation(); }
         }));
         w._focus_lost = Some(cx.on_focus_lost(window, |this, window, cx| this.restore_focus(window, cx)));

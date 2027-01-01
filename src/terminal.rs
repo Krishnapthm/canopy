@@ -1155,6 +1155,8 @@ impl TerminalView {
             self.grid.borrow_mut().vt.clear_selection();
         }
         let bytes = key_bytes(&mut self.grid.borrow_mut().vt, ev);
+        #[cfg(target_os = "macos")]
+        if k.key == "space" && !ev.is_held { crate::space_log::note(format_args!("terminal bytes={}", bytes.as_ref().map_or(0, Vec::len))); }
         if let Some(bytes) = bytes {
             self.send(&bytes);
             cx.stop_propagation();
